@@ -960,7 +960,11 @@ multipart reply covers a new requested key or channel. The Normal
 `read_status` timeout bounds each wait for a part or the terminal, not the
 total length of a reply train. Allow at least 20 seconds plus transport
 latency for the initial wait; the default is 25 seconds. In Raw mode the
-host sets a single deadline for the exchange.
+host sets a single deadline for queueing, transmission and replies. This
+also applies to Raw block reads. A queued read that expires before sending
+returns `expired_unsent=True` and will never transmit. If the read was
+submitted but its link result is outstanding, `transmit_pending` is true;
+the port remains occupied until the real terminal result arrives.
 Active `dump` also requests the six shared
 line services once per responding port; use `--no-line-status` to skip them.
 `read_native_snapshot(..., include_line_status=True)` does the same.

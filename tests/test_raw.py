@@ -12,6 +12,8 @@ from tekmar_482 import (
     NativeFrame,
     NativeInventory,
     NativeMessage,
+    NativePortBusyError,
+    NativeStatusQuery,
     NativeTargets,
     NativeTransmitError,
     Packet,
@@ -37,6 +39,45 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
 
     def deliver(self, *data: int) -> None:
         self.rx.put_nowait(Packet(1, bytes(data)))
+
+    async def test_queued_reads_expire_without_sending_or_stealing_terminal(
+        self,
+    ) -> None:
+        host = NativeAddress(0, 0)
+        query = NativeBlockQuery(NativeAddress(0x42, 3), 3)
+        async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
+            previous = asyncio.create_task(self.stream.send(1, _BODY))
+            await self.tx.get()
+            previous.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await previous
+            block, status = await asyncio.gather(
+                self.stream.read_block_group(
+                    1,
+                    query,
+                    source=host,
+                    timeout=0.03,
+                    wait_for_edits=True,
+                ),
+                self.stream.read_status(
+                    1,
+                    NativeStatusQuery.gateway_access(),
+                    source=host,
+                    timeout=0.01,
+                    wait_for_edits=True,
+                ),
+            )
+            assert block.tx_result is status.tx_result is None
+            assert block.expired_unsent and status.expired_unsent
+            assert not block.transmit_pending and not status.transmit_pending
+            assert not block.reports and not status.reports and self.tx.empty()
+            with self.assertRaises(NativePortBusyError):
+                await self.stream.send(1, _BODY)
+            self.stream.feed(Packet(1, bytes.fromhex("020100")))
+            next_send = asyncio.create_task(self.stream.send(1, _BODY))
+            assert (await self.tx.get()).endswith(_BODY)
+            self.stream.feed(Packet(1, bytes.fromhex("020100")))
+            assert (await next_send).completed_frame and self.tx.empty()
 
     async def test_base_submissions_and_capture_have_no_extensions(self) -> None:
         base = BaseRawDispatcher(self.tx.put, 1)

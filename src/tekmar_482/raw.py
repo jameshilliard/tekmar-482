@@ -170,6 +170,13 @@ class NativeBlockBatch:
         return self.reports[0]
 
 
+@dataclass(frozen=True, slots=True)
+class _ExchangeResult:
+    tx: TxResult | None
+    expired_unsent: bool
+    capture_lost: bool
+
+
 @dataclass(slots=True)
 class _ReportWaiter:
     collect: Callable[[NativeFrame], bool]
@@ -493,16 +500,19 @@ class RawDispatcher(RawDeviceOperations):
         timeout: float = 20,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
-        """Collect reports in one exchange; optionally queue with verified writes."""
+        """Collect reports within one timeout, including time waiting for the port."""
         if port not in TN4_PORTS or not timeout > 0:
             msg = "expected a physical port and positive block response timeout"
             raise ValueError(msg)
-        if wait_for_edits:
-            async with self._edits[port]:
-                await self.wait_transmit_idle(port)
-                return await self._collect_blocks(port, query, source, timeout)
-        self._check_no_edit(port)
-        return await self._collect_blocks(port, query, source, timeout)
+        if not wait_for_edits:
+            self._check_no_edit(port)
+        return await self._collect_blocks(
+            port,
+            query,
+            source,
+            timeout,
+            wait_for_edits=wait_for_edits,
+        )
 
     @asynccontextmanager
     async def _editor(
@@ -544,6 +554,8 @@ class RawDispatcher(RawDeviceOperations):
         query: NativeBlockQuery,
         source: NativeAddress,
         timeout: float | None,
+        *,
+        wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
         frames: dict[int, NativeFrame] = {}
         count = query.target.request_mask().bit_count()
@@ -553,18 +565,20 @@ class RawDispatcher(RawDeviceOperations):
                 frames.setdefault(frame.node & 31, frame)
             return len(frames) == count
 
-        result, lost = await self._exchange(
+        result = await self._exchange(
             port,
             query.request(source),
             collect,
             timeout,
+            wait_for_edits=wait_for_edits,
         )
         return NativeBlockBatch(
             port,
             query,
-            result,
-            () if lost else tuple(frames[n] for n in sorted(frames)),
-            capture_lost=lost,
+            result.tx,
+            () if result.capture_lost else tuple(frames[n] for n in sorted(frames)),
+            expired_unsent=result.expired_unsent,
+            capture_lost=result.capture_lost,
         )
 
     async def read_status(
@@ -586,12 +600,16 @@ class RawDispatcher(RawDeviceOperations):
         ):
             msg = "humidity queries need the reporting peer on the requested subnet"
             raise ValueError(msg)
-        if wait_for_edits:
-            async with self._edits[port]:
-                await self.wait_transmit_idle(port)
-                return await self._collect_status(port, query, source, peer, timeout)
-        self._check_no_edit(port)
-        return await self._collect_status(port, query, source, peer, timeout)
+        if not wait_for_edits:
+            self._check_no_edit(port)
+        return await self._collect_status(
+            port,
+            query,
+            source,
+            peer,
+            timeout,
+            wait_for_edits=wait_for_edits,
+        )
 
     async def _collect_status(
         self,
@@ -600,13 +618,40 @@ class RawDispatcher(RawDeviceOperations):
         source: NativeAddress,
         peer: NativeAddress | None,
         timeout: float,
+        *,
+        wait_for_edits: bool = False,
     ) -> NativeStatusBatch:
         collector = StatusCollector(query, peer)
         request = NativeMessage.request_status(query, source=source)
-        result, lost = await self._exchange(port, request, collector.observe, timeout)
-        if lost:
-            return StatusCollector(query, peer).batch(port, result, capture_lost=True)
-        return collector.batch(port, result)
+        result = await self._exchange(
+            port,
+            request,
+            collector.observe,
+            timeout,
+            wait_for_edits=wait_for_edits,
+        )
+        if result.capture_lost:
+            collector = StatusCollector(query, peer)
+        return collector.batch(
+            port,
+            result.tx,
+            expired_unsent=result.expired_unsent,
+            capture_lost=result.capture_lost,
+        )
+
+    @asynccontextmanager
+    async def _read_slot(
+        self,
+        port: int,
+        *,
+        wait_for_edits: bool,
+    ) -> AsyncIterator[None]:
+        if wait_for_edits:
+            async with self._edits[port]:
+                await self.wait_transmit_idle(port)
+                yield
+        else:
+            yield
 
     async def _exchange(
         self,
@@ -614,15 +659,26 @@ class RawDispatcher(RawDeviceOperations):
         request: NativeMessage,
         collect: Callable[[NativeFrame], bool],
         timeout: float | None,
-    ) -> tuple[TxResult | None, bool]:
+        *,
+        wait_for_edits: bool,
+    ) -> _ExchangeResult:
         self._check_active()
-        self._check_no_read(port)
-        waiter = _ReportWaiter(collect, asyncio.get_running_loop().create_future())
-        self._waiters[port] = waiter
+        loop = asyncio.get_running_loop()
+        waiter = _ReportWaiter(collect, loop.create_future())
         result = None
+        submitted = False
         deadline = asyncio.timeout(timeout)
         try:
-            async with deadline:
+            async with deadline, self._read_slot(port, wait_for_edits=wait_for_edits):
+                if (end := deadline.when()) is not None and loop.time() >= end:
+                    return _ExchangeResult(
+                        None,
+                        expired_unsent=True,
+                        capture_lost=False,
+                    )
+                self._check_no_read(port)
+                self._waiters[port] = waiter
+                submitted = True
                 result = await self._send(port, request)
                 if result.completed_frame:
                     await waiter.done
@@ -630,12 +686,17 @@ class RawDispatcher(RawDeviceOperations):
             if not deadline.expired():
                 raise
         finally:
-            del self._waiters[port]
+            if self._waiters.get(port) is waiter:
+                del self._waiters[port]
             if not waiter.done.done():
                 waiter.done.cancel()
             elif not waiter.done.cancelled():
                 waiter.done.exception()
-        return result, waiter.capture_lost
+        return _ExchangeResult(
+            result,
+            expired_unsent=not submitted,
+            capture_lost=waiter.capture_lost,
+        )
 
     def feed(self, packet: Packet) -> None:
         record = decode_raw_packet(packet, self._capture_index + 1)
