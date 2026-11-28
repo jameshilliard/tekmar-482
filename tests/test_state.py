@@ -3,6 +3,7 @@ import unittest
 from tekmar_482 import (
     SETBACK_2_EVENT_SETBACKS,
     SETBACK_4_EVENT_SETBACKS,
+    AddressRevisions,
     AvailableInfo,
     DecodedSetbackValues,
     DeviceAttributeBit,
@@ -64,6 +65,30 @@ def _state() -> Tekmar482State:
 
 
 class StateTest(unittest.TestCase):
+    def test_move_revisions_identify_both_owners_in_wire_order(self) -> None:
+        book = AddressRevisions()
+        move = TrpcPacket.create(
+            service=TrpcService.REPORT,
+            method=TrpcMethod.TAKING_ADDRESS,
+            fields={"old_address": 101, "new_address": 102},
+        )
+        assert book.observe(move) == {101, 102}
+        revision = book.revision
+        assert book.owner_revision(101) == book.owner_revision(102) == revision
+        assert not book.changed_since(revision) and book.owner_revision(103) == 0
+        book.reset()
+        assert book.owner_revision(101) == 0
+        assert not book.observe(
+            TrpcPacket.create(
+                service=TrpcService.REPORT,
+                method=TrpcMethod.MODE_SETTING,
+                fields={"address": 101, "mode": 1},
+            ),
+        )
+        assert book.revision == revision
+        book.observe(move)
+        assert book.changed_since(revision) == {101, 102}
+
     def test_attribute_reports_reclassify_without_retaining_removed_controls(
         self,
     ) -> None:

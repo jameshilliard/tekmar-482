@@ -137,6 +137,37 @@ def is_topology_message(message: TrpcPacket) -> bool:
     )
 
 
+class AddressRevisions:
+    """Track tHA address ownership changes on one gateway connection."""
+
+    def __init__(self) -> None:
+        self.revision = 0
+        self._moved: dict[int, int] = {}
+
+    def reset(self) -> None:
+        """Forget the old connection's addresses without reusing move revisions."""
+        self._moved.clear()
+
+    def observe(self, message: TrpcPacket) -> set[int]:
+        """Advance both addresses on a TakingAddress report, in wire order."""
+        if not is_topology_message(message):
+            return set()
+        addresses = {
+            address
+            for field in ("old_address", "new_address")
+            if (address := message.get(field)) is not None
+        }
+        self.revision += 1
+        self._moved.update(dict.fromkeys(addresses, self.revision))
+        return addresses
+
+    def owner_revision(self, address: int) -> int:
+        return self._moved.get(address, 0)
+
+    def changed_since(self, revision: int) -> set[int]:
+        return {addr for addr, moved in self._moved.items() if moved > revision}
+
+
 def device_supports_method(device: DiscoveredDevice, method: TrpcMethod) -> bool:
     """Return whether a discovered device supports a writable/readable method."""
     if method == TrpcMethod.HEAT_SETPOINT:

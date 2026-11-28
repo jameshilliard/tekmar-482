@@ -24,6 +24,7 @@ from .exceptions import (
 from .models import AvailableInfo, DeviceRuntime, DiscoveredDevice, DiscoveryResult
 from .state import (
     DEVICE_METADATA_FIELDS,
+    AddressRevisions,
     MessageApplyResult,
     Tekmar482State,
     is_runtime_message,
@@ -123,8 +124,7 @@ class Tekmar482Controller:
         self._error_callbacks: set[ErrorCallback] = set()
         self._mode_reads = ModeReads(self._request_mode)
         self._wire_observer = ExitStack()
-        self._topology_revision = 0
-        self._address_revisions: dict[int, int] = {}
+        self._topology = AddressRevisions()
         self._inventory_revision = 0
         self._startup_topology: TrpcPacket | None = None
         self._group_deadlines: dict[int, float] = {}
@@ -218,7 +218,7 @@ class Tekmar482Controller:
             raise ConnectionClosedError(msg)
         if (
             address is not None
-            and self._address_revisions.get(address, 0) > self._inventory_revision
+            and self._topology.owner_revision(address) > self._inventory_revision
         ):
             msg = f"Device address {address} has changed; waiting for rediscovery"
             raise ConnectionClosedError(msg)
@@ -227,12 +227,7 @@ class Tekmar482Controller:
     def device_revision(self, address: int) -> int:
         """Identify the confirmed owner of an address on the current connection."""
         self.require_ready_state(address=address)
-        return self._address_revisions.get(address, 0)
-
-    def _addresses_changed_since(self, revision: int) -> set[int]:
-        return {
-            addr for addr, moved in self._address_revisions.items() if moved > revision
-        }
+        return self._topology.owner_revision(address)
 
     @contextmanager
     def device_write(self, address: int, method: TrpcMethod) -> Iterator[None]:
@@ -273,8 +268,8 @@ class Tekmar482Controller:
         async with self._refresh_lock:
             await self.client.open()
             generation = self.client.session.connection_generation
-            self._address_revisions.clear()
-            self._inventory_revision = self._topology_revision
+            self._topology.reset()
+            self._inventory_revision = self._topology.revision
             try:
                 self._wire_observer.enter_context(
                     self.client.session.observe_messages(self._observe_wire),
@@ -301,7 +296,7 @@ class Tekmar482Controller:
                     await self._set_reporting_best_effort(enabled=True)
                 raise
             state.invalidate_devices(
-                self._addresses_changed_since(self._inventory_revision),
+                self._topology.changed_since(self._inventory_revision),
             )
             self.state = state
             self._ready_generation = generation
@@ -350,7 +345,7 @@ class Tekmar482Controller:
         resume_reporting: bool = False,
     ) -> Tekmar482State:
         revision = (
-            self._topology_revision if discovery is None else self._inventory_revision
+            self._topology.revision if discovery is None else self._inventory_revision
         )
         expected_setback = self.setback_enable if discovery is None else None
         reports = self._reports
@@ -370,7 +365,7 @@ class Tekmar482Controller:
                     discovery,
                     previous,
                     changed_addresses=frozenset(
-                        self._addresses_changed_since(self._inventory_revision),
+                        self._topology.changed_since(self._inventory_revision),
                     ),
                 )
             poll = RuntimePoll.plan(
@@ -395,7 +390,7 @@ class Tekmar482Controller:
         state = Tekmar482State(discovery, data)
         # A refresh is not identification; a move during an inventory needs
         # another inventory. Neither may resurrect the old occupant's samples.
-        state.invalidate_devices(self._addresses_changed_since(revision))
+        state.invalidate_devices(self._topology.changed_since(revision))
         return state
 
     async def rediscover(self, *, pause_reporting: bool = False) -> DiscoveryResult:
@@ -420,7 +415,7 @@ class Tekmar482Controller:
             try:
                 if reporting_paused:
                     await self._set_reporting_confirmed(enabled=False)
-                revision = self._topology_revision
+                revision = self._topology.revision
                 state = await self._read_state(None, resume_reporting=reporting_paused)
             except InventoryDrainTimeoutError:
                 if self._reports is not None:
@@ -571,7 +566,7 @@ class Tekmar482Controller:
 
         address = message.get("address")
         if address is not None:
-            if self._address_revisions.get(address, 0) > self._inventory_revision:
+            if self._topology.owner_revision(address) > self._inventory_revision:
                 return
             if (
                 message.method is TrpcMethod.MODE_SETTING
@@ -619,15 +614,7 @@ class Tekmar482Controller:
         _notify_listeners(self._error_callbacks, err)
 
     def _mark_changed_addresses(self, message: TrpcPacket) -> None:
-        addresses = {
-            address
-            for field in ("old_address", "new_address")
-            if (address := message.get(field)) is not None
-        }
-        self._topology_revision += 1
-        self._address_revisions.update(
-            dict.fromkeys(addresses, self._topology_revision),
-        )
+        addresses = self._topology.observe(message)
         self.client.session.discard_device_updates(addresses)
         if (
             self._ready_generation is not None
