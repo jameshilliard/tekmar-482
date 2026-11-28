@@ -48,6 +48,52 @@ def update(mode: int, path: NativePath = _PATH) -> NativeFrame:
 
 
 class StateTests(unittest.TestCase):
+    def test_air_gate_follows_its_master_not_the_address_or_previous_group(
+        self,
+    ) -> None:
+        master = NativePath(2, _PATH.subnet, 3)
+        second = NativePath(2, _PATH.subnet, 4)
+        moved = NativePath(2, _PATH.subnet, 5)
+
+        def exercise(selected: list[NativePath] | None) -> None:
+            state = NativeState(selected)
+            state.observe(identity())
+
+            def gate(path: NativePath, group: int) -> None:
+                state.observe(frame(0x377, bytes([0x20 | group]) + bytes(12), path))
+
+            def target(group: int) -> AirTarget | None:
+                state.observe(frame(0x36F, bytes([group, 3, 45, 0, 6, 0, 0, 0])))
+                climate = state.climate(_PATH)
+                assert climate is not None
+                return climate.active_air_target
+
+            heat = AirTarget(ThermostatTarget.HEAT, 0, 45)
+            state.observe(identity(105102, path=master))
+            gate(master, 1)
+            gate(second, 2)
+            assert target(1) is None and target(2) is None
+            state.observe(identity(104104, path=master))
+            assert target(1) == heat and target(2) is None
+            gate(master, 2)
+            state.forget(second)
+            assert target(2) is None  # Former owner cannot clear its successor.
+            state.observe(frame(0x3E7, bytes([master.subnet, master.node]), moved))
+            assert target(2) == heat
+            gate(moved, 2)
+            gate(moved, 3)
+            assert target(2) == heat and target(3) is None
+            state.observe(frame(0x36A, bytes([4, 0x83]), moved))
+            assert target(3) == heat
+            gate(master, 1)  # Old address reappears without a block-zero report.
+            state.observe(frame(0x3E7, bytes([master.subnet, master.node]), moved))
+            assert target(1) == heat
+            if selected:
+                assert state.paths == (_PATH,)
+
+        exercise(None)
+        exercise([_PATH])
+
     def test_active_target_uses_unselected_master_without_adopting_its_path(
         self,
     ) -> None:

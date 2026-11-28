@@ -254,6 +254,9 @@ class NativeState:
         self._unanswered_master_ports: set[int] = set()
         self._water = WaterMonitor()
         self._air_groups = AirGroupTargets()
+        # Unselected masters can gate selected members across ports. Keep only
+        # identification evidence for those other paths, not their telemetry.
+        self._other_identities: dict[NativePath, NativeIdentity | None] = {}
 
     @property
     def dropped(self) -> int:
@@ -414,6 +417,8 @@ class NativeState:
         return tuple(sorted(self._peers.keys() | set(water)))
 
     def _discard_peer(self, path: NativePath) -> _Peer | None:
+        self._air_groups.role(path, None)
+        self._other_identities.pop(path, None)
         peer = self._peers.pop(path, None)
         if self._on_invalidate is not None:
             self._on_invalidate(path)
@@ -424,8 +429,6 @@ class NativeState:
         self._reidentify.add(path)
         self._moves.pop(path, None)
         peer = self._discard_peer(path)
-        if peer is not None and peer.air is not None and peer.air.cycle is not None:
-            self._air_groups = AirGroupTargets()
         water = self._water.forget(path.port, path.address)
         if path.port in self._unanswered_master_ports and not any(
             p.port == path.port for p in self.paths
@@ -620,18 +623,23 @@ class NativeState:
             return ()
         previous = NativePath(path.port, data[0], data[1] & _NODE)
         if previous == path or (
-            self._moves.get(path) == previous and previous not in self.paths
+            self._moves.get(path) == previous
+            and previous not in self.paths
+            and previous not in self._other_identities
         ):
             return ()
         changed = tuple(
             p for p in (previous, path) if self._selected is None or p in self._selected
         )
-        if changed:
-            self._reidentify.update(changed)
-            for p in changed:
+        self._reidentify.update(changed)
+        for p in (previous, path):
+            if p in changed:
                 self._discard_peer(p)
-                self._moves.pop(p, None)
-            self._moves[path] = previous
+            else:
+                self._air_groups.role(p, None)
+                self._other_identities.pop(p, None)
+            self._moves.pop(p, None)
+        self._moves[path] = previous
         return changed
 
     def _block(self, path: NativePath, frame: NativeFrame) -> bool:
@@ -781,6 +789,11 @@ class NativeState:
             }
             # A lost master report could change a group shared across wires.
             self._air_groups = AirGroupTargets()
+            self._other_identities = {
+                p: i
+                for p, i in self._other_identities.items()
+                if not record.affects(p.port)
+            }
             self._water.observe(record)
             return changed
         if not isinstance(record, NativeFrame) or not record.usable_for_state:
@@ -796,10 +809,12 @@ class NativeState:
             return moved
         if record.message_id in (AIR_MASTER, AIR_MEMBER):
             return self._observe_air(path, record)
-        if self._selected is not None and path not in self._selected:
-            return ()
         if record.message_id == AIR_GROUP_CONFIG:
             return self._observe_air_group_configuration(path, record)
+        if self._selected is not None and path not in self._selected:
+            if record.message_id == BLOCK_REPORT and data.startswith(b"\x00\x00"):
+                self._other_identity(path, record)
+            return ()
         changed_water = self._water.observe(record)
         if changed_water and record.message_id == MASTER_PRESENT:
             self._unanswered_master_ports.discard(path.port)
@@ -842,6 +857,16 @@ class NativeState:
             return (path,) if snow.update(record, address, report) else ()
         return (path,) if changed_water else ()
 
+    def _other_identity(self, path: NativePath, record: NativeFrame) -> None:
+        fields = record.decoded
+        if "truncated" in fields or fields.get("block_layout") == "ambiguous":
+            return
+        old = self._other_identities.get(path)
+        new = NativeIdentity.from_report(fields, old)
+        if old is not None and (new is None or new.merge(old) is None):
+            self._air_groups.role(path, None)
+        self._other_identities[path] = new
+
     def _observe_air_group_configuration(
         self,
         path: NativePath,
@@ -849,6 +874,10 @@ class NativeState:
     ) -> tuple[NativePath, ...]:
         config = record.air_group_configuration
         if config is None:
+            return ()
+        group, master = config.role
+        self._air_groups.role(path, group if master else None)
+        if self._selected is not None and path not in self._selected:
             return ()
         peer = self._peers[path]
         previous = peer.air_group_configuration
@@ -874,9 +903,11 @@ class NativeState:
             )
         except ShortPayload:
             return ()
-        target = self._air_groups.observe(air)
+        target = self._air_groups.observe(air, path)
         # Unselected masters still supply the group code, not a public peer.
         if self._selected is not None and path not in self._selected:
+            # A reoccupied source makes a subsequent identical move a new one.
+            self._other_identities.setdefault(path, None)
             return ()
         peer = self._peers[path]
         if target is not None:

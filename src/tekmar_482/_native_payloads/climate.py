@@ -1,6 +1,6 @@
 """Native thermostat configuration and air-group telemetry (483 SW 11)."""
 
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -327,15 +327,23 @@ class AirGroupTargets:
     """J1196J shares the last master code for groups 0..16 across physical ports."""
 
     def __init__(self) -> None:
-        self._inhibit = bytearray(17)
+        self._gates: dict[int, tuple[Hashable, int]] = {}
 
-    def observe(self, status: AirStatus) -> AirTarget | None:
+    def role(self, source: Hashable, master_group: int | None) -> None:
+        """Forget this master's old gate without disturbing a newer owner."""
+        for group, (owner, _) in self._gates.items():
+            if owner == source and group != master_group:
+                del self._gates[group]
+                break
+
+    def observe(self, status: AirStatus, source: Hashable) -> AirTarget | None:
         heat, cool = status.heat, status.cool
-        gate = 0
-        if status.group < len(self._inhibit):
-            if status.cycle is not None:
-                self._inhibit[status.group] = (status.group_flags >> 5) & 3
-            gate = self._inhibit[status.group]
+        master = status.cycle is not None
+        self.role(source, status.group if master else None)
+        if master and status.group <= 16:
+            self._gates[status.group] = (source, (status.group_flags >> 5) & 3)
+        entry = self._gates.get(status.group)
+        gate = entry[1] if entry is not None else 0
         if heat and heat.enabled and (not cool or not cool.enabled or heat.calling):
             kind, chosen, denied = ThermostatTarget.HEAT, heat, 1
         elif cool and cool.enabled and (not heat or not heat.enabled or cool.calling):
