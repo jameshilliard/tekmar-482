@@ -26,6 +26,16 @@ _CLOCK = NativeStatusQuery(StatusRequest.CLOCK)
 
 
 class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
+    def test_486_broadcast_request_is_a_raw_multi_peer_operation(self) -> None:
+        message = NativeMessage.request_snowmelt_broadcast(source=_HOST)
+        self.assertEqual(
+            message.to_bytes(),
+            bytes.fromhex(
+                "17f00014 ff12 19 1a 1b 1c 1d 21 22 23 24 27 28 29 2a 2b 2c 2d 2e 30",
+            ),
+        )
+        self.assertEqual(message.decoded["broadcast"], True)
+
     async def asyncSetUp(self) -> None:
         self.tx: asyncio.Queue[bytes] = asyncio.Queue()
         rx: asyncio.Queue[Packet] = asyncio.Queue()

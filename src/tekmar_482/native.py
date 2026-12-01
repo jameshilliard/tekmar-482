@@ -51,7 +51,12 @@ from ._native_payloads.service import (
     NETWORK_TEST_TIME,
 )
 from ._native_payloads.setpoint import SETPOINT_STATUS, SetpointStatus
-from ._native_payloads.snowmelt import SNOW_REPORT, SnowmeltReport
+from ._native_payloads.snowmelt import (
+    SNOW_BROADCAST_DESTINATION,
+    SNOW_BROADCAST_KEYS,
+    SNOW_REPORT,
+    SnowmeltReport,
+)
 from ._native_payloads.thermostat import (
     FAN_STATUS,
     HUMIDITY_STATUS,
@@ -349,6 +354,21 @@ class NativeMessage:
             StatusRequest.SNOWMELT,
             source,
             bytes([destination, _uint(len(keys), 6)]) + keys,
+            priority=0,
+        )
+
+    @classmethod
+    def request_snowmelt_broadcast(cls, *, source: NativeAddress) -> Self:
+        """Build the 486's read-only all-zone 17F request for a Raw stream.
+
+        Replies may come from multiple peers; the single-peer status collector
+        cannot determine when the full broadcast has answered.
+        """
+        return cls(
+            StatusRequest.SNOWMELT,
+            source,
+            bytes((SNOW_BROADCAST_DESTINATION, len(SNOW_BROADCAST_KEYS)))
+            + SNOW_BROADCAST_KEYS,
             priority=0,
         )
 

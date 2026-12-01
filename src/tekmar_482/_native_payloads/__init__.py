@@ -24,7 +24,7 @@ from .scenes import SCENE_RESPONSE_FIELDS, SceneResponse
 from .schedules import DAY_NAMES, SCHEDULE_STATUS, SINGLE_WEEK, DailyEvents, LocalScheduleOverride, ScheduleBinding, ScheduleCycle, ScheduleEvent, ScheduleStatus
 from .service import CALIBRATION_MODE, CYCLE_LENGTH_REQUEST, NETWORK_TEST_MODE, NETWORK_TEST_TIME
 from .setpoint import SETPOINT_STATUS, SetpointStatus
-from .snowmelt import SNOW_REPORT, SNOW_REQUEST, SnowmeltApplication, SnowmeltReport
+from .snowmelt import SNOW_BROADCAST_DESTINATION, SNOW_REPORT, SNOW_REQUEST, SnowmeltApplication, SnowmeltReport
 from .thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS, FanDuctStatus, HumidityStatus, SlabStatus
 from .water import (
     BOILER_MAXIMUM, DHW_STATUS, GENERAL_DEMAND, MASTER_PRESENT, MASTER_STATUS, PLANT_LOOP_STATUS,
@@ -259,6 +259,8 @@ def octets(*names: str) -> Callable[[Reader], Fields]:
 
 def snow_request(r: Reader) -> Fields:
     address, count = r.take(2)
+    if address == SNOW_BROADCAST_DESTINATION:
+        return {"broadcast": True, "count": count, "keys_hex": r.take(count).hex()}
     return {"destination_type": address & 7, "destination_id": address >> 3,
             "count": count, "keys_hex": r.take(count).hex()}
 

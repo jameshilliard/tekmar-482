@@ -210,7 +210,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_tx_stops_only_that_port(self) -> None:
         self.stalled = {1}
-        self.identities = {2: (108402, 1)}
+        self.identities = {2: (100001, 1125)}
         devices = [
             NativeDevice(p, NativeAddress(s, 2)) for p, s in ((1, 9), (1, 10), (4, 10))
         ]
@@ -223,7 +223,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
         assert len(self.requests) == 2
 
     async def test_late_peer_gets_one_targeted_retry(self) -> None:
-        self.identities = dict.fromkeys((3, 8), (108402, 1))
+        self.identities = dict.fromkeys((3, 8), (100001, 1125))
         self.skip_once.add((8, 0))
         devices = [NativeDevice(4, NativeAddress(14, n)) for n in self.identities]
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
@@ -234,6 +234,21 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             )
         assert first.missing_nodes == (8,) and not retry.missing_nodes
         assert [(b, mask) for _, _, b, _, mask in self.requests] == [(0, 132), (0, 128)]
+
+    async def test_486_profiles_plan_read_candidates_and_indexed_406_reads(
+        self,
+    ) -> None:
+        self.identities = {2: (108402, 1), 3: (104106, 1209)}
+        self.availability = {3: 0}
+        devices = [NativeDevice(4, NativeAddress(14, n)) for n in self.identities]
+        async with self.stream.receiving(self.rx.get), asyncio.timeout(3):
+            await read_native_devices(self.stream, devices, timeout=0.005, attempts=1)
+        reads = {
+            (block, selector, mask) for _, _, block, selector, mask in self.requests
+        }
+        assert (0xD0, 0, 1 << 1) in reads
+        assert {(0x8B, selector, 1 << 2) for selector in (0, 1)} <= reads
+        assert {(0x98, selector, 1 << 2) for selector in range(16)} <= reads
 
     async def test_snapshot_uses_confirmed_snowmelt_configuration_only_once(
         self,

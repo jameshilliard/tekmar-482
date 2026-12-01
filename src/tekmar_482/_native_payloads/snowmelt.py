@@ -9,6 +9,7 @@ SNOW_REPORT = 0x17e
 SNOW_REQUEST = 0x17f
 SNOW_SCAN_ROLE = 7
 SNOW_SCAN_KEY = 0xff
+SNOW_BROADCAST_DESTINATION = 0xff
 
 
 class SnowmeltRole(IntEnum):
@@ -73,6 +74,20 @@ class SnowmeltKey(IntEnum):
     SUPPLY_TARGET = 0x2e
     KEEP_ALIVE = 0x2f
     MELTING_TIME = 0x30
+
+
+# The 486 broadcasts these keys together to discover snowmelt status.
+SNOW_BROADCAST_KEYS = bytes((
+    SnowmeltKey.WATER_DETECTION, SnowmeltKey.HEAT_SEQUENCE,
+    SnowmeltKey.OPERATING_STATE, SnowmeltKey.WARM_WEATHER_SHUTDOWN,
+    SnowmeltKey.COLD_WEATHER_CUTOFF, SnowmeltKey.SENSOR_FLAGS,
+    SnowmeltKey.SLAB_TEMPERATURE, SnowmeltKey.SLAB_SETPOINT,
+    SnowmeltKey.EDGE_TEMPERATURE, SnowmeltKey.BOILER_OUTPUT,
+    SnowmeltKey.MIX_OUTPUT, SnowmeltKey.PWM_OUTPUT,
+    SnowmeltKey.SYSTEM_PUMP, SnowmeltKey.ALERT_RELAY,
+    SnowmeltKey.RETURN_TEMPERATURE, SnowmeltKey.SUPPLY_TEMPERATURE,
+    SnowmeltKey.SUPPLY_TARGET, SnowmeltKey.MELTING_TIME,
+))
 
 
 class SnowmeltApplication(IntEnum):
