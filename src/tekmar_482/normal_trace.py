@@ -35,6 +35,7 @@ class TraceOrigin(IntEnum):
     PROBE = 3
     STAGE_COMMAND = 4
     SERVICE_FRAME = 5
+    UNKNOWN = 0xFF
 
 
 @dataclass(frozen=True, slots=True)

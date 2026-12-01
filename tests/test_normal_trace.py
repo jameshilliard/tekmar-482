@@ -58,6 +58,8 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(base, NativeFrame) and base == raw and base.rx_flags is None
         tx = decode("01 00 ffffffff 6d700007 03000000008000 03 02")
         assert isinstance(tx, TraceTx) and tx.origin is TraceOrigin.PROBE
+        unknown = decode("01 00 ffffffff 6d700007 03000000008000 ff 02")
+        assert isinstance(unknown, TraceTx) and unknown.origin is TraceOrigin.UNKNOWN
         assert tx.failure is FailureReason.ARBITRATION_LOST
         assert tx.frame.message_id == 0x2D7 and tx.frame.timestamp_ms == 0xFFFFFFFF
         ack = decode("01 00 00000000 61f00002 0c01 01 00")

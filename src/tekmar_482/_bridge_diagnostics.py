@@ -52,6 +52,7 @@ class ErrorReason(IntEnum):
     TPCK_FRAMING = 0x85
     TPCK_RESYNC = 0x86
     ADDRESS_NOTICE_DROP = 0x87
+    UART_OUTPUT_DROP = 0x88
 
     def supports(self, source: ErrorSource) -> bool:
         """UART and gateway-wide faults do not belong to a physical port."""

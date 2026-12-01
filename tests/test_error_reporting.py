@@ -34,6 +34,17 @@ _BREAK = "0583000000000100000000000000"
 
 
 class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
+    def test_output_rejections_are_gateway_counters(self) -> None:
+        payload = bytes.fromhex("05 88 04000000 0800000001000000")
+        assert GatewayErrorCounter.decode(payload) == GatewayErrorCounter(
+            ErrorSource.GATEWAY,
+            ErrorReason.UART_OUTPUT_DROP,
+            4,
+            (1 << 32) + 8,
+        )
+        with self.assertRaises(ProtocolError):
+            GatewayErrorCounter.decode(b"\x04" + payload[1:])
+
     async def test_disabled_snapshot_and_explicit_selection_in_either_mode(
         self,
     ) -> None:
