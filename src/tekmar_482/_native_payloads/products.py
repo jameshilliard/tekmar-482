@@ -40,6 +40,11 @@ def block_selectors(block: int, product: NativeProduct | None, subnet: int,
         # SW 11's base Device lists no ports; only ResetControl supplies an index.
         return (bus - 1,) if bus and product and product.family == "reset_control" else ()
     if product is not None:
+        if product.model in ("291", "294"):
+            if block == 0x43 or (product.model == "291" and block == 0x98):
+                return tuple(range(16))
+            if block == 0x44:
+                return (0, 1, 0x81)
         if product.model == "033" and block in MULTI_WEEK:
             return (0, 1, 2, 3)
         if product.model in ("400", "401", "402"):
@@ -64,6 +69,8 @@ _MODELS: tuple[tuple[str, str, tuple[int, ...], tuple[int, ...]], ...] = (
     ("274", "reset_control", (102002,), (1188,)),
     ("275", "reset_control", (102001,), (1183,)),
     ("284", "reset_control", (105601,), (1220,)),
+    ("291", "reset_control", (117801,), ()),
+    ("294", "reset_control", (115001,), ()),
     ("325", "zone_expansion_module", (99801,), ()),
     ("326", "zone_expansion_module", (99901,), ()),
     ("335", "zone_manager", (99601,), ()),
@@ -117,12 +124,17 @@ for _model, _family, _numbers, _versions in _MODELS:
 
 
 _SWAPPED_J = {24068: 1118, 23556: 1116, 29956: 1141, 30212: 1142}
+_PRODUCT_ALIASES = {
+    900001: 99301, 9101101: 101101, 9101102: 101102,
+    103302: 104101, 103501: 104102, 103301: 104103, 107002: 108401,
+}
 
 
 def corrected_identification(product_number: int, j_number: int | None) -> tuple[int, int | None]:
-    """SW 11 Block.fixup_device_identification, without guessing from a J number alone."""
+    """Apply evidenced 483 and 486 identity aliases without guessing from J alone."""
     if product_number == 0 and j_number == 1161:
-        return 100102, j_number
+        product_number = 100102
+    product_number = _PRODUCT_ALIASES.get(product_number, product_number)
     if j_number is not None and (corrected := _SWAPPED_J.get(j_number)) is not None:
         if any(corrected in versions for _, versions in _INDEX.get(product_number, ())):
             return product_number, corrected
@@ -156,6 +168,10 @@ _BLOCKS: dict[str, tuple[int, ...]] = {
     "274": (0x00, 0x02, 0x05, 0x0b, *range(0x0f, 0x15), *range(0x23, 0x26), 0x35, 0x36, 0x3c, *range(0x3e, 0x47), *range(0x48, 0x4b)),
     "275": (0x00, 0x02, 0x05, 0x0b, *range(0x0f, 0x15), *range(0x23, 0x26), 0x35, 0x36, *range(0x3c, 0x47), 0x48, 0x49),
     "284": (0x00, 0x02, 0x0b, *range(0x0f, 0x15), *range(0x23, 0x26), 0x35, 0x36, *range(0x3e, 0x47), 0x4e, 0x4f),
+    "291": (0x00, 0x02, 0x0b, 0x0f, *range(0x10, 0x15), *range(0x23, 0x26),
+            *range(0x33, 0x37), 0x43, 0x44, 0x48, 0x49, 0x98),
+    "294": (0x00, 0x02, 0x0b, 0x0f, *range(0x10, 0x15), *range(0x23, 0x26),
+            0x33, 0x35, 0x36, 0x43, 0x44, 0x48, 0x49),
     **dict.fromkeys(("346", "440", "441", "444", "479", "481"), (0x00,)),
     **dict.fromkeys(("400", "401"), (0x00, 0x02, 0x0b, 0x14, *range(0x23, 0x26), 0x3c, 0x41, 0x43, 0x44, 0x4b, 0x4c, 0x4e)),
     **dict.fromkeys(("402", "403"), (0x00, 0x02, 0x0b, 0x14, *range(0x22, 0x26), 0x3c, 0x41, 0x43, 0x44, *range(0x4b, 0x4f), 0x50)),

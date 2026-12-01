@@ -783,6 +783,15 @@ def _validate_native_args(args: argparse.Namespace) -> None:
     ):
         msg = f"custom source addresses and --ack require {args.command} --raw"
         raise CliError(msg)
+    if (
+        args.command == "read-status"
+        and args.status_request is StatusRequest.SNOWMELT
+        and args.all_keys
+        and args.raw
+        and not args.ack
+    ):
+        msg = "raw snowmelt --all-keys requires --ack on the receiving port"
+        raise CliError(msg)
     if args.command == "watch-climate" and not args.device and not args.passive:
         msg = f"active {args.command} requires --device PORT SUBNET NODE"
         raise CliError(msg)
@@ -1574,6 +1583,10 @@ def _status_fields(batch: NativeStatusBatch) -> dict[str, object]:
             "request_data": batch.query.payload.hex(),
             "answered": batch.answered,
             "complete": batch.complete,
+            "open_ended": batch.query.is_snowmelt_scan,
+            "reported_keys": sorted(batch.covered)
+            if batch.query.kind is StatusRequest.SNOWMELT
+            else None,
             "missing_keys": batch.missing_keys,
             "expected_count": batch.expected_count,
             **(

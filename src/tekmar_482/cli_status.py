@@ -149,6 +149,7 @@ def water_fields(source: WaterSource) -> dict[str, object]:
         "node": source.address.node,
         "identity": asdict(identity) if identity is not None else None,
         "model": identity.product.model if identity and identity.product else None,
+        "software_version": identity.software_version if identity else None,
         "topology": asdict(source.topology),
         "master_present": source.master_present,
         "pending_setup": sorted(source.pending_setup),
@@ -207,6 +208,7 @@ def climate_fields(device: NativeClimate) -> dict[str, object]:
     return {
         **asdict(device.path),
         "model": setup.product.model,
+        "software_version": device.identity.software_version,
         "z_number": device.identity.z_number,
         "mode_raw": setup.mode_raw,
         "mode": setup.mode.name.lower() if setup.mode is not None else None,
@@ -558,10 +560,16 @@ def add_status_commands(
                 help="accept only this reporting source",
             )
         if kind is StatusRequest.SNOWMELT:
-            args.add_argument(
+            selection = args.add_mutually_exclusive_group()
+            selection.add_argument(
                 "--keys",
                 type=bytes.fromhex,
                 help="ordered key bytes in hex; default follows device application",
+            )
+            selection.add_argument(
+                "--all-keys",
+                action="store_true",
+                help="scan all reported keys for a configured snowmelt zone",
             )
         elif kind is StatusRequest.HUMIDITY:
             args.add_argument(
@@ -588,6 +596,7 @@ async def read_status_from_args(
                 args.port,
                 NativeAddress(args.subnet, args.node),
                 keys=args.keys,
+                all_keys=args.all_keys,
                 timeout=args.timeout,
             )
         return await read_snowmelt_status(
@@ -596,6 +605,7 @@ async def read_status_from_args(
             NativeAddress(args.subnet, args.node),
             source=source,
             keys=args.keys,
+            all_keys=args.all_keys,
             timeout=args.timeout,
         )
     peer: NativeAddress | None

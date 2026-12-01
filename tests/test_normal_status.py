@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import unittest
+from contextlib import redirect_stderr
 from unittest.mock import MagicMock, patch
 
 from tekmar_482 import (
@@ -17,7 +18,7 @@ from tekmar_482 import (
     Tekmar482Client,
     TxStatus,
 )
-from tekmar_482.cli import CliError, build_parser, run
+from tekmar_482.cli import CliError, _status_fields, build_parser, run
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -116,6 +117,48 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
                 and not client.session.report_subscription_count
             )
         assert not script.rows
+
+    async def test_open_ended_snowmelt_scan_uses_idle_terminal(self) -> None:
+        key = "020100187f010701ff"
+        script = Script(
+            (_CAP, _SUPPORT),
+            (
+                _READ + key,
+                " ".join(
+                    (
+                        _ADMIT + key,
+                        _PART + "01000000" + "17e006050901013412",
+                        _PART + "02000000" + "17e006050901300100",
+                        _REPORT + "020100",
+                    ),
+                ),
+            ),
+        )
+        async with Tekmar482Client(script) as client:
+            batch = await BridgeManagement(client).read_status(
+                2,
+                NativeStatusQuery.snowmelt_scan(1),
+                peer=_PEER,
+            )
+            assert batch.answered and not batch.complete
+            assert batch.covered == {1, 0x30} and batch.expected_count is None
+            assert batch.missing_keys == () and len(batch.reports) == 2
+            status = _status_fields(batch)["status_read"]
+            assert isinstance(status, dict)
+            assert status["reported_keys"] == [1, 0x30]
+        assert not script.rows
+
+        silent = Script(
+            (_CAP, _SUPPORT),
+            (_READ + key, " ".join((_ADMIT + key, _REPORT + "020200"))),
+        )
+        async with Tekmar482Client(silent) as client:
+            batch = await BridgeManagement(client).read_status(
+                2,
+                NativeStatusQuery.snowmelt_scan(1),
+                peer=_PEER,
+            )
+            assert not batch.answered and not batch.reports
 
     async def test_partial_deadline_and_real_link_faults_do_not_become_success(
         self,
@@ -250,6 +293,26 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
             json.loads(out.getvalue())["status_read"]["reports"][0]["body"]
             == "3ff12000"
         )
+
+    async def test_cli_snowmelt_scan_requires_raw_link_ack(self) -> None:
+        parser = build_parser()
+        argv = [
+            "read-status",
+            "snowmelt",
+            "2",
+            "0",
+            "45",
+            "--all-keys",
+            "--tcp",
+            "192.0.2.10:3001",
+        ]
+        assert parser.parse_args(argv).all_keys
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args([*argv, "--keys", "19"])
+        with patch("tekmar_482.cli.open_gateway") as opened:
+            with self.assertRaisesRegex(CliError, "requires --ack"):
+                await run(parser.parse_args([*argv, "--raw"]), stdout=io.StringIO())
+            opened.assert_not_called()
 
     async def test_unsupported_silent_host_and_invalid_peer(self) -> None:
         query = NativeStatusQuery(StatusRequest.MASTER)

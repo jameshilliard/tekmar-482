@@ -5,10 +5,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._native_payloads.products import NativeProduct, identify_product
+from ._native_payloads.products import (
+    NativeProduct,
+    corrected_identification,
+    identify_product,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+_REVISION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _software_version(j_number: int | None, revision: int | None) -> str | None:
+    if j_number is None or j_number <= 0 or revision is None:
+        return None
+    if revision not in range(len(_REVISION_LETTERS)):
+        return None
+    return f"J{j_number}{_REVISION_LETTERS[revision]}"
 
 
 def _number(fields: Mapping[str, object], name: str) -> int | None:
@@ -28,6 +42,12 @@ class NativeIdentity:
     @property
     def product(self) -> NativeProduct | None:
         return identify_product(self.product_number, self.j_number)
+
+    @property
+    def software_version(self) -> str | None:
+        """Human-readable J/revision label, when both identity fields are known."""
+        _, j_number = corrected_identification(self.product_number, self.j_number)
+        return _software_version(j_number, self.z_number)
 
     @classmethod
     def from_report(

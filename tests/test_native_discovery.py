@@ -6,6 +6,7 @@ from tekmar_482 import (
     DiscoveredDevice,
     NativeAddress,
     NativeFrame,
+    NativeIdentity,
     NativeInventory,
     NativeMessage,
     NativeTargets,
@@ -27,6 +28,15 @@ def identity(number: int, j: int) -> bytes:
 
 
 class NativeInventoryTests(unittest.TestCase):
+    def test_software_version_uses_identity_revision_not_tn4(self) -> None:
+        assert NativeIdentity(1, 1234, 2, 5).software_version == "J1234C"
+        assert NativeIdentity(10599181, 24068, 2, 1).software_version == "J1118C"
+        assert NativeIdentity(1, 1234, None, 5).software_version is None
+        assert NativeIdentity(1, 1234, 26, 5).software_version is None
+        assert DiscoveredDevice(7, version=123402).software_version == "J1234C"
+        assert DiscoveredDevice(7, version=123426).software_version is None
+        assert DiscoveredDevice(7, 10599181, 2406802).software_version == "J1118C"
+
     def test_legacy_identity_is_corrected_without_rewriting_bus_observations(
         self,
     ) -> None:

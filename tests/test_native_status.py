@@ -90,6 +90,38 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         )
         assert await self.stream.read() == stale
 
+    async def test_snowmelt_scan_preserves_unknown_keys_without_claiming_exhaustion(
+        self,
+    ) -> None:
+        query = NativeStatusQuery.snowmelt_scan(3)
+        task = asyncio.create_task(
+            self.stream.read_status(2, query, source=_HOST, peer=_PEER, timeout=0.03),
+        )
+        assert (await self.sent()).to_bytes() == bytes.fromhex("17f00003 1701ff")
+        self.result(TxStatus.ACK)
+        self.capture(0x17E, "11 01 38 3412")
+        self.capture(0x17E, "19 01 38 3412", peer=NativeAddress(_PEER.subnet, 7))
+        first = self.capture(0x17E, "19 01 38 3412")
+        updated = self.capture(0x17E, "19 01 38 7856")
+        last = self.capture(0x17E, "19 01 30 0100")
+        batch = await task
+        assert batch.answered and not batch.complete
+        assert batch.expected_count is None and batch.missing_keys == ()
+        assert batch.covered == {0x38, 0x30}
+        assert batch.reports == (updated, last)
+        pair = batch.snowmelt_pair(0x38)
+        assert pair is not None and pair.raw == 0x5678
+        assert first.decoded["pair0_key"] == "0x38"
+        assert first.decoded["pair0_value_raw"] == 0x1234
+
+        task = asyncio.create_task(
+            self.stream.read_status(2, query, source=_HOST, timeout=0.03),
+        )
+        await self.sent()
+        self.result(TxStatus.ACK)
+        empty = await task
+        assert not empty.answered and not empty.complete and not empty.reports
+
     async def test_pretransmit_announcement_cannot_select_a_wildcard_peer(self) -> None:
         query = NativeStatusQuery.gateway_access()
         task = asyncio.create_task(self.stream.read_status(2, query, source=_HOST))
@@ -230,3 +262,52 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TekmarError, "did not report application_mode"):
             await call
         assert self.tx.empty()
+
+    async def test_snowmelt_all_keys_requires_a_zone(self) -> None:
+        call = asyncio.create_task(
+            read_snowmelt_status(
+                self.stream,
+                2,
+                _PEER,
+                source=_HOST,
+                all_keys=True,
+                timeout=0.03,
+            ),
+        )
+        for block, payload in ((0xD0, "d0000101"), (0xC0, "c0000103")):
+            assert await self.sent() == NativeBlockQuery(_PEER, block).request(_HOST)
+            self.result(TxStatus.ACK)
+            self.capture(0x2E7, payload)
+        assert (await self.sent()).to_bytes() == bytes.fromhex("17f00003 1701ff")
+        self.result(TxStatus.ACK)
+        self.capture(0x17E, "19 01 01 0100")
+        assert (await call).answered
+
+        call = asyncio.create_task(
+            read_snowmelt_status(
+                self.stream,
+                2,
+                _PEER,
+                source=_HOST,
+                all_keys=True,
+            ),
+        )
+        assert await self.sent() == NativeBlockQuery(_PEER, 0xD0).request(_HOST)
+        self.result(TxStatus.ACK)
+        self.capture(0x2E7, "d0000104")
+        assert await self.sent() == NativeBlockQuery(_PEER, 0xC1).request(_HOST)
+        self.result(TxStatus.ACK)
+        self.capture(0x2E7, "c1000103")
+        with self.assertRaisesRegex(ValueError, "configured snowmelt zone"):
+            await call
+        assert self.tx.empty()
+
+        with self.assertRaisesRegex(ValueError, "individual keys"):
+            await read_snowmelt_status(
+                self.stream,
+                2,
+                _PEER,
+                source=_HOST,
+                keys=b"\x22",
+                all_keys=True,
+            )

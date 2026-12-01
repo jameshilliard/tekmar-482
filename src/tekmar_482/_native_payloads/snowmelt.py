@@ -7,6 +7,8 @@ from .codec import Fields, Reader, fahrenheit, temp
 
 SNOW_REPORT = 0x17e
 SNOW_REQUEST = 0x17f
+SNOW_SCAN_ROLE = 7
+SNOW_SCAN_KEY = 0xff
 
 
 class SnowmeltRole(IntEnum):

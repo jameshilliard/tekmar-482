@@ -81,6 +81,10 @@ The native decoder recognizes the documented product/J pairs; the 537
 also has a known zero-product/J1161 pair. Raw identification fields
 remain available in captures. A supported J of zero is a corrupt
 identification, not a missing field or evidence of a replacement.
+Block `00` also carries the Z revision and maximum tN4 protocol version.
+`NativeIdentity.software_version` combines J and Z as a label such as
+`J1234C` when both are known; `DiscoveredDevice.software_version` does
+the same for the stock DeviceVersion word. The tN4 version is separate.
 Normal inventory can also label identified reset controls, mixing
 modules, timers, zone modules, power managers and switches. Recognizing
 the model does not create tHA temperature, mode or fan controls.
@@ -930,6 +934,14 @@ boiler/PWM and boiler/mixing modes use only water detection and slab temperature
 by default; recognizing these modes does not enable remote writes.
 Pass `keys=bytes([...])`
 to select other keys, including melt and storm group IDs. The public
+`all_keys=True` option instead sends the 486-style zone wildcard query.
+It is available only for a configured zone, not a sensor-only device.
+The controller may return many frames with unknown keys, and the batch's
+`answered` value means at least one matching frame followed the request;
+`complete` remains false because no native total or terminal exists.
+An idle window settles a Normal-mode scan, not a proof that all possible
+keys were reported.
+The public
 `NativeStatusQuery.snowmelt(role, number, keys)` takes the **one-based**
 configured number, not a native node or the zero-based 17F wire destination.
 Both `read-device` and active `dump` use the configuration they already
@@ -937,6 +949,7 @@ read from an identified snowmelt controller to request live telemetry.
 
 ```bash
 tekmar-482 read-status snowmelt 2 0x12 3 --keys 19221b --tcp 192.0.2.10:3001 --json
+tekmar-482 read-status snowmelt 2 0x12 3 --all-keys --tcp 192.0.2.10:3001 --json
 tekmar-482 read-status clock 2 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
 tekmar-482 read-status master 2 --tcp 192.0.2.10:3001 --json
 ```
@@ -949,7 +962,9 @@ session. They do not enable trace or change reporting. In Python use
 `read_snowmelt_status(port, peer, keys=...)` on that manager. Reads on
 different ports can overlap. A concurrent block or status read on the same
 port is rejected. Use the subcommand's `--raw` only for an explicitly Raw
-session, custom request source or link-ACK controls.
+session, custom request source or link-ACK controls. A Raw snowmelt
+`--all-keys` scan requires `--ack` on its port; the observed 654 did not
+finish its multi-frame reply without it. Normal mode supplies that ACK.
 
 In Normal mode the gateway returns every matching part followed by its link
 outcome and completion status. A gateway deadline returns the partial batch;

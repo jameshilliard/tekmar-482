@@ -7,7 +7,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self, assert_never
 
-from ._native_payloads.products import identify_product
+from ._native_payloads.products import corrected_identification, identify_product
 from ._native_payloads.thermostat import fan_step
 from .constants import (
     DEVICE_FEATURES,
@@ -29,6 +29,7 @@ from .decoding import (
     decode_percent,
     decode_setback,
 )
+from .native_identity import _software_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -145,6 +146,15 @@ class DiscoveredDevice:
     version: int | None = None
     attributes: DeviceAttributes = DeviceAttributes()
     setback_events: int | None = None
+
+    @property
+    def software_version(self) -> str | None:
+        """Format the stock DeviceVersion word as a J/revision label."""
+        if self.version is None:
+            return None
+        j_number, revision = divmod(self.version, 100)
+        _, corrected_j = corrected_identification(self.type_code or 0, j_number)
+        return _software_version(corrected_j, revision)
 
     @property
     def fan_percent_step(self) -> int:

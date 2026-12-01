@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ._native_payloads import SnowmeltBlock
 from ._native_payloads.queries import NativeStatusQuery, SnowmeltRole, StatusRequest
+from .constants import DEFAULT_BLOCK_TIMEOUT
 from .exceptions import TekmarError
 from .native import NativeBlockQuery
 
@@ -43,7 +44,7 @@ class NativeStatusBatch:
         return (
             self.tx_result is not None
             and self.tx_result.completed_frame
-            and self.complete
+            and (bool(self.reports) if self.query.is_snowmelt_scan else self.complete)
         )
 
     @property
@@ -92,10 +93,12 @@ class StatusCollector:
         # A shared line can have multiple clocks, controllers or I/O devices.
         # Never assemble one complete answer from different physical senders.
         self.peer = frame.message.source
-        if self.expected_count is None:
-            self.expected_count = part.expected_count
-        elif self.expected_count != part.expected_count:
-            self.expected_count = 0  # Conflicting discovery counts are not completion.
+        if not self.query.is_snowmelt_scan:
+            if self.expected_count is None:
+                self.expected_count = part.expected_count
+            elif self.expected_count != part.expected_count:
+                # Conflicting discovery counts are not completion.
+                self.expected_count = 0
         if self.query.kind in (StatusRequest.SNOWMELT, StatusRequest.IO_DISCOVERY):
             # A partial answer can revise a key or channel before the last
             # arrives. Retain the latest evidence per item, in arrival order.
@@ -134,8 +137,13 @@ async def snowmelt_status_query(
     peer: NativeAddress,
     read: Callable[[NativeBlockQuery], Awaitable[NativeFrame]],
     keys: bytes | None,
+    *,
+    all_keys: bool = False,
 ) -> NativeStatusQuery:
     """Resolve a native peer's separately configured snowmelt zone or sensor number."""
+    if all_keys and keys is not None:
+        msg = "all-keys scan cannot also request individual keys"
+        raise ValueError(msg)
 
     async def setting(block: SnowmeltBlock, name: str) -> int:
         frame = await read(NativeBlockQuery(peer, block))
@@ -152,6 +160,11 @@ async def snowmelt_status_query(
         if role is SnowmeltRole.SENSOR
         else await setting(SnowmeltBlock.ZONE_ID, "zone_id")
     )
+    if all_keys:
+        if role is not SnowmeltRole.ZONE:
+            msg = "all-keys scan is available only for a configured snowmelt zone"
+            raise ValueError(msg)
+        return NativeStatusQuery.snowmelt_scan(number)
     return NativeStatusQuery.for_snowmelt_device(application, number, keys)
 
 
@@ -162,7 +175,8 @@ async def read_snowmelt_status(
     *,
     source: NativeAddress,
     keys: bytes | None = None,
-    timeout: float = 20,
+    all_keys: bool = False,
+    timeout: float = DEFAULT_BLOCK_TIMEOUT,
 ) -> NativeStatusBatch:
     """Read the application and configured number, then request that peer's status."""
 
@@ -175,7 +189,7 @@ async def read_snowmelt_status(
         )
         return batch.require_report()
 
-    query = await snowmelt_status_query(peer, read, keys)
+    query = await snowmelt_status_query(peer, read, keys, all_keys=all_keys)
     return await stream.read_status(
         port,
         query,

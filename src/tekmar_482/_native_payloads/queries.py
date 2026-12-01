@@ -6,7 +6,7 @@ from enum import IntEnum
 from . import decode_payload
 from .io import IO_DISCOVER, IO_DISCOVERY, IO_REPLY, IO_REQUEST
 from .line import ACCESS_STATUS, GatewayAccess, LineReportKind
-from .snowmelt import SNOW_REPORT, SNOW_REQUEST, SnowmeltAddress, SnowmeltApplication, SnowmeltKey as SnowmeltKey, SnowmeltRole as SnowmeltRole
+from .snowmelt import SNOW_REPORT, SNOW_REQUEST, SNOW_SCAN_KEY, SNOW_SCAN_ROLE, SnowmeltAddress, SnowmeltApplication, SnowmeltKey as SnowmeltKey, SnowmeltRole as SnowmeltRole
 
 
 class StatusRequest(IntEnum):
@@ -56,9 +56,13 @@ class NativeStatusQuery:
         if self.kind is StatusRequest.SNOWMELT:
             if not 3 <= len(self.payload) <= 63 or self.payload[1] != len(self.payload) - 2:
                 raise ValueError("a snowmelt request needs 1..61 ordered keys")
-            role = SnowmeltRole(self.payload[0] & 7)
-            if self.payload[0] >> 3 >= role.maximum:
-                raise ValueError("snowmelt destination outside the configured range")
+            if self.payload[0] & 7 == SNOW_SCAN_ROLE:
+                if self.payload[1:] != bytes((1, SNOW_SCAN_KEY)) or self.payload[0] >> 3 >= SnowmeltRole.ZONE.maximum:
+                    raise ValueError("snowmelt scan needs one wildcard key and a zone 1..12")
+            else:
+                role = SnowmeltRole(self.payload[0] & 7)
+                if self.payload[0] >> 3 >= role.maximum:
+                    raise ValueError("snowmelt destination outside the configured range")
         elif self.kind is StatusRequest.GATEWAY_ACCESS:
             if self.payload != b"\x01":
                 raise ValueError("gateway access query must request status only")
@@ -71,6 +75,12 @@ class NativeStatusQuery:
         if not isinstance(keys, bytes) or not 1 <= len(keys) <= 61:
             raise ValueError("a snowmelt request needs 1..61 ordered keys")
         return cls(StatusRequest.SNOWMELT, bytes([address.request_byte, len(keys)]) + keys)
+
+    @classmethod
+    def snowmelt_scan(cls, zone: int) -> "NativeStatusQuery":
+        """Request the 486's open-ended status burst for one configured zone."""
+        address = SnowmeltAddress(SnowmeltRole.ZONE, zone)
+        return cls(StatusRequest.SNOWMELT, bytes((address.request_byte | SNOW_SCAN_ROLE, 1, SNOW_SCAN_KEY)))
 
     @classmethod
     def for_snowmelt_device(cls, application: int, number: int, keys: bytes | None = None) -> "NativeStatusQuery":
@@ -95,7 +105,11 @@ class NativeStatusQuery:
 
     @property
     def keys(self) -> bytes:
-        return self.payload[2:] if self.kind is StatusRequest.SNOWMELT else b""
+        return self.payload[2:] if self.kind is StatusRequest.SNOWMELT and not self.is_snowmelt_scan else b""
+
+    @property
+    def is_snowmelt_scan(self) -> bool:
+        return self.kind is StatusRequest.SNOWMELT and self.payload[0] & 7 == SNOW_SCAN_ROLE
 
     def match(self, message_id: int, source_subnet: int, data: bytes) -> ReplyPart | None:
         if message_id != self.kind.reply_id or "truncated" in decode_payload(message_id, data):
@@ -104,10 +118,16 @@ class NativeStatusQuery:
             return None  # The query uses the same ID as the status; an echo is not a reply.
         if self.kind is StatusRequest.SNOWMELT:
             # Requests use (configured number - 1), reports use the configured number.
-            if data[0] != self.payload[0] + 8:
+            expected_address = self.payload[0] + 8
+            if self.is_snowmelt_scan:
+                expected_address = ((self.payload[0] >> 3) + 1) << 3 | SnowmeltRole.ZONE
+            if data[0] != expected_address:
                 return None
+            reported = frozenset(data[2:2 + 3 * data[1]:3])
+            if self.is_snowmelt_scan:
+                return ReplyPart(reported, 0) if reported else None
             requested = frozenset(self.keys)
-            items = requested.intersection(data[2:2 + 3 * data[1]:3])
+            items = requested.intersection(reported)
             return ReplyPart(items, len(requested)) if items else None
         if self.kind in (StatusRequest.IO_CHANNEL, StatusRequest.IO_DISCOVERY):
             if not data.startswith(self.payload):

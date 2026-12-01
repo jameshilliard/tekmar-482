@@ -803,12 +803,14 @@ class BridgeManagement(_Management):
         peer: NativeAddress,
         *,
         keys: bytes | None = None,
+        all_keys: bool = False,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
     ) -> NativeStatusBatch:
         query = await snowmelt_status_query(
             peer,
             lambda block: self.read_block(port, block, timeout=timeout),
             keys,
+            all_keys=all_keys,
         )
         return await self.read_status(port, query, peer=peer, timeout=timeout)
 
