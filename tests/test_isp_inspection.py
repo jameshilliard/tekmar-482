@@ -4,6 +4,7 @@ import binascii
 import json
 import struct
 import unittest
+from contextlib import redirect_stderr
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -186,6 +187,16 @@ class InspectionTests(unittest.IsolatedAsyncioTestCase):
             assert await backup_firmware(endpoint, self.directory) == path
             assert self.rom.flash_reads == [(0x1FC, 4)]
             assert self.rom.jobs == [(b"DUMP", _SIZE)] * 2
+
+    def test_backup_command_rejects_programming_options(self) -> None:
+        parser = build_parser()
+        for flag in ("--auto-update", "--confirm", "--rewrite", "--vendor"):
+            with (
+                self.subTest(flag=flag),
+                redirect_stderr(StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                parser.parse_args(["backup-firmware", "--serial", "PORT", flag])
 
     async def test_unknown_never_flashes_with_target_and_rewrite(self) -> None:
         async with listen(self.rom.serve) as endpoint:

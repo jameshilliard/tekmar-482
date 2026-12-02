@@ -363,7 +363,19 @@ def _add_gateway_commands(
         "update",
         "backup-firmware",
     ):
-        command = subparsers.add_parser(name, parents=[common])
+        if name == "backup-firmware":
+            description = (
+                "Read and verify all user flash; leave the gateway in ROM ISP."
+            )
+            command = subparsers.add_parser(
+                name,
+                parents=[_transport_parent()],
+                help=description,
+                description=description,
+            )
+            command.set_defaults(auto_update=False)
+        else:
+            command = subparsers.add_parser(name, parents=[common])
         if name in {"install", "update", "backup-firmware"}:
             command.add_argument(
                 "--backup-dir",
@@ -624,18 +636,8 @@ def _add_native_target(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _common_parent(
-    *,
-    default_timeout: float = 5.0,
-    require_transport: bool = True,
-) -> argparse.ArgumentParser:
+def _transport_parent(*, require_transport: bool = True) -> argparse.ArgumentParser:
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("--vendor", action="store_true", default=argparse.SUPPRESS)
-    parent.add_argument(
-        "--auto-update",
-        action="store_true",
-        help="install the bundled build if the custom gateway revision differs",
-    )
     transport = parent.add_mutually_exclusive_group(required=require_transport)
     transport.add_argument(
         "--tcp",
@@ -654,15 +656,30 @@ def _common_parent(
         help="serial baud rate when using --serial",
     )
     parent.add_argument(
+        "--json",
+        action="store_true",
+        help="write JSON output",
+    )
+    return parent
+
+
+def _common_parent(
+    *,
+    default_timeout: float = 5.0,
+    require_transport: bool = True,
+) -> argparse.ArgumentParser:
+    parent = _transport_parent(require_transport=require_transport)
+    parent.add_argument("--vendor", action="store_true", default=argparse.SUPPRESS)
+    parent.add_argument(
+        "--auto-update",
+        action="store_true",
+        help="install the bundled build if the custom gateway revision differs",
+    )
+    parent.add_argument(
         "--timeout",
         type=float,
         default=default_timeout,
         help="request timeout in seconds",
-    )
-    parent.add_argument(
-        "--json",
-        action="store_true",
-        help="write JSON output",
     )
     return parent
 
