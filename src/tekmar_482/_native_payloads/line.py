@@ -20,6 +20,13 @@ GROUP_IDS = range(1, 13)
 _HOUR = timedelta(hours=1)
 
 
+class ModeSyncMessage(IntEnum):
+    """Native mode synchronization header IDs, not tRPC mode settings."""
+    REQUEST = 0x301
+    REPORT = 0x303
+    ENABLE = 0x305
+
+
 @dataclass(frozen=True, slots=True)
 class ClockReport:
     """A native clock observation; it carries neither a timezone nor a UTC offset."""

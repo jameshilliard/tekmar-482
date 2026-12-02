@@ -23,6 +23,7 @@ from ._native_payloads.line import (
     GatewayAccess,
     GroupReport,
     LineReportKind,
+    ModeSyncMessage,
     NetworkLock,
     OutdoorTemperature,
     SetpointApplication,
@@ -75,6 +76,7 @@ from ._native_payloads.setpoint import SetpointReadings, SetpointStatus, Setpoin
 from ._native_payloads.snowmelt import (
     SnowmeltAddress,
     SnowmeltApplication,
+    SnowmeltMessage,
     SnowmeltOperatingState,
     SnowmeltPair,
     SnowmeltReport,
@@ -201,6 +203,7 @@ from .models import (
     setback_from_value,
 )
 from .native import (
+    NATIVE_MESSAGE_NAMES,
     NativeAddress,
     NativeBlockQuery,
     NativeFrame,
@@ -435,6 +438,7 @@ __all__ = [
     "GATEWAY_METHODS",
     "METHOD_IDS",
     "METHOD_SPECS",
+    "NATIVE_MESSAGE_NAMES",
     "RUNTIME_SERVICES",
     "SERVICE_IDS",
     "SERVICE_SPECS",
@@ -560,6 +564,7 @@ __all__ = [
     "MixingReport",
     "MixingUpdate",
     "ModeSettingFields",
+    "ModeSyncMessage",
     "ModulatingSignal",
     "Modulation",
     "NativeAddress",
@@ -697,6 +702,7 @@ __all__ = [
     "SnowmeltGroupStatus",
     "SnowmeltGroups",
     "SnowmeltKey",
+    "SnowmeltMessage",
     "SnowmeltOperatingState",
     "SnowmeltOperation",
     "SnowmeltPair",

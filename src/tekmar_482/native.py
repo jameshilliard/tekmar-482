@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import time
 from enum import IntFlag
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
 from ._native_payloads import (
     BLOCK_SELECTORS,
-    DECODERS,
     H_UNAVAILABLE,
+    MESSAGE_NAMES,
     SNOW_SLAB_TARGETS,
     SnowmeltBlock,
     decode_payload,
@@ -68,6 +69,8 @@ from ._native_payloads.thermostat import (
 from ._native_payloads.water import StageCommand, StageSelection
 from .constants import TN4_PORTS
 from .units import celsius_to_degh, degh_to_celsius
+
+NATIVE_MESSAGE_NAMES = MappingProxyType(MESSAGE_NAMES)
 
 if TYPE_CHECKING:
     from calendar import Day
@@ -405,9 +408,8 @@ class NativeMessage:
 
     @property
     def name(self) -> str | None:
-        """Return the decoder's native message name, or None for an unknown ID."""
-        decoder = DECODERS.get(self.message_id)
-        return decoder[0] if decoder is not None else None
+        """Return the native header type name even when its payload is opaque."""
+        return MESSAGE_NAMES.get(self.message_id)
 
     @property
     def stage_selection(self) -> StageSelection | None:

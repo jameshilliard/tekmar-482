@@ -46,7 +46,8 @@ if TYPE_CHECKING:
     from .raw import BaseRawStream, BridgeStream
     from .transport import PacketTransport
 
-_DEFAULT_BAUD = 9600
+_BAUD_PROBE_INTERVAL = 0.2
+_BAUD_PROBE_RETRIES = 5
 _LITERAL_RAW_SINCE = 3
 _RAW_EXTENSIONS = 1
 _TICK_MASK = 0xFFFFFFFF
@@ -205,19 +206,27 @@ class BridgeClient:
                     msg = f"bridge management rejection: {payload[4:].hex()}"
                     raise ProtocolError(msg)
 
+    async def _probe_capabilities(self) -> bytes:
+        # The first probe can be lost at the old speed and the next can
+        # supply timing only. Never replay an uncertain device write.
+        for _ in range(_BAUD_PROBE_RETRIES):
+            deadline = asyncio.timeout(_BAUD_PROBE_INTERVAL)
+            try:
+                async with deadline:
+                    return await self._call(BridgeMethod.CAPABILITIES)
+            except TimeoutError:
+                if not deadline.expired():
+                    raise
+        return await self._call(BridgeMethod.CAPABILITIES)
+
     async def identify(self, *, for_update: bool = False) -> BridgeCapabilities:
         """Identify this protocol; the installer can also use older ROM handoffs."""
         async with self._transaction():
-            if self._wire.baudrate != _DEFAULT_BAUD:
-                burst = b"\xca" * max(1, self._wire.baudrate // 1250)
-                for preamble in (burst, burst, b"\xca"):
-                    await self._wire.write(preamble)
-                    await asyncio.sleep(0.08)
             # A reconnect may start in Raw mode. Discard pre-negotiation
             # checksum failures; the capabilities reply has the same framing.
             self._parser.strict_checksum = False
             try:
-                data = await self._call(BridgeMethod.CAPABILITIES)
+                data = await self._probe_capabilities()
             except _NullCapabilitiesError as err:
                 version = await self._call(TrpcMethod.PROTOCOL_VERSION, bytes(2))
                 if version in (b"\x01\0", b"\x02\0", b"\x03\0"):

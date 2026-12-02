@@ -3,6 +3,8 @@ from calendar import Day
 from datetime import UTC, datetime, time
 
 from tekmar_482 import (
+    NATIVE_MESSAGE_NAMES,
+    ModeSyncMessage,
     NativeAddress,
     NativeBlockQuery,
     NativeFrame,
@@ -10,6 +12,7 @@ from tekmar_482 import (
     ScheduleEvent,
     ScheduleProfile,
     SnowmeltBlock,
+    SnowmeltMessage,
     SnowmeltSetpoint,
     StageCommand,
     StageSelection,
@@ -18,6 +21,37 @@ from tekmar_482 import (
 
 
 class NativeTests(unittest.TestCase):
+    def test_named_486_headers_keep_payloads_opaque(self) -> None:
+        assert tuple(SnowmeltMessage) == tuple(range(0x174, 0x180))
+        assert tuple(ModeSyncMessage) == (0x301, 0x303, 0x305)
+        assert NATIVE_MESSAGE_NAMES[SnowmeltMessage.SENSOR_REQUEST] == "SnowSensorReq"
+        names = (
+            "SnowRelayStatus",
+            "SnowMasterStatus",
+            "SnowHeatDemand",
+            "SnowCycleStart",
+            "SnowMasterPres",
+            "SnowSeqType",
+            "SnowPriority",
+            "SnowSensorStatus",
+            "SnowSensorReq",
+            "SnowZoneLog",
+            "ModeSyncRequest",
+            "ModeSyncReport",
+            "ModeSyncEnable",
+        )
+        for mid, name in zip(
+            (*range(0x174, 0x17E), 0x301, 0x303, 0x305),
+            names,
+            strict=True,
+        ):
+            for payload in (b"", b"\x00\xca\x35\xff"):
+                with self.subTest(mid=mid, payload=payload):
+                    message = NativeMessage(mid, NativeAddress(0, 0), payload)
+                    assert message.name == name
+                    assert message.decoded == {"opaque_hex": payload.hex()}
+                    assert NativeMessage.from_bytes(message.to_bytes()) == message
+
     def test_stage_controls_round_trip_without_implying_a_device_response(self) -> None:
         source = NativeAddress(0x12, 27)
         selection = StageSelection(0xAB, 1, 117, 0x808001)

@@ -59,6 +59,10 @@ state, native frames and receiver summaries. See the firmware's
 [frame catalog](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tn4-frames.md)
 and [binary UART protocol](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tpck-bridge.md).
 
+`SnowmeltMessage` and `ModeSyncMessage` are native header ID enums.
+`NATIVE_MESSAGE_NAMES` includes name-only entries; their payload is retained
+as `opaque_hex`, not guessed.
+
 `NativeMessage.destination_nodes` lists explicit native destinations for
 block operations and the seven stage demand, purge and override commands.
 An empty tuple means the bitmap selected no nodes; `None` means the message
@@ -1466,6 +1470,8 @@ use physical ISP entry and the explicit installer; it does not retry an
 ambiguous flash operation. No stock backup is required. To return to stock,
 use the vendor's firmware matching your hardware lot and its update procedure.
 When using a TCP serial bridge, set `--baudrate` to its actual UART rate.
+The custom gateway reacquires without a reboot or wake sequence. Only the
+read-only capabilities probe is repeated, never an unacknowledged write.
 
 ## Vendor client
 

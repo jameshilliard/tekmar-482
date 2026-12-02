@@ -195,7 +195,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
             writer: asyncio.StreamWriter,
         ) -> None:
             for request, reply in (
-                (b"\xca" * 301 + caps, management(1, 4, bytes.fromhex("0600050f"))),
+                (caps, management(1, 4, bytes.fromhex("0600050f"))),
                 (management(2, 0, b"\x01\x01"), management(2, 3, b"\x01\x01")),
                 (management(9, 0, b"\0"), management(9, 3, b"\0")),
                 (caps, management(1, 4, bytes.fromhex("0601050f"))),

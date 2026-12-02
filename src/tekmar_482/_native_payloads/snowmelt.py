@@ -5,8 +5,24 @@ from enum import IntEnum
 
 from .codec import Fields, Reader, fahrenheit, temp
 
-SNOW_REPORT = 0x17e
-SNOW_REQUEST = 0x17f
+class SnowmeltMessage(IntEnum):
+    """Native snowmelt header IDs, independent of payload and controller model."""
+    RELAY_STATUS = 0x174
+    MASTER_STATUS = 0x175
+    HEAT_DEMAND = 0x176
+    CYCLE_START = 0x177
+    MASTER_PRESENT = 0x178
+    SEQUENCE_TYPE = 0x179
+    PRIORITY = 0x17a
+    SENSOR_STATUS = 0x17b
+    SENSOR_REQUEST = 0x17c
+    ZONE_LOG = 0x17d
+    ZONE_STATUS = 0x17e
+    ZONE_STATUS_REQUEST = 0x17f
+
+
+SNOW_REPORT = SnowmeltMessage.ZONE_STATUS
+SNOW_REQUEST = SnowmeltMessage.ZONE_STATUS_REQUEST
 SNOW_SCAN_ROLE = 7
 SNOW_SCAN_KEY = 0xff
 SNOW_BROADCAST_DESTINATION = 0xff

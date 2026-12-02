@@ -17,14 +17,14 @@ from .layouts import (
     FixedLayout,
     SnowmeltBlock as SnowmeltBlock,
 )
-from .line import GROUP_UPDATE, LINE_MESSAGES, NETWORK_INIT_REQUEST, LineValue
+from .line import GROUP_UPDATE, LINE_MESSAGES, NETWORK_INIT_REQUEST, LineValue, ModeSyncMessage
 from .plant import MIXING_PRESENT, MIXING_REPORT, MIXING_UPDATE, PLANT_OUTPUT, MixingPresent, MixingReport, MixingUpdate, PlantOutput
 from .products import corrected_identification, identify_product
 from .scenes import SCENE_RESPONSE_FIELDS, SceneResponse
 from .schedules import DAY_NAMES, SCHEDULE_STATUS, SINGLE_WEEK, DailyEvents, LocalScheduleOverride, ScheduleBinding, ScheduleCycle, ScheduleEvent, ScheduleStatus
 from .service import CALIBRATION_MODE, CYCLE_LENGTH_REQUEST, NETWORK_TEST_MODE, NETWORK_TEST_TIME
 from .setpoint import SETPOINT_STATUS, SetpointStatus
-from .snowmelt import SNOW_BROADCAST_DESTINATION, SNOW_REPORT, SNOW_REQUEST, SnowmeltApplication, SnowmeltReport
+from .snowmelt import SNOW_BROADCAST_DESTINATION, SNOW_REPORT, SNOW_REQUEST, SnowmeltApplication, SnowmeltMessage, SnowmeltReport
 from .thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS, FanDuctStatus, HumidityStatus, SlabStatus
 from .water import (
     BOILER_MAXIMUM, DHW_STATUS, GENERAL_DEMAND, MASTER_PRESENT, MASTER_STATUS, PLANT_LOOP_STATUS,
@@ -333,9 +333,28 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields]]] = {
 }
 
 
+# Named by the 486 diagnostic header table; it supplies no payload layout.
+MESSAGE_NAMES: dict[int, str] = {
+    SnowmeltMessage.RELAY_STATUS: "SnowRelayStatus",
+    SnowmeltMessage.MASTER_STATUS: "SnowMasterStatus",
+    SnowmeltMessage.HEAT_DEMAND: "SnowHeatDemand",
+    SnowmeltMessage.CYCLE_START: "SnowCycleStart",
+    SnowmeltMessage.MASTER_PRESENT: "SnowMasterPres",
+    SnowmeltMessage.SEQUENCE_TYPE: "SnowSeqType",
+    SnowmeltMessage.PRIORITY: "SnowPriority",
+    SnowmeltMessage.SENSOR_STATUS: "SnowSensorStatus",
+    SnowmeltMessage.SENSOR_REQUEST: "SnowSensorReq",
+    SnowmeltMessage.ZONE_LOG: "SnowZoneLog",
+    ModeSyncMessage.REQUEST: "ModeSyncRequest",
+    ModeSyncMessage.REPORT: "ModeSyncReport",
+    ModeSyncMessage.ENABLE: "ModeSyncEnable",
+    **{mid: name for mid, (name, _) in DECODERS.items()},
+}
+
+
 def decode_payload(message: int, data: bytes) -> Fields:
     if message not in DECODERS:
-        return {}
+        return {"opaque_hex": data.hex()} if message in MESSAGE_NAMES else {}
     reader = Reader(data)
     try:
         fields = DECODERS[message][1](reader)
@@ -347,7 +366,7 @@ def decode_payload(message: int, data: bytes) -> Fields:
 
 
 def details(message: int, payload: bytes) -> str:
-    if message not in DECODERS:
+    if (name := MESSAGE_NAMES.get(message)) is None:
         return ""
     fields = decode_payload(message, payload)
-    return " ".join([DECODERS[message][0], *(f"{key}={v}" for key, v in fields.items())])
+    return " ".join([name, *(f"{key}={v}" for key, v in fields.items())])

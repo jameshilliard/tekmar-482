@@ -85,6 +85,35 @@ def raw_wire(data: bytes) -> bytes:
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_plain_capabilities_retries_at_either_rate(self) -> None:
+        for rate in (9600, 187500):
+            with self.subTest(rate=rate):
+                await self.check_acquisition(rate)
+
+    async def check_acquisition(self, rate: int) -> None:
+        probe = management(1, 1)
+
+        async def app(
+            reader: asyncio.StreamReader,
+            writer: asyncio.StreamWriter,
+        ) -> None:
+            assert await reader.readexactly(len(probe)) == probe
+            # An unrelated report is neither a probe reply nor evidence of stock/ISP.
+            writer.write(management(12, 2))
+            for _ in range(2):
+                assert await reader.readexactly(len(probe)) == probe
+            writer.write(RAW_CAPABILITIES)
+            assert not await reader.read()
+
+        async with listen(app) as endpoint, asyncio.timeout(4):
+            assert endpoint.port is not None
+            async with GatewayEndpoint.tcp(
+                endpoint.address,
+                endpoint.port,
+                baudrate=rate,
+            ).connect() as wire:
+                await BridgeClient(wire).identify()
+
     async def test_normal_endpoint_never_replays_an_unconfirmed_write(self) -> None:
         connections = 0
         probe = management(1, 1)
@@ -134,7 +163,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             reader: asyncio.StreamReader,
             writer: asyncio.StreamWriter,
         ) -> None:
-            caps = b"\xca" * 301 + management(1, 1)
+            caps = management(1, 1)
             assert await reader.readexactly(len(caps)) == caps
             writer.write(RAW_CAPABILITIES)
             request = management(2, 0, profile)
@@ -234,7 +263,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             reader: asyncio.StreamReader,
             writer: asyncio.StreamWriter,
         ) -> None:
-            request = b"\xca" * 301 + management(1, 1)
+            request = management(1, 1)
             assert await reader.readexactly(len(request)) == request
             # Ignore a bad captured checksum before identification.
             writer.write(
@@ -295,7 +324,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         *,
         capabilities: bytes = RAW_CAPABILITIES,
     ) -> None:
-        caps = b"\xca" * 301 + management(1, 1)
+        caps = management(1, 1)
         assert await reader.readexactly(len(caps)) == caps
         writer.write(capabilities)
         request = management(4, 1)
@@ -314,7 +343,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 assert await reader.readexactly(5) == b"\r\nJ\r\n"
                 assert not await reader.read()
                 return
-            caps = b"\xca" * 301 + management(1, 1)
+            caps = management(1, 1)
             assert first + await reader.readexactly(len(caps) - 1) == caps
             writer.write(RAW_CAPABILITIES)
             for method, request, reply in [
@@ -431,7 +460,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         ) -> None:
             for request, reply in (
                 (
-                    b"\xca" * 301 + management(1, 1),
+                    management(1, 1),
                     RAW_CAPABILITIES,
                 ),
                 (
@@ -1124,7 +1153,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             writer: asyncio.StreamWriter,
         ) -> None:
             assert await reader.readexactly(6) == b"?\r\nJ\r\n"
-            probe = b"\xca" * 301 + management(1, 1)
+            probe = management(1, 1)
             assert await reader.readexactly(len(probe)) == probe
             writer.write(management(1, 4, bytes([1, 0, 5, 7])))
             assert not await reader.read()
@@ -1148,7 +1177,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 writer.write(report)
                 assert not await reader.read()
                 return
-            caps = b"\xca" * 301 + management(1, 1)
+            caps = management(1, 1)
             assert first + await reader.readexactly(len(caps) - 1) == caps
             writer.write(report + RAW_CAPABILITIES)
             mode = management(2, 0, bytes(2))
