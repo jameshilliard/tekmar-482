@@ -33,15 +33,17 @@ class NativeMonitor:
         self,
         endpoint: GatewayEndpoint,
         *,
-        ports: Iterable[int] = TN4_PORTS,
+        ports: Iterable[int] | None = None,
         passive: bool = False,
         reconnect_interval: float = 10,
         idle_check_interval: float = 15,
         timeout: float = 20,
         stale_after: float | None = None,
     ) -> None:
-        self._ports = frozenset(ports)
-        if not self._ports or not self._ports.issubset(TN4_PORTS):
+        self._ports = None if ports is None else frozenset(ports)
+        if self._ports is not None and (
+            not self._ports or not self._ports.issubset(TN4_PORTS)
+        ):
             msg = "select at least one valid physical tN4 port"
             raise ValueError(msg)
         intervals = (reconnect_interval, idle_check_interval, timeout, stale_after)

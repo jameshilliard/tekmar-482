@@ -21,10 +21,10 @@ from ._observation import (
     DeferredReadError,
     ExpiredReadError,
     OrderedNormalReads,
+    capture_ports,
     observation,
 )
 from ._snow_watch import SnowRead, SnowWatch
-from .constants import TN4_PORTS
 from .management import BridgeFeature
 from .native import NativeAddress, NativeFrame
 from .native_discovery import NativeProbe
@@ -39,7 +39,7 @@ from .native_state import (
     NativeState,
 )
 from .native_targets import ADJUSTMENT_BLOCKS
-from .normal_trace import NormalNativeSession, NormalPeerCapture
+from .normal_trace import NormalNativeSession
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
@@ -81,16 +81,11 @@ def _listen_ports(
     stream: ObservationStream,
     ports: Iterable[int] | None,
 ) -> frozenset[int]:
-    if ports is None:
-        capture = stream.peers if isinstance(stream, NormalNativeSession) else stream
-        ports = (
-            (p for p in TN4_PORTS if capture.port_mask & (1 << p))
-            if isinstance(capture, NormalPeerCapture)
-            else TN4_PORTS
-        )
-    selected = frozenset(ports)
-    if not selected or not selected.issubset(TN4_PORTS):
-        msg = "select at least one valid physical tN4 port"
+    capture = stream.peers if isinstance(stream, NormalNativeSession) else stream
+    available = capture_ports(capture)
+    selected = frozenset(available if ports is None else ports)
+    if not selected or not selected.issubset(available):
+        msg = "select at least one of the captured ports on this gateway"
         raise ValueError(msg)
     return selected
 

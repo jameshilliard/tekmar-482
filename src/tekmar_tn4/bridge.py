@@ -119,7 +119,13 @@ class BridgeClient:
         self._pending: Iterator[int] = iter(())
         self._busy = asyncio.Lock()
         self._features = BridgeFeature(0)
+        self._ports = TN4_PORTS
         self._observer = current_observer()
+
+    @property
+    def field_ports(self) -> range:
+        """Physical buses on the identified gateway."""
+        return self._ports
 
     @asynccontextmanager
     async def _transaction(self) -> AsyncIterator[None]:
@@ -238,6 +244,7 @@ class BridgeClient:
                 self._parser.strict_checksum = True
             caps = BridgeCapabilities.from_payload(data)
             self._features = caps.features
+            self._ports = caps.field_ports
             self._parser.literal_header = caps.mode is BridgeMode.RAW
             return caps
 
@@ -283,12 +290,12 @@ class BridgeClient:
                 CAPTURE_COUNTERS,
                 await self._call(BridgeMethod.COUNTERS),
             )
-            seen = sum(1 << i for i in TN4_PORTS if before[2 + i] != after[2 + i])
+            seen = sum(1 << i for i in self._ports if before[2 + i] != after[2 + i])
             return (
                 (after[0] - before[0]) & _TICK_MASK,
                 (after[1] - before[1]) & _TICK_MASK,
                 seen,
-                *after[7:],
+                *after[7 : 7 + len(self._ports)],
             )
 
     async def _set_byte(
@@ -426,7 +433,7 @@ class BridgeClient:
         capture_backlog: int = 512,
     ) -> AsyncIterator[BaseRawStream]:
         """Borrow the 485 base dialect: native capture and unconfirmed submissions."""
-        stream = BaseRawDispatcher(self._write_raw, capture_backlog)
+        stream = BaseRawDispatcher(self._write_raw, capture_backlog, self._ports)
         client = self._raw_client(stream.feed, stream.finish)
         async with (
             self._transaction(),
@@ -448,12 +455,12 @@ class BridgeClient:
     ) -> AsyncIterator[BridgeStream]:
         ack_mask = 0
         for port in ack_ports:
-            if port not in TN4_PORTS:
+            if port not in self._ports:
                 msg = f"invalid ACK port {port}"
                 raise ValueError(msg)
             ack_mask |= 1 << port
         # The dispatcher and management share this client's one wire reader.
-        stream = RawDispatcher(self._write_raw, capture_backlog)
+        stream = RawDispatcher(self._write_raw, capture_backlog, self._ports)
         client = self._raw_client(stream.feed, stream.fail)
         async with self._transaction():
             try:
@@ -464,7 +471,7 @@ class BridgeClient:
                             yield stream
                 stream.check_drained()
                 if diagnostics:
-                    for p in TN4_PORTS:
+                    for p in self._ports:
                         port, valid, invalid = unpack_diagnostic(
                             PORT_DROPS,
                             await self._call(BridgeMethod.STATS, bytes([p])),

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "firmware"
 PACKAGE = ROOT / "src" / "tekmar_tn4"
 # Independent release contract: a filename alone must never select a board.
-PACKAGED_TARGETS = {"482-early": (482, 1), "482-late": (482, 2)}
+PACKAGED_TARGETS = {"482-early": (482, 1), "482-late": (482, 2), "485": (485, 1)}
 
 
 def verify_images(images: dict[str, Path], revision: str | None = None) -> None:

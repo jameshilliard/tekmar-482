@@ -296,9 +296,15 @@ class BaseRawStream(Protocol):
 
 
 class BaseRawDispatcher(CaptureBuffer[NativeFrame]):
-    def __init__(self, write: Callable[[bytes], Awaitable[None]], backlog: int) -> None:
+    def __init__(
+        self,
+        write: Callable[[bytes], Awaitable[None]],
+        backlog: int,
+        ports: range = TN4_PORTS,
+    ) -> None:
         super().__init__(backlog)
         self._write = write
+        self._ports = ports
         self._index = 0
 
     def feed(self, packet: Packet) -> None:
@@ -315,7 +321,7 @@ class BaseRawDispatcher(CaptureBuffer[NativeFrame]):
         await self._write(_send_record(selector, body))
 
     async def submit(self, port: int, body: bytes | NativeMessage) -> None:
-        if port not in TN4_PORTS:
+        if port not in self._ports:
             msg = f"invalid tN4 port {port}"
             raise ValueError(msg)
         await self._submit(port, body)
@@ -378,20 +384,26 @@ class BridgeStream(RawLink, NativeReader, DeviceOperations, Protocol):
 class RawDispatcher(RawDeviceOperations):
     """One reader owns the wire. Each send owns exactly one port until TxResult."""
 
+    @property
+    def field_ports(self) -> range:
+        return self._ports
+
     def __init__(
         self,
         write: Callable[[bytes], Awaitable[None]],
         backlog: int,
+        ports: range = TN4_PORTS,
     ) -> None:
         if backlog < 1:
             msg = "capture backlog must be positive"
             raise ValueError(msg)
         self._write = write
+        self._ports = ports
         self.diagnostics: dict[int, PortDiagnostic] = {}
         self._pending: dict[int, asyncio.Future[TxResult]] = {}
-        self._tx_changed = {p: asyncio.Event() for p in TN4_PORTS}
+        self._tx_changed = {p: asyncio.Event() for p in ports}
         self._waiters: dict[int, _ReportWaiter] = {}
-        self._edits = {port: asyncio.Lock() for port in TN4_PORTS}
+        self._edits = {port: asyncio.Lock() for port in ports}
         self._records: deque[_Record] = deque(maxlen=backlog)
         self._capture_index = 0
         self._lost = 0
@@ -431,7 +443,7 @@ class RawDispatcher(RawDeviceOperations):
 
     async def wait_transmit_idle(self, port: int) -> None:
         """Wait for the real terminal result after cancellation, without sending."""
-        if port not in TN4_PORTS:
+        if port not in self._ports:
             msg = f"invalid tN4 port {port}"
             raise ValueError(msg)
         self._check_active()
@@ -453,7 +465,7 @@ class RawDispatcher(RawDeviceOperations):
 
     async def _send(self, port: int, body: bytes | NativeMessage) -> TxResult:
         self._check_active()
-        if port not in TN4_PORTS:
+        if port not in self._ports:
             msg = f"invalid tN4 port {port}"
             raise ValueError(msg)
         data = _send_record(port, body)
@@ -501,7 +513,7 @@ class RawDispatcher(RawDeviceOperations):
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
         """Collect reports within one timeout, including time waiting for the port."""
-        if port not in TN4_PORTS or not timeout > 0:
+        if port not in self._ports or not timeout > 0:
             msg = "expected a physical port and positive block response timeout"
             raise ValueError(msg)
         if not wait_for_edits:
@@ -524,7 +536,7 @@ class RawDispatcher(RawDeviceOperations):
         *,
         expected_identity: NativeIdentity | None,
     ) -> AsyncIterator[NativeBlockEditor]:
-        if port not in TN4_PORTS or target.request_mask().bit_count() != 1:
+        if port not in self._ports or target.request_mask().bit_count() != 1:
             msg = "expected a single destination on a physical port"
             raise ValueError(msg)
         if not timeout > 0:
@@ -592,7 +604,7 @@ class RawDispatcher(RawDeviceOperations):
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch:
         """Request fresh, non-block status. Captures remain on the normal stream."""
-        if port not in TN4_PORTS or not timeout > 0:
+        if port not in self._ports or not timeout > 0:
             msg = "expected a physical port and positive response timeout"
             raise ValueError(msg)
         if query.kind is StatusRequest.HUMIDITY and (

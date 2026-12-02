@@ -7,6 +7,7 @@ from tekmar_tn4 import (
     BridgeFeature,
     BridgeManagement,
     BridgeMode,
+    ErrorSource,
     LinkServiceTiming,
     NativePath,
     NullTransport,
@@ -31,6 +32,20 @@ class Script(NullTransport):
 
 
 class ManagementTest(unittest.IsolatedAsyncioTestCase):
+    def test_field_ports_and_gateway_error_source_follow_the_board(self) -> None:
+        for count in (4, 5):
+            caps = BridgeCapabilities.from_payload(bytes((7, 0, count, 7)))
+            assert caps.field_ports == range(count)
+            assert {int(s) for s in caps.error_sources} == {
+                *range(count),
+                int(ErrorSource.GATEWAY),
+            }
+        recovery = BridgeCapabilities.from_payload(bytes.fromhex("07000002"))
+        assert not recovery.field_ports
+        for invalid in ("07000003", "07010002", "07000603"):
+            with self.assertRaises(ProtocolError):
+                BridgeCapabilities.from_payload(bytes.fromhex(invalid))
+
     async def test_read_timing_in_either_mode_without_sending_on_tn4(self) -> None:
         for mode in BridgeMode:
             with self.subTest(mode=mode):

@@ -16,8 +16,9 @@ from ._bridge_diagnostics import (
     PORT_TRANSMIT_TIMING,
     TRACE_STATE,
     WIRE_VERSION,
+    ErrorSource,
 )
-from ._firmware_info import FirmwareInfo
+from ._firmware_info import FirmwareInfo, FirmwareTarget
 from ._native_payloads.line import (
     CLOCK_REPORT,
     GROUP_UPDATE,
@@ -62,7 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
     from struct import Struct
 
-    from ._bridge_diagnostics import ErrorReason, ErrorSource
+    from ._bridge_diagnostics import ErrorReason
     from ._native_payloads.climate import ThermostatMode
     from ._native_payloads.layouts import SnowmeltBlock
     from ._native_payloads.queries import NativeStatusQuery
@@ -225,12 +226,31 @@ class BridgeCapabilities:
     ports: int
     features: BridgeFeature
 
+    @property
+    def field_ports(self) -> range:
+        return range(self.ports)
+
+    @property
+    def error_sources(self) -> frozenset[ErrorSource]:
+        return frozenset(
+            src
+            for src in ALL_SOURCES
+            if src in self.field_ports or src is ErrorSource.GATEWAY
+        )
+
     @classmethod
     def from_payload(cls, data: bytes) -> Self:
         if len(data) >= _CAPABILITY_BYTES:
             version, mode, ports = data[:3]
             flags = int.from_bytes(data[3:], "little")
-            if mode in BridgeMode and ports == len(TN4_PORTS):
+            management_only = (mode, ports, flags) == (
+                BridgeMode.NORMAL,
+                0,
+                BridgeFeature.ROM_UPDATE,
+            )
+            if mode in BridgeMode and (
+                management_only or any(ports == t.ports for t in FirmwareTarget)
+            ):
                 if version != WIRE_VERSION:
                     msg = (
                         f"unsupported custom bridge wire version {version}; "
@@ -336,11 +356,12 @@ class _Management:
 class ErrorReporting(_Management):
     """Custom gateway diagnostics available in either application mode."""
 
-    async def _require(self) -> None:
+    async def _require(self) -> BridgeCapabilities:
         caps = await self.capabilities()
         if caps is None or not caps.features & BridgeFeature.ERROR_REPORTING:
             msg = "gateway does not advertise error reporting"
             raise ProtocolError(msg)
+        return caps
 
     async def _command(self, service: TrpcService, data: bytes = b"") -> bytes:
         reply = await self._exchange(
@@ -401,17 +422,24 @@ class ErrorReporting(_Management):
     @asynccontextmanager
     async def watch(
         self,
-        sources: Iterable[ErrorSource] = ALL_SOURCES,
+        sources: Iterable[ErrorSource] | None = None,
     ) -> AsyncIterator[ErrorReports]:
         """Watch changed totals. Restore the previous selection on this connection."""
-        mask = source_mask(sources)
+        mask = source_mask(ALL_SOURCES if sources is None else sources)
         if not mask:
             msg = "select at least one error source"
             raise ValueError(msg)
         reports = ErrorReports(mask)
         with self._session.connection_scope(), self._session.error_packets(reports):
             generation = self._session.connection_generation
-            await self._require()
+            caps = await self._require()
+            supported = source_mask(caps.error_sources)
+            if sources is None:
+                mask = supported
+                reports.select(mask)
+            elif mask & ~supported:
+                msg = "error source does not exist on this gateway"
+                raise ValueError(msg)
             previous = await self._mask()
 
             async def restore() -> None:
@@ -1078,7 +1106,7 @@ class BridgeManagement(_Management):
     async def _require_trace(
         self,
         features: BridgeFeature = BridgeFeature.NORMAL_TRACE,
-    ) -> None:
+    ) -> BridgeCapabilities:
         caps = await self.capabilities()
         if (
             caps is None
@@ -1087,6 +1115,7 @@ class BridgeManagement(_Management):
         ):
             msg = "Normal trace requires capable custom firmware in Normal mode"
             raise ProtocolError(msg)
+        return caps
 
     async def stop_trace(self) -> NormalTraceState:
         """Disable an orphaned trace after a debugger disconnected."""
@@ -1136,32 +1165,35 @@ class BridgeManagement(_Management):
     @asynccontextmanager
     async def trace(
         self,
-        ports: Iterable[int] = TN4_PORTS,
+        ports: Iterable[int] | None = None,
         *,
         backlog: int = 512,
     ) -> AsyncIterator[NormalTrace]:
         """Trace an open Normal session without changing its operating mode."""
         trace = NormalTrace(backlog)
-        async with self._capture(trace, self._trace_mask(ports)):
+        async with self._capture(
+            trace,
+            None if ports is None else self._trace_mask(ports),
+        ):
             yield trace
 
     @asynccontextmanager
     async def peer_capture(
         self,
-        ports: Iterable[int] = TN4_PORTS,
+        ports: Iterable[int] | None = None,
         *,
         backlog: int = 512,
     ) -> AsyncIterator[NormalPeerCapture]:
         """Receive peers and ordered loss notices without sending on tN4."""
-        mask = self._trace_mask(ports)
+        mask = self._trace_mask(ports) if ports is not None else 0
         peers = NormalPeerCapture(backlog, mask, self._trace_ack(mask))
-        async with self._capture(peers, mask):
+        async with self._capture(peers, mask if ports is not None else None):
             yield peers
 
     @asynccontextmanager
     async def native_session(
         self,
-        ports: Iterable[int] = TN4_PORTS,
+        ports: Iterable[int] | None = None,
         *,
         backlog: int = 512,
     ) -> AsyncIterator[NormalNativeSession]:
@@ -1173,13 +1205,21 @@ class BridgeManagement(_Management):
     async def _capture(
         self,
         trace: NormalTrace | NormalPeerCapture,
-        mask: int,
+        mask: int | None,
     ) -> AsyncIterator[None]:
         with self._session.connection_scope(), self._session.trace_packets(trace):
             required = BridgeFeature.NORMAL_TRACE
             if isinstance(trace, NormalPeerCapture):
                 required |= BridgeFeature.ORDERED_TRACE_GAPS
-            await self._require_trace(required)
+            caps = await self._require_trace(required)
+            supported = self._trace_mask(caps.field_ports)
+            if mask is None:
+                mask = supported
+                if isinstance(trace, NormalPeerCapture):
+                    trace.start_at(mask, self._trace_ack(mask))
+            elif mask & ~supported:
+                msg = "trace port does not exist on this gateway"
+                raise ValueError(msg)
             before = await self._trace_state()
 
             async def restore() -> None:

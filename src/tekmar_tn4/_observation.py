@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .constants import TN4_PORTS
 from .exceptions import ConnectionClosedError, ProtocolError
 from .management import (
     BridgeFeature,
@@ -14,7 +15,7 @@ from .management import (
 )
 from .native import NativeAddress
 from .normal_trace import NormalNativeSession, NormalPeerCapture
-from .raw import BridgeStream
+from .raw import BridgeStream, RawDispatcher
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
@@ -22,10 +23,18 @@ if TYPE_CHECKING:
     from ._native_payloads.queries import NativeStatusQuery
     from .native import NativeBlockQuery
     from .native_status import NativeStatusBatch
-    from .raw import NativeBlockBatch, TxResult
+    from .raw import NativeBlockBatch, RawLink, TxResult
 
 type ObservationStream = BridgeStream | NormalPeerCapture | NormalNativeSession
 type Capture = BridgeStream | NormalPeerCapture
+
+
+def capture_ports(stream: RawLink | NormalPeerCapture) -> tuple[int, ...] | range:
+    if isinstance(stream, NormalPeerCapture):
+        return tuple(p for p in TN4_PORTS if stream.port_mask & (1 << p))
+    if isinstance(stream, RawDispatcher):
+        return stream.field_ports
+    return TN4_PORTS
 
 
 class DeferredReadError(Exception):

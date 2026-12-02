@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
+from struct import Struct
 from time import monotonic_ns
 from typing import TYPE_CHECKING
 
@@ -15,9 +16,10 @@ from ._capture import (
     InvalidCapture,
     StampedRecord,
 )
+from ._firmware_info import FirmwareTarget
 from .exceptions import ConnectionClosedError, ProtocolError
-from .native import NativeFrame, RxFlag
-from .packet import TYPE_NORMAL_TRACE, TYPE_TRPC
+from .native import NativeFrame, NativeMessage, RxFlag
+from .packet import TYPE_NORMAL_TRACE, TYPE_TN4, TYPE_TRPC
 from .raw import FailureReason
 from .trpc import TrpcPacket
 
@@ -26,6 +28,40 @@ if TYPE_CHECKING:
     from .packet import Packet
 
 _TX_DETAILS = 2
+_STOCK_PREFIX = Struct("<BBI")
+
+
+@dataclass(frozen=True, slots=True)
+class Stock485Record:
+    """Normal UART copy or submission, not an independent link observation."""
+
+    bus_mask: int
+    timestamp_ds: int
+    message: NativeMessage
+
+    @property
+    def ports(self) -> tuple[int, ...]:
+        return tuple(
+            p
+            for p in range(FirmwareTarget.GATEWAY_485.ports)
+            if self.bus_mask & (1 << p)
+        )
+
+    @classmethod
+    def decode(cls, data: bytes) -> Stock485Record | None:
+        if len(data) < _STOCK_PREFIX.size:
+            return None
+        service, mask, ticks = _STOCK_PREFIX.unpack_from(data)
+        if service != 0:
+            return None
+        try:
+            return cls(
+                mask,
+                ticks,
+                NativeMessage.from_bytes(data[_STOCK_PREFIX.size :]),
+            )
+        except ValueError:
+            return None
 
 
 class TraceOrigin(IntEnum):
@@ -35,6 +71,7 @@ class TraceOrigin(IntEnum):
     PROBE = 3
     STAGE_COMMAND = 4
     SERVICE_FRAME = 5
+    STOCK_HOST = 6
     UNKNOWN = 0xFF
 
 
@@ -99,13 +136,23 @@ class TracePacket:
     @property
     def decoded(
         self,
-    ) -> TraceRx | TraceTx | InvalidCapture | GatewayTraceGap | TrpcPacket | None:
+    ) -> (
+        TraceRx
+        | TraceTx
+        | Stock485Record
+        | InvalidCapture
+        | GatewayTraceGap
+        | TrpcPacket
+        | None
+    ):
         """Keep malformed and future records accessible via packet.data."""
         if self.packet.type == TYPE_TRPC:
             try:
                 return TrpcPacket.from_packet(self.packet)
             except ProtocolError:
                 return None
+        if self.packet.type == TYPE_TN4:
+            return Stock485Record.decode(self.packet.data)
         return (
             _decode_trace(self.packet.data)
             if self.packet.type == TYPE_NORMAL_TRACE
@@ -132,6 +179,11 @@ class NormalPeerCapture(CaptureBuffer[NativeFrame | InvalidCapture | GatewayTrac
 
     def stop_at(self, reply: Packet) -> None:
         self._stop = reply
+
+    def start_at(self, mask: int, reply: Packet) -> None:
+        """Set the capture boundary once the gateway's physical ports are known."""
+        self.port_mask = mask
+        self._start = reply
 
     def record(self, packet: Packet, *, outbound: bool) -> None:
         if self.closed or outbound:

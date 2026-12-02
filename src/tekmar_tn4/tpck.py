@@ -6,7 +6,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from .exceptions import ProtocolError
-from .packet import Packet
+from .packet import TYPE_TN4, Packet
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -70,6 +70,7 @@ class TpckParser:
         self.literal_header = literal_header
         self._state = _State.WAIT_SOF
         self._escaped = False
+        self._length_prefix: int | None = None
         self._length = 0
         self._type = 0
         self._data = bytearray()
@@ -79,6 +80,7 @@ class TpckParser:
         """Reset parser state and wait for the next start-of-frame."""
         self._state = _State.WAIT_SOF
         self._escaped = False
+        self._length_prefix = None
         self._length = 0
         self._type = 0
         self._data.clear()
@@ -102,6 +104,27 @@ class TpckParser:
                 self._start_frame()
             return None
 
+        # Stock 485 native packets have literal length/type. Only lengths
+        # 47 and 53 collide, and their next byte must be the native type.
+        if self._length_prefix is not None:
+            prefix, self._length_prefix = self._length_prefix, None
+            if value == TYPE_TN4:
+                self._length = prefix
+                self._state = _State.TYPE
+            elif prefix == ESC and value in _STUFFED_BYTES:
+                self._escaped = True
+            else:
+                self.reset()
+                if value == SOF:
+                    self._start_frame()
+                return None
+        elif (
+            not self.literal_header
+            and self._state is _State.LENGTH
+            and value in (EOF, ESC)
+        ):
+            self._length_prefix = value
+            return None
         literal = self.literal_header and self._state in (_State.LENGTH, _State.TYPE)
         if not literal:
             if self._escaped:

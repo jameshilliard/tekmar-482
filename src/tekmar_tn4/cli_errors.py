@@ -68,7 +68,13 @@ async def run_errors(
     emit: Callable[[object], None],
 ) -> None:
     sources = (
-        frozenset(_SOURCES[s] for s in args.source) if args.source else ALL_SOURCES
+        frozenset(_SOURCES[s] for s in args.source)
+        if args.source
+        else frozenset(
+            s
+            for s in ALL_SOURCES
+            if s == ErrorSource.GATEWAY or s in bridge.field_ports
+        )
     )
     if (args.source and (args.stop or args.status)) or (
         args.duration is not None

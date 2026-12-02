@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from ._capture import GatewayTraceGap
 from .constants import TN4_PORTS
 from .native import RxFlag
-from .normal_trace import TracePacket, TraceRx, TraceTx
+from .normal_trace import Stock485Record, TracePacket, TraceRx, TraceTx
 from .raw import CaptureGap, InvalidCapture
 from .trpc import TrpcPacket
 
@@ -84,6 +84,16 @@ def trace_record(event: TracePacket | CaptureGap) -> dict[str, object]:
                 origin=_label(sample.origin),
                 outcome="ack" if sample.failure is None else _label(sample.failure),
             )
+    elif isinstance(sample, Stock485Record):
+        details.update(
+            layer="485-native-uart",
+            direction="host_tx" if event.outbound else "host_rx",
+            bus_mask=sample.bus_mask,
+            ports=sample.ports,
+            timestamp_ds=sample.timestamp_ds,
+            message_id=sample.message.message_id,
+            fields=sample.message.decoded,
+        )
     elif isinstance(sample, GatewayTraceGap):
         details.update(
             layer="tn4",

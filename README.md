@@ -2,8 +2,9 @@
 
 `tekmar-tn4` is an asyncio Python client for tekmar tN4 gateways. It decodes
 native tN4 traffic and supports the 482 host protocol. The bundled bridge
-images target the early and late 482 boards; the experimental 485 management
-firmware is not a bus bridge or an automatic update target.
+images target the early and late 482 boards (five ports) and the 485 MCU
+(four field buses). The 485 build also accepts the original 485 native
+mask-addressed UART format in Normal mode, alongside tRPC.
 
 The default protocol is the [custom native tN4 bridge](https://github.com/jameshilliard/tekmar-tn4-firmware).
 For the original vendor firmware, explicitly select `--vendor` in the CLI or
@@ -1469,12 +1470,14 @@ connection to ROM ISP selects the matching image** from its custom target
 record or a verified stock fingerprint: J1196C selects `482-early` (model
 482, profile 1, lots 6662 through 11474); J1196J selects `482-late`
 (profile 2, lots 11663 and later). Unknown lot numbers have no default.
-The sdist includes both flash binaries at the same pinned firmware revision;
+The sdist includes all three flash binaries at the same pinned firmware revision;
 no download or Rust build is needed to install from it. A matching current
 image is started without erasing.
 Unidentified flash requires explicit target confirmation and a known mismatch
-cannot be overridden. The separate [485 MCU management image](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/485-uart.md)
-is a bench build: it is neither bundled nor an automatic installation target. Images identify their
+cannot be overridden. A custom model 485/profile 1 record selects the
+[485 bridge image](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/485-uart.md),
+including upgrades from the original UART-only development image. There is no
+automatic fingerprint match for an unmarked stock 485 in ISP. Images identify their
 intended hardware; the shared LPC2146 part ID does not identify the PCB.
 `--vendor` never probes or programs ROM. Flashing verifies the ROM part ID, page checksums,
 flash compare and the booted build ID. The first 64 bytes are hidden by ROM

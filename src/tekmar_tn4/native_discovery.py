@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from ._capture import GatewayTraceGap
 from ._native_payloads import BLOCK_SELECTORS
 from ._native_payloads.water import MASTER_PRESENT
-from .constants import TN4_PORTS
+from ._observation import capture_ports
 from .exceptions import ConnectionClosedError
 from .native import NativeAddress, NativeFrame, NativeMessage, NativeTargets
 from .native_identity import NativeIdentity
@@ -216,11 +216,7 @@ async def discover_native(
         raise ValueError(msg)
     inventory = NativeInventory()
     capture = stream.peers if isinstance(stream, NormalNativeSession) else stream
-    ports = (
-        tuple(p for p in TN4_PORTS if capture.port_mask & (1 << p))
-        if isinstance(capture, NormalPeerCapture)
-        else TN4_PORTS
-    )
+    ports = capture_ports(capture)
     probes = _SubnetProbes(ports)
     if isinstance(stream, NormalPeerCapture) and source is not None:
         msg = "a Normal peer capture is passive; use source=None"

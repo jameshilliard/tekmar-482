@@ -13,6 +13,7 @@ from tekmar_tn4 import (
     NormalTraceState,
     ProtocolError,
     RxFlag,
+    Stock485Record,
     TekmarTn4Client,
     TraceOrigin,
     TracePacket,
@@ -39,7 +40,15 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
     def test_decode_independent_wire_vectors_without_losing_unknown_bytes(self) -> None:
         def decode(
             data: str,
-        ) -> TraceRx | TraceTx | InvalidCapture | GatewayTraceGap | TrpcPacket | None:
+        ) -> (
+            TraceRx
+            | TraceTx
+            | Stock485Record
+            | InvalidCapture
+            | GatewayTraceGap
+            | TrpcPacket
+            | None
+        ):
             return TracePacket(
                 42,
                 outbound=False,
@@ -51,6 +60,15 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(rx, TraceRx) and rx.flags == RxFlag.ACK | RxFlag.EARLY_START
         assert rx.frame.port == 2 and rx.frame.timestamp_ms == 1
         assert rx.frame.message_id == 0x36F
+        stock = TracePacket(
+            42,
+            outbound=False,
+            packet=Packet(1, bytes.fromhex("00 09 34120000 7f700000")),
+        ).decoded
+        assert isinstance(stock, Stock485Record)
+        assert (stock.bus_mask, stock.ports, stock.timestamp_ds) == (9, (0, 3), 0x1234)
+        assert stock.message.message_id == 0x3F7
+        assert Stock485Record.decode(bytes.fromhex("00 01 00000000 7f700001")) is None
         raw = decode_raw_packet(Packet(1, bytes.fromhex(capture)))
         assert isinstance(raw, NativeFrame)
         assert raw == rx.frame and raw.rx_flags == rx.flags
@@ -148,6 +166,28 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
+        assert not script.rows
+
+    async def test_four_port_default_and_absent_port_do_not_touch_other_lines(
+        self,
+    ) -> None:
+        caps = ("0101f04b54", "0401f04b5407000407")
+        empty = "040bf04b5400" + "00" * 40
+        script = Script(
+            caps,
+            caps,
+            ("010bf04b54", empty),
+            ("000bf04b540f", "030bf04b540f"),
+            ("000bf04b5400", "030bf04b5400"),
+            ("010bf04b54", empty),
+        )
+        async with TekmarTn4Client(script) as client:
+            manager = BridgeManagement(client)
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                async with manager.trace([4]):
+                    self.fail("accepted absent bus")
+            async with manager.trace():
+                pass
         assert not script.rows
 
     async def test_inspect_and_stop_orphaned_trace_without_switching_modes(

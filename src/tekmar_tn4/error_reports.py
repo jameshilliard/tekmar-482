@@ -59,6 +59,11 @@ class ErrorReports:
         # The mask reply fences off queued reports from a previous selection.
         self._enabled = body == bytes([self._mask])
 
+    def select(self, mask: int) -> None:
+        """Wait for the acknowledgement of this gateway's selected sources."""
+        self._enabled = False
+        self._mask = mask
+
     def record(self, body: bytes) -> None:
         if not self._enabled or self._done:
             return

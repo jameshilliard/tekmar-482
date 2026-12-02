@@ -865,7 +865,7 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
                         "service": asdict(await management.link_service_timing()),
                         "ports": [
                             asdict(await management.port_transmit_timing(port))
-                            for port in dict.fromkeys(args.port or TN4_PORTS)
+                            for port in dict.fromkeys(args.port or bridge.field_ports)
                         ],
                     },
                 )
@@ -1359,7 +1359,7 @@ async def _capture_session(
         ports = (
             {port for port, _, _ in args.device}
             if getattr(args, "device", None)
-            else getattr(args, "ports", None) or TN4_PORTS
+            else getattr(args, "ports", None)
         )
         async with (
             bridge.normal(select_mode=False) as client,
@@ -1878,7 +1878,7 @@ async def _normal_trace(
     emit: Callable[[object], None],
 ) -> None:
     requesting = args.command == "request"
-    ports = args.trace_port if requesting else args.port or TN4_PORTS
+    ports = args.trace_port if requesting else args.port
     result = None
     async with bridge.normal(select_mode=False) as client:
         management = BridgeManagement(client)

@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.bundle_firmware import sync_decoders, verify_images
+from tekmar_tn4 import FirmwareTarget
+from tools.bundle_firmware import PACKAGED_TARGETS, sync_decoders, verify_images
 
 
 class DecoderBundleTests(unittest.TestCase):
@@ -34,11 +35,17 @@ class DecoderBundleTests(unittest.TestCase):
 
 
 class ImageBundleTests(unittest.TestCase):
+    def test_runtime_and_release_target_catalogs_match(self) -> None:
+        assert {
+            target.slug: target.value for target in FirmwareTarget
+        } == PACKAGED_TARGETS
+
     def test_release_requires_all_and_only_matching_boards_and_revisions(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             early, late = root / "482-early.bin", root / "482-late.bin"
-            images = {"482-early": early, "482-late": late}
+            gateway = root / "485.bin"
+            images = {"482-early": early, "482-late": late, "485": gateway}
 
             def image(model: int, profile: int, revision: bytes) -> bytes:
                 return bytes(256) + struct.pack(
@@ -52,12 +59,13 @@ class ImageBundleTests(unittest.TestCase):
             rev = b"a" * 40
             early.write_bytes(image(482, 1, rev))
             late.write_bytes(image(482, 2, rev))
+            gateway.write_bytes(image(485, 1, rev))
             verify_images(images)
             verify_images(images, rev.decode())
             for wrong_set in (
                 {"482-late": late},
                 {**images, "bridge": early},
-                {**images, "485": root / "485.bin"},
+                {"482-early": early, "482-late": late},
             ):
                 with (
                     self.subTest(names=tuple(wrong_set)),

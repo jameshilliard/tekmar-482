@@ -1,10 +1,27 @@
 import unittest
 
-from tekmar_tn4.packet import TYPE_TRPC, Packet
+from tekmar_tn4.packet import TYPE_TN4, TYPE_TRPC, Packet
 from tekmar_tn4.tpck import EOF, ESC, SOF, TpckParser, serialize
 
 
 class TpckTest(unittest.TestCase):
+    def test_stock_native_and_escaped_trpc_interleave_across_single_bytes(self) -> None:
+        parser = TpckParser(strict_checksum=True)
+        expected = []
+        wire = bytearray()
+        for length in (ESC, EOF):
+            body = bytes((0, 8, 0, 0, 0, 0, 0x12, 0x30, 0, length - 10)) + bytes(
+                (SOF,),
+            ) * (length - 10)
+            for packet, literal in [
+                (Packet(TYPE_TN4, body), True),
+                (Packet(TYPE_TRPC, bytes(length)), False),
+            ]:
+                expected.append(packet)
+                wire.extend(serialize(packet, literal_header=literal))
+        received = [reply for b in wire if (reply := parser.feed(b)) is not None]
+        assert received == expected
+
     def test_485_stuffs_checksum_but_not_type(self) -> None:
         packet = Packet(EOF, b"")
         frame = bytes.fromhex("ca00352f3535")

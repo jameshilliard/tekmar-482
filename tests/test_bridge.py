@@ -317,6 +317,9 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         image[0x100:0x134] = build_record("1" * 40, profile=1)
         image[4096:] = b"E" * (len(image) - 4096)
         (resources / "_images/482-early.bin").write_bytes(image)
+        image[0x100:0x134] = build_record("1" * 40, 485, 1)
+        image[4096:] = b"G" * (len(image) - 4096)
+        (resources / "_images/485.bin").write_bytes(image)
         self.enterContext(patch("tekmar_tn4.firmware.files", return_value=resources))
 
     async def page_data(
@@ -344,7 +347,11 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         caps = management(1, 1)
         assert await reader.readexactly(len(caps)) == caps
-        writer.write(RAW_CAPABILITIES)
+        ports = self.target.ports
+        if self.target is FirmwareTarget.GATEWAY_485 and revision == "f" * 40:
+            writer.write(management(1, 4, bytes([7, 0, 0, 2])))
+        else:
+            writer.write(management(1, 4, bytes([7, 0, ports, 3])))
         request = management(4, 1)
         if first := await reader.read(1):
             assert first + await reader.readexactly(len(request) - 1) == request
@@ -1305,6 +1312,32 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.target = FirmwareTarget.EARLY_482
         await self.check_auto_program("f" * 40)
 
+    async def test_485_management_image_upgrades_to_its_four_port_bridge(self) -> None:
+        self.target = FirmwareTarget.GATEWAY_485
+        await self.check_auto_program("f" * 40)
+
+    async def test_485_rom_uses_only_its_matching_image(self) -> None:
+        self.target = FirmwareTarget.GATEWAY_485
+        await self.check_auto_program(None)
+
+    async def test_wrong_active_port_count_never_enters_update_mode(self) -> None:
+        async def app(
+            reader: asyncio.StreamReader,
+            writer: asyncio.StreamWriter,
+        ) -> None:
+            assert await reader.readexactly(6) == b"?\r\nJ\r\n"
+            caps = management(1, 1)
+            assert await reader.readexactly(len(caps)) == caps
+            writer.write(management(1, 4, bytes.fromhex("07000503")))
+            info = management(4, 1)
+            assert await reader.readexactly(len(info)) == info
+            writer.write(management(4, 4, build_record("1" * 40, 485, 1)))
+            assert not await reader.read()
+
+        async with listen(app) as endpoint:
+            with self.assertRaisesRegex(ProtocolError, "do not match"):
+                await install_firmware(endpoint)
+
     async def test_changed_target_during_rom_handoff_never_unlocks(self) -> None:
         async def switched(
             reader: asyncio.StreamReader,
@@ -1478,7 +1511,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         assert await reader.readline() == b"OK\r\n"
 
     async def test_wrong_target_same_revision_never_hands_off_or_unlocks(self) -> None:
-        for model, profile in ((485, 1), (482, 99)):
+        for model, profile in ((485, 2), (482, 99)):
             record = build_record("1" * 40, model, profile)
             assert FirmwareInfo.decode(record).target == (model, profile)
 

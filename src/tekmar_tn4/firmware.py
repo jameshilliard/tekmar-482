@@ -238,13 +238,19 @@ async def install_firmware(
                 msg = "no confirmed LPC2146 ROM on the selected endpoint"
                 raise ProtocolError(msg)
             bridge = BridgeClient(wire)
-            await bridge.identify()
+            caps = await bridge.identify()
             info = await bridge.firmware_info()
+            target = supported_target(info.target)
+            if caps.ports != target.ports and not (
+                caps.ports == 0 and target is FirmwareTarget.GATEWAY_485
+            ):
+                msg = "gateway capabilities do not match the running firmware target"
+                raise ProtocolError(msg)
             running_bundle = await asyncio.to_thread(
                 FirmwareBundle.load,
-                supported_target(info.target),
+                target,
             )
-            if info == running_bundle.info:
+            if info == running_bundle.info and caps.ports == target.ports:
                 return False
             await bridge.enter_update_mode()
             await asyncio.sleep(0.1)
@@ -302,7 +308,10 @@ async def _verify_boot(endpoint: GatewayEndpoint, bundle: FirmwareBundle) -> Non
     # Open a fresh stream: some ROMs leave a partial Go reply behind.
     async with endpoint.connect() as wire:
         bridge = BridgeClient(wire)
-        await bridge.identify()
-        if await bridge.firmware_info() != bundle.info:
+        caps = await bridge.identify()
+        if (
+            await bridge.firmware_info() != bundle.info
+            or caps.ports != supported_target(bundle.info.target).ports
+        ):
             msg = "gateway did not boot the programmed target and revision"
             raise ProtocolError(msg)

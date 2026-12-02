@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass
 from enum import Enum
 from struct import Struct
@@ -18,13 +19,19 @@ class FirmwareTarget(Enum):
 
     EARLY_482 = (482, 1)
     LATE_482 = (482, 2)
+    GATEWAY_485 = (485, 1)
 
     @property
     def slug(self) -> str:
         return {
             FirmwareTarget.EARLY_482: "482-early",
             FirmwareTarget.LATE_482: "482-late",
+            FirmwareTarget.GATEWAY_485: "485",
         }[self]
+
+    @property
+    def ports(self) -> int:
+        return 4 if self is FirmwareTarget.GATEWAY_485 else 5
 
 
 TARGETS_BY_NAME = {target.slug: target for target in FirmwareTarget}
@@ -53,3 +60,7 @@ class FirmwareInfo:
                     return cls(model, profile, text.decode("ascii"))
         msg = "invalid TEKMARFW identity record"
         raise ValueError(msg)
+
+
+if __name__ == "__main__":
+    sys.stdout.write(" ".join(TARGETS_BY_NAME) + "\n")
