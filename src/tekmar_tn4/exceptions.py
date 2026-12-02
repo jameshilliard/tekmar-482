@@ -17,6 +17,10 @@ class FirmwareImageUnavailableError(ProtocolError):
     """The installation has no bundled flash image."""
 
 
+class UnknownFirmwareError(ProtocolError):
+    """The installed image cannot authorize programming any supported target."""
+
+
 class TransportError(TekmarError):
     """Raised when a transport cannot read or write data."""
 

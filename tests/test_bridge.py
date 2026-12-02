@@ -7,6 +7,7 @@ import struct
 import unittest
 from contextlib import asynccontextmanager
 from functools import partial
+from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,6 +33,7 @@ from tekmar_tn4 import (
     install_firmware,
     open_gateway,
 )
+from tekmar_tn4._isp_inspection import Inspection
 from tekmar_tn4.cli import build_parser, run
 from tekmar_tn4.tpck import serialize
 from tekmar_tn4.wire_trace import observe_bridge_packets
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
 
 # Sector numbers for consecutive 4 KiB pages in the LPC2146 flash window.
 _PAGE_SECTORS = tuple(range(8)) + (8,) * 8
+_INSPECTOR = b"test" + struct.pack("<8sI32s", b"TN4ISP01", 4, sha256(b"test").digest())
 
 
 @asynccontextmanager
@@ -313,13 +316,13 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         (resources / "_images").mkdir()
         self.target = FirmwareTarget.LATE_482
         self.image_path = resources / "_images/482-late.bin"
-        self.image_path.write_bytes(image)
+        self.image_path.write_bytes(image + _INSPECTOR)
         image[0x100:0x134] = build_record("1" * 40, profile=1)
         image[4096:] = b"E" * (len(image) - 4096)
-        (resources / "_images/482-early.bin").write_bytes(image)
+        (resources / "_images/482-early.bin").write_bytes(image + _INSPECTOR)
         image[0x100:0x134] = build_record("1" * 40, 485, 1)
         image[4096:] = b"G" * (len(image) - 4096)
-        (resources / "_images/485.bin").write_bytes(image)
+        (resources / "_images/485.bin").write_bytes(image + _INSPECTOR)
         self.enterContext(patch("tekmar_tn4.firmware.files", return_value=resources))
 
     async def page_data(
@@ -1288,17 +1291,20 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             await self.sync(reader, writer, part=0x0402FF23)
             assert await reader.readline() == b"R 256 52\r\n"
             await self.send_flash(reader, writer, image[256:308])
-            for off in range(64, len(image), 900):
-                chunk = image[off : off + 900]
-                assert await reader.readline() == f"R {off} {len(chunk)}\r\n".encode()
-                await self.send_flash(reader, writer, chunk)
             assert await reader.readline() == b"U 23130\r\n"
             writer.write(b"0\r\n")
             assert await reader.readline() == b"G 0 A\r\n"
             started = True
 
-        async with listen(rom) as endpoint:
-            assert not await install_firmware(endpoint, from_rom=True)
+        with patch(
+            "tekmar_tn4.firmware.inspect_flash",
+            return_value=Inspection(sha256(image).digest(), bytes(64)),
+        ) as inspect:
+            async with listen(rom) as endpoint:
+                assert not await install_firmware(endpoint, from_rom=True)
+            assert inspect.await_args is not None and inspect.await_args.args[1] == len(
+                image,
+            )
         assert started
 
     async def test_rom_auto_programs_and_verifies_boot(self) -> None:
@@ -1359,6 +1365,15 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_rom_rewrite_can_repair_unreadable_vectors(self) -> None:
         await self.check_auto_program(None, rewrite=True)
 
+    async def test_vector_damage_repaired_despite_matching_custom_stamp(self) -> None:
+        image = self.image_path.read_bytes()
+        damaged = bytes(64) + image[64:]
+        with patch(
+            "tekmar_tn4.firmware.inspect_flash",
+            return_value=Inspection(sha256(damaged).digest(), bytes(64)),
+        ):
+            await self.check_auto_program(None, current=True)
+
     async def test_recovery_options_require_explicit_rom_entry(self) -> None:
         endpoint = GatewayEndpoint.tcp("127.0.0.1", 1)
         with self.assertRaisesRegex(ProtocolError, "--from-rom"):
@@ -1371,6 +1386,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         image = bytearray(b"".join(bytes([n]) * 4096 for n in range(16)))
         header = self.image_path.read_bytes()
         image[: len(header)] = header
+        image[-len(_INSPECTOR) :] = _INSPECTOR
         self.image_path.write_bytes(image)
         await self.check_auto_program(None)
         self.image_path.write_bytes(image + b"\x00")
@@ -1408,6 +1424,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         running: str | None,
         *,
         rewrite: bool = False,
+        current: bool = False,
     ) -> None:
         image = FirmwareBundle.load(self.target).image
         started = False
@@ -1424,7 +1441,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 reader,
                 writer,
                 running,
-                "1" * 40 if rewrite else running or "f" * 40,
+                "1" * 40 if rewrite or current else running or "f" * 40,
             )
             await self.receive_program(reader, writer, image)
             started = True
@@ -1446,6 +1463,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         writer: asyncio.StreamWriter,
         image: bytes,
     ) -> None:
+        assert await reader.readline() == b"R 508 4\r\n"
+        await self.send_flash(reader, writer, b"\xff" * 4)
         page = 4096
         expected = image + b"\xff" * (-len(image) % page)
         programmed = bytearray(len(expected))

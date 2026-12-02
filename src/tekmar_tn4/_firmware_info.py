@@ -6,12 +6,37 @@ import re
 import sys
 from dataclasses import dataclass
 from enum import Enum
+from hashlib import sha256
 from struct import Struct
 
 FIRMWARE_INFO_OFFSET = 0x100
 FIRMWARE_INFO = Struct("<8sHH40s")
 FIRMWARE_MAGIC = b"TEKMARFW"
 _UNVERSIONED = b"unversioned".ljust(40, b"\0")
+INSPECTOR_FOOTER = Struct("<8sI32s")
+INSPECTOR_MAGIC = b"TN4ISP01"
+INSPECTOR_CAPACITY = 8192
+
+
+def inspection_code(image: bytes) -> bytes:
+    """Extract the common read-only SRAM inspector from a packaged flash image."""
+    if len(image) >= INSPECTOR_FOOTER.size:
+        magic, length, digest = INSPECTOR_FOOTER.unpack_from(
+            image,
+            len(image) - INSPECTOR_FOOTER.size,
+        )
+        end = len(image) - INSPECTOR_FOOTER.size
+        if (
+            magic == INSPECTOR_MAGIC
+            and 0 < length <= INSPECTOR_CAPACITY
+            and length % 4 == 0
+            and end - length >= 0x200  # noqa: PLR2004
+        ):
+            code = image[end - length : end]
+            if sha256(code).digest() == digest:
+                return code
+    msg = "invalid or missing bundled ISP inspector"
+    raise ValueError(msg)
 
 
 class FirmwareTarget(Enum):

@@ -1,9 +1,11 @@
 import struct
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tekmar_tn4 import FirmwareTarget
+from tekmar_tn4._firmware_info import inspection_code
 from tools.bundle_firmware import PACKAGED_TARGETS, sync_decoders, verify_images
 
 
@@ -35,6 +37,23 @@ class DecoderBundleTests(unittest.TestCase):
 
 
 class ImageBundleTests(unittest.TestCase):
+    def test_inspector_footer_bounds_and_digest(self) -> None:
+        code = bytes(range(32))
+        header = bytes(512)
+        digest = sha256(code).digest()
+        footer = struct.pack("<8sI32s", b"TN4ISP01", len(code), digest)
+        assert inspection_code(header + code + footer) == code
+        for image in (
+            header,
+            code + footer,
+            header + bytes(32) + footer,
+            header + code + footer[:-1],
+            header + code + bytes(44),
+            header + code + struct.pack("<8sI32s", b"TN4ISP01", 8196, digest),
+        ):
+            with self.subTest(footer=image[-44:]), self.assertRaises(ValueError):
+                inspection_code(image)
+
     def test_runtime_and_release_target_catalogs_match(self) -> None:
         assert {
             target.slug: target.value for target in FirmwareTarget

@@ -1,0 +1,150 @@
+"""Documented LPC2146 ROM ISP commands shared by inspection and programming."""
+
+from __future__ import annotations
+
+import asyncio
+import binascii
+from typing import TYPE_CHECKING
+
+from .exceptions import ConnectionClosedError, ProtocolError
+
+if TYPE_CHECKING:
+    from ._wire import Wire
+
+PART = 0x0402FF23
+SRAM = 0x40001000
+_CLOCK = b"12000"
+_UU_BIAS = 32
+_UU_MAX_CHAR = 96
+_UU_LINE = 45
+_UU_BLOCK = _UU_LINE * 20
+
+
+async def command(wire: Wire, text: str) -> None:
+    await wire.write(text.encode("ascii") + b"\r\n")
+    await wire.expect(b"0")
+
+
+async def synchronize(wire: Wire) -> None:
+    await wire.write(b"?")
+    await wire.expect(b"Synchronized")
+    await finish_sync(wire)
+
+
+async def finish_sync(wire: Wire) -> None:
+    for text, ack in ((b"Synchronized", b"OK"), (_CLOCK, b"OK"), (b"A 0", b"0")):
+        await wire.write(text + b"\r\n")
+        await wire.expect(text)
+        await wire.expect(ack)
+    await command(wire, "J")
+    await wire.expect(str(PART).encode())
+
+
+async def _probe_line(wire: Wire) -> bytes | None:
+    """Read a short ROM identification line, declining unsolicited binary traffic."""
+    buf = bytearray()
+    while len(buf) <= len(b"Synchronized\r"):
+        byte = await wire.reader.read(1)
+        if not byte:
+            msg = "gateway disconnected during identification"
+            raise ConnectionClosedError(msg)
+        if byte == b"\n":
+            return bytes(buf[:-1]) if buf.endswith(b"\r") else None
+        if byte != b"\r" and not byte.isalnum() and byte != b"?":
+            return None
+        buf.extend(byte)
+    return None
+
+
+async def rom_ready(wire: Wire) -> bool:
+    """Identify a fresh or synchronized ROM without unlocking it."""
+    await wire.write(b"?")
+    try:
+        async with asyncio.timeout(0.4):
+            banner = await _probe_line(wire)
+    except TimeoutError:
+        pass
+    else:
+        if banner == b"Synchronized":
+            await finish_sync(wire)
+            return True
+        if banner not in {b"?", b""}:
+            return False
+
+    # Terminate the probe byte in an already synchronized command parser.
+    # '?' is not an ISP command; J is the read-only part identification.
+    await wire.write(b"\r\nJ\r\n")
+    try:
+        async with asyncio.timeout(0.4):
+            row = await _probe_line(wire)
+    except TimeoutError:
+        return False
+    if row is None:
+        return False
+    async with asyncio.timeout(2):
+        for _ in range(5):
+            if row == b"0":
+                break
+            if row not in {b"", b"?", b"1", b"J"}:
+                return False
+            row = await _probe_line(wire)
+            if row is None:
+                return False
+        else:
+            msg = "no ISP part identification status"
+            raise ProtocolError(msg)
+        await wire.expect(str(PART).encode())
+        await wire.write(b"A 0\r\n")
+        reply = await wire.line()
+        if reply == b"A 0":
+            reply = await wire.line()
+        if reply != b"0":
+            msg = "cannot establish echo-off ISP session"
+            raise ProtocolError(msg)
+        await command(wire, "J")
+        await wire.expect(str(PART).encode())
+    return True
+
+
+async def read_memory(wire: Wire, address: int, size: int) -> bytes:
+    """Read aligned data, acknowledging only complete checksum-verified blocks."""
+    result = bytearray()
+    for offset in range(0, size, _UU_BLOCK):
+        count = min(size - offset, _UU_BLOCK)
+        block = bytearray()
+        async with asyncio.timeout(5):
+            await wire.write(f"R {address + offset} {count}\r\n".encode("ascii"))
+            await wire.expect(b"0")
+            while len(block) < count:
+                line = await wire.line()
+                n = min(count - len(block), _UU_LINE)
+                groups = (n + 2) // 3
+                if (
+                    len(line) != 1 + 4 * groups
+                    or line[0] != _UU_BIAS + n
+                    or any(not _UU_BIAS <= b <= _UU_MAX_CHAR for b in line[1:])
+                ):
+                    msg = "invalid ISP read data"
+                    raise ProtocolError(msg)
+                # The LPC may populate the padding bytes in the last quartet.
+                block.extend(
+                    binascii.a2b_uu(bytes([_UU_BIAS + 3 * groups]) + line[1:])[:n],
+                )
+            await wire.expect(str(sum(block)).encode("ascii"))
+            await wire.write(b"OK\r\n")
+        result.extend(block)
+    return bytes(result)
+
+
+async def write_ram(wire: Wire, address: int, page: bytes) -> None:
+    await command(wire, f"W {address} {len(page)}")
+    for start in range(0, len(page), _UU_BLOCK):
+        block = page[start : start + _UU_BLOCK]
+        for offset in range(0, len(block), _UU_LINE):
+            line = binascii.b2a_uu(block[offset : offset + _UU_LINE], backtick=True)
+            uu = line.rstrip(b"\n") + b"\r\n"
+            await wire.write(uu)
+            # drain() does not mean the ROM drained its input FIFO.
+            await asyncio.sleep(len(uu) * 10 / wire.baudrate + 0.002)
+        await wire.write(str(sum(block)).encode() + b"\r\n")
+        await wire.expect(b"OK")

@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from functools import partial
 from math import isfinite
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 from ._capture import GatewayTraceGap
@@ -74,7 +75,7 @@ from .decoding import (
     decoded_to_dict,
 )
 from .exceptions import TekmarError
-from .firmware import install_firmware
+from .firmware import backup_firmware, install_firmware
 from .gateway import open_gateway
 from .management import BridgeManagement
 from .native import NativeAddress, NativeBlockQuery, NativeFrame, NativeTargets, RxFlag
@@ -360,8 +361,15 @@ def _add_gateway_commands(
         "send",
         "install",
         "update",
+        "backup-firmware",
     ):
         command = subparsers.add_parser(name, parents=[common])
+        if name in {"install", "update", "backup-firmware"}:
+            command.add_argument(
+                "--backup-dir",
+                type=Path,
+                help="backup directory (default: private user state)",
+            )
         if name in ("diagnostics", "probe"):
             command.add_argument(
                 "--duration",
@@ -392,7 +400,7 @@ def _add_gateway_commands(
             command.add_argument(
                 "--target",
                 choices=TARGETS_BY_NAME,
-                help="confirm the physical board on unidentified flash with --from-rom",
+                help="require this target in ROM; cannot override unknown firmware",
             )
             command.add_argument(
                 "--rewrite",
@@ -822,6 +830,24 @@ def _validate_native_args(args: argparse.Namespace) -> None:
         raise CliError(msg)
 
 
+async def _manage_firmware(
+    args: argparse.Namespace,
+    endpoint: GatewayEndpoint,
+) -> dict[str, bool | str]:
+    if args.command == "backup-firmware":
+        return {"backup": str(await backup_firmware(endpoint, args.backup_dir))}
+    changed = await install_firmware(
+        endpoint,
+        from_rom=getattr(args, "from_rom", False),
+        confirm_target=TARGETS_BY_NAME[args.target]
+        if getattr(args, "target", None)
+        else None,
+        rewrite=getattr(args, "rewrite", False),
+        backup_dir=args.backup_dir,
+    )
+    return {"updated": changed}
+
+
 async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
     def emit(value: object) -> None:
         stdout.write((json.dumps(value) if args.json else str(value)) + "\n")
@@ -832,16 +858,8 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
         return await handler(args, emit)
     _validate_native_args(args)
     endpoint = _endpoint(args)
-    if args.command in {"install", "update"}:
-        changed = await install_firmware(
-            endpoint,
-            from_rom=getattr(args, "from_rom", False),
-            confirm_target=TARGETS_BY_NAME[args.target]
-            if getattr(args, "target", None)
-            else None,
-            rewrite=getattr(args, "rewrite", False),
-        )
-        emit({"updated": changed})
+    if args.command in {"install", "update", "backup-firmware"}:
+        emit(await _manage_firmware(args, endpoint))
         return 0
     async with open_gateway(endpoint, auto_update=args.auto_update) as bridge:
         if not isinstance(bridge, BridgeClient):

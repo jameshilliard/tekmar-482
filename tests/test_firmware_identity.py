@@ -4,7 +4,9 @@ from hashlib import sha256
 from unittest.mock import AsyncMock, patch
 
 from tekmar_tn4 import FirmwareInfo, FirmwareTarget, ProtocolError
-from tekmar_tn4._isp_identity import identify_rom_target, read_flash
+from tekmar_tn4._isp_identity import identify_rom_target
+from tekmar_tn4._isp_inspection import Inspection
+from tekmar_tn4._isp_io import read_memory
 from tekmar_tn4._wire import Wire
 
 from .test_bridge import build_record
@@ -30,26 +32,22 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 FirmwareInfo.decode(invalid)
 
-    async def test_unknown_target_needs_confirmation_but_mismatch_is_final(
+    async def test_target_confirmation_cannot_override_unknown_flash_or_mismatch(
         self,
     ) -> None:
         wire = AsyncMock(spec=Wire)
         expected = FirmwareTarget.LATE_482
-        with patch("tekmar_tn4._isp_identity.read_flash", return_value=b"\xff" * 52):
-            with self.assertRaisesRegex(ProtocolError, "unidentified"):
-                await identify_rom_target(wire)
-            for target in FirmwareTarget:
-                assert await identify_rom_target(wire, confirmed=target) == (
-                    target,
-                    None,
-                )
+        with patch("tekmar_tn4._isp_identity.read_memory", return_value=b"\xff" * 52):
+            for target in (None, *FirmwareTarget):
+                with self.assertRaisesRegex(ProtocolError, "unidentified"):
+                    await identify_rom_target(wire, confirmed=target)
         for record in (
             build_record(model=485),
             build_record(profile=1),
             build_record()[:-1],
         ):
             with (
-                patch("tekmar_tn4._isp_identity.read_flash", return_value=record),
+                patch("tekmar_tn4._isp_identity.read_memory", return_value=record),
                 self.assertRaises(ProtocolError),
             ):
                 await identify_rom_target(wire, confirmed=expected)
@@ -62,36 +60,40 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
             known = {
                 sha256(sample).hexdigest(): (
                     target,
-                    64 + len(app),
+                    len(app),
                     sha256(app).hexdigest(),
                 ),
             }
             with (
-                patch.dict("tekmar_tn4._isp_identity._STOCK_482", known, clear=True),
-                patch(
-                    "tekmar_tn4._isp_identity.read_flash",
-                    side_effect=(sample, app, sample, bytes(len(app)), sample),
-                ) as read,
+                patch.dict("tekmar_tn4._isp_identity._STOCK", known, clear=True),
+                patch("tekmar_tn4._isp_identity.read_memory", return_value=sample),
+                patch("tekmar_tn4._isp_identity.inspect_flash") as inspect,
             ):
+                good = Inspection(sha256(app).digest(), bytes(64))
+                wrong_vectors = Inspection(
+                    sha256(bytes(64) + app[64:]).digest(),
+                    bytes(64),
+                )
+                inspect.side_effect = (good, wrong_vectors, good)
                 assert await identify_rom_target(wire) == (target, None)
+                inspect.assert_awaited_once_with(wire, len(app))
                 with self.assertRaisesRegex(ProtocolError, "fingerprint"):
                     await identify_rom_target(wire, confirmed=target)
                 other = next(t for t in FirmwareTarget if t is not target)
                 with self.assertRaisesRegex(ProtocolError, "target mismatch"):
                     await identify_rom_target(wire, confirmed=other)
-                assert read.await_args_list[1].args == (wire, 64, len(app))
         wire.write.assert_not_awaited()
 
     async def test_corrupt_isp_data_is_never_acknowledged(self) -> None:
         wire = AsyncMock(spec=Wire)
         wire.line.return_value = b"M"  # correct first count, truncated body
         with self.assertRaisesRegex(ProtocolError, "invalid ISP"):
-            await read_flash(wire, 256, 52)
+            await read_memory(wire, 256, 52)
         wire.write.assert_awaited_once_with(b"R 256 52\r\n")
         wire.reset_mock()
         line = binascii.b2a_uu(bytes(4)).rstrip(b"\n")
         wire.line.return_value = line
         wire.expect.side_effect = [None, ProtocolError("bad checksum")]
         with self.assertRaisesRegex(ProtocolError, "checksum"):
-            await read_flash(wire, 256, 4)
+            await read_memory(wire, 256, 4)
         wire.write.assert_awaited_once_with(b"R 256 4\r\n")

@@ -1445,21 +1445,21 @@ Use the flash installer for development hardware and persistent deployment.
 To test a local revision, run the bundled CLI directly from the sdist:
 `uvx --from 'dist/tekmar_tn4-0.1.0.tar.gz[serial]' tekmar-tn4 update --serial "$PORT"`.
 An already-current custom build is not rewritten.
-For an older custom protocol without target identity, enter ROM ISP with
-the matching tool or the hardware Test button. Confirm the hardware lot
-before choosing an image.
+Stock migration requires physical ROM ISP entry appropriate to the board.
+On a 482, hold Test while power-cycling. A shared MCU part ID or a board
+selected on the command line is not sufficient to authorize a flash.
 
 ```bash
 # A custom dev image is running. This may replace an unversioned build.
 tekmar-tn4 install --confirm --serial /dev/ttyUSB0
-# For initial conversion from stock, enter ROM ISP with the hardware Test
-# button first; only use this on the supported LPC2146 board.
+# For conversion from a recognized stock image, enter ROM ISP first.
 tekmar-tn4 install --confirm --from-rom --serial /dev/ttyUSB0
-# Only for unidentified flash: verify the lot and select its physical board.
-# For early lots use --target 482-early instead.
+# Optionally require a particular board; this cannot force a match.
 tekmar-tn4 install --confirm --from-rom --target 482-late --serial /dev/ttyUSB0
 # Install the bundled build unless the running custom build matches it.
 tekmar-tn4 update --serial /dev/ttyUSB0
+# Read-only backup. Requires ROM ISP, leaves it in ISP, and never starts an install.
+tekmar-tn4 backup-firmware --serial /dev/ttyUSB0
 ```
 
 Use `auto_update=True` or `--auto-update` to check on connection. If an
@@ -1469,21 +1469,32 @@ builds. It never converts a running stock device. **A default custom
 connection to ROM ISP selects the matching image** from its custom target
 record or a verified stock fingerprint: J1196C selects `482-early` (model
 482, profile 1, lots 6662 through 11474); J1196J selects `482-late`
-(profile 2, lots 11663 and later). Unknown lot numbers have no default.
+(profile 2, lots 11663 and later). The recognized stock 485 application
+selects model 485/profile 1. A short signature only selects a candidate;
+a read-only SRAM helper returns the SHA-256 of its entire application
+including the first 64 physical flash bytes. Recognized stock does not
+require transferring a backup across the UART.
 The sdist includes all three flash binaries at the same pinned firmware revision;
 no download or Rust build is needed to install from it. A matching current
 image is started without erasing.
-Unidentified flash requires explicit target confirmation and a known mismatch
-cannot be overridden. A custom model 485/profile 1 record selects the
+Unknown firmware is never erased, programmed or booted, even with
+`--from-rom --target ... --rewrite`. An install or update saves a private
+256 KiB dump first. The host combines the real vectors from SRAM with
+ordinary checksummed ROM reads and verifies the result against the full-flash
+SHA-256 computed on the MCU. Files are named by digest under
+`${XDG_STATE_HOME:-~/.local/state}/tekmar-tn4/backups` or `--backup-dir`.
+A verified existing file is reused; conflicting files are not overwritten.
+A plain connection without an update request refuses an unknown board
+without downloading it. Protected or unreadable flash is never overridden.
+A custom model 485/profile 1 record selects the
 [485 bridge image](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/485-uart.md),
-including upgrades from the original UART-only development image. There is no
-automatic fingerprint match for an unmarked stock 485 in ISP. Images identify their
+including upgrades from the original UART-only development image. Images identify their
 intended hardware; the shared LPC2146 part ID does not identify the PCB.
 `--vendor` never probes or programs ROM. Flashing verifies the ROM part ID, page checksums,
-flash compare and the booted build ID. The first 64 bytes are hidden by ROM
-remapping during compare. If only those boot vectors were damaged, a
-matching image may fail to start. Use `install --confirm --from-rom --rewrite`
-to reinstall it; this does not bypass target checks. Do not interrupt power.
+flash compare and the booted build ID. To skip a rewrite in ROM, the installer
+verifies the whole packaged image on the MCU, so even vector-only damage is
+detected. `install --confirm --from-rom --rewrite` can force a reinstall of
+an identified target; this does not bypass target checks. Do not interrupt power.
 After an interruption,
 use physical ISP entry and the explicit installer; it does not retry an
 ambiguous flash operation. No stock backup is required. To return to stock,

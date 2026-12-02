@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import binascii
 import struct
 from dataclasses import dataclass
+from hashlib import sha256
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
@@ -14,29 +14,36 @@ from ._firmware_info import (
     FIRMWARE_INFO_OFFSET,
     FirmwareInfo,
     FirmwareTarget,
+    inspection_code,
 )
+from ._isp_backup import backup_flash
 from ._isp_identity import (
     identify_rom_target,
-    read_flash,
     require_target,
     supported_target,
 )
+from ._isp_inspection import VECTOR_BYTES, inspect_flash, require_unprotected
+from ._isp_io import (
+    SRAM,
+    command,
+    rom_ready,
+    synchronize,
+    write_ram,
+)
 from .bridge import BridgeClient
 from .exceptions import (
-    ConnectionClosedError,
     FirmwareImageUnavailableError,
     ProtocolError,
+    UnknownFirmwareError,
 )
 from .management import decode_firmware_info
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from ._wire import GatewayEndpoint, Wire
 
 _PAGE = 4096
-_SRAM = 0x40001000
-_PART = 0x0402FF23
-_CLOCK = b"12000"
-_ROM_VECTORS = 64
 _SMALL_SECTORS_END = 0x8000
 _MAX_IMAGE = 0x10000
 _TEXT_START = 0x200
@@ -81,111 +88,11 @@ class FirmwareBundle:
         ):
             msg = "invalid bundled flash image or revision"
             raise ProtocolError(msg)
+        try:
+            inspection_code(image)
+        except ValueError as err:
+            raise ProtocolError(str(err)) from err
         return cls(info, image)
-
-
-async def _command(wire: Wire, command: str) -> None:
-    await wire.write(command.encode("ascii") + b"\r\n")
-    await wire.expect(b"0")
-
-
-async def _synchronize(wire: Wire) -> None:
-    await wire.write(b"?")
-    await wire.expect(b"Synchronized")
-    await _finish_sync(wire)
-
-
-async def _finish_sync(wire: Wire) -> None:
-    for command, ack in ((b"Synchronized", b"OK"), (_CLOCK, b"OK"), (b"A 0", b"0")):
-        await wire.write(command + b"\r\n")
-        await wire.expect(command)
-        await wire.expect(ack)
-    await _command(wire, "J")
-    await wire.expect(str(_PART).encode())
-
-
-async def _probe_line(wire: Wire) -> bytes | None:
-    """Read a short ROM identification line, declining unsolicited binary traffic."""
-    buf = bytearray()
-    while len(buf) <= len(b"Synchronized\r"):
-        byte = await wire.reader.read(1)
-        if not byte:
-            msg = "gateway disconnected during identification"
-            raise ConnectionClosedError(msg)
-        if byte == b"\n":
-            return bytes(buf[:-1]) if buf.endswith(b"\r") else None
-        if byte != b"\r" and not byte.isalnum() and byte != b"?":
-            return None
-        buf.extend(byte)
-    return None
-
-
-async def _rom_ready(wire: Wire) -> bool:
-    """Identify a fresh or synchronized ROM without unlocking it."""
-    await wire.write(b"?")
-    try:
-        async with asyncio.timeout(0.4):
-            banner = await _probe_line(wire)
-    except TimeoutError:
-        pass
-    else:
-        if banner == b"Synchronized":
-            await _finish_sync(wire)
-            return True
-        if banner not in {b"?", b""}:
-            return False
-
-    # Terminate the probe byte in an already synchronized command parser.
-    # '?' is not an ISP command; J is the read-only part identification.
-    await wire.write(b"\r\nJ\r\n")
-    try:
-        async with asyncio.timeout(0.4):
-            row = await _probe_line(wire)
-    except TimeoutError:
-        return False
-    if row is None:
-        return False
-    async with asyncio.timeout(2):
-        for _ in range(5):
-            if row == b"0":
-                break
-            if row not in {b"", b"?", b"1", b"J"}:
-                return False
-            row = await _probe_line(wire)
-            if row is None:
-                return False
-        else:
-            msg = "no ISP part identification status"
-            raise ProtocolError(msg)
-        await wire.expect(str(_PART).encode())
-        await wire.write(b"A 0\r\n")
-        reply = await wire.line()
-        if reply == b"A 0":
-            reply = await wire.line()
-        if reply != b"0":
-            msg = "cannot establish echo-off ISP session"
-            raise ProtocolError(msg)
-        await _command(wire, "J")
-        await wire.expect(str(_PART).encode())
-    return True
-
-
-async def _upload(wire: Wire, page: bytes) -> None:
-    await _command(wire, f"W {_SRAM} {len(page)}")
-    for start in range(0, len(page), 900):
-        block = page[start : start + 900]
-        for offset in range(0, len(block), 45):
-            uu = (
-                binascii.b2a_uu(block[offset : offset + 45], backtick=True).rstrip(
-                    b"\n",
-                )
-                + b"\r\n"
-            )
-            await wire.write(uu)
-            # drain() does not mean the ROM drained its input FIFO.
-            await asyncio.sleep(len(uu) * 10 / wire.baudrate + 0.002)
-        await wire.write(str(sum(block)).encode() + b"\r\n")
-        await wire.expect(b"OK")
 
 
 def _sector(address: int) -> int:
@@ -194,23 +101,24 @@ def _sector(address: int) -> int:
 
 async def _program(wire: Wire, image: bytes) -> None:
     """UM10139 chapter 21. Never retry an ambiguous erase or copy."""
+    await require_unprotected(wire)
     padded = image + bytes([0xFF]) * (-len(image) % _PAGE)
     # Stage and checksum a page before unlocking flash. Program boot vectors last.
     offsets = [*range(_PAGE, len(padded), _PAGE), 0]
-    await _upload(wire, padded[offsets[0] : offsets[0] + _PAGE])
-    await _command(wire, "U 23130")
+    await write_ram(wire, SRAM, padded[offsets[0] : offsets[0] + _PAGE])
+    await command(wire, "U 23130")
     last = _sector(len(padded) - 1)
-    await _command(wire, f"P 0 {last}")
-    await _command(wire, f"E 0 {last}")
+    await command(wire, f"P 0 {last}")
+    await command(wire, f"E 0 {last}")
     for index, offset in enumerate(offsets):
         if index:
-            await _upload(wire, padded[offset : offset + _PAGE])
+            await write_ram(wire, SRAM, padded[offset : offset + _PAGE])
         sector = _sector(offset)
-        await _command(wire, f"P {sector} {sector}")
-        await _command(wire, f"C {offset} {_SRAM} {_PAGE}")
+        await command(wire, f"P {sector} {sector}")
+        await command(wire, f"C {offset} {SRAM} {_PAGE}")
         # ROM remaps its own vector table over the first 64 bytes.
-        skip = 0 if offset else _ROM_VECTORS
-        await _command(wire, f"M {offset + skip} {_SRAM + skip} {_PAGE - skip}")
+        skip = 0 if offset else VECTOR_BYTES
+        await command(wire, f"M {offset + skip} {SRAM + skip} {_PAGE - skip}")
     await wire.write(b"G 0 A\r\n")
 
 
@@ -220,11 +128,13 @@ async def install_firmware(
     from_rom: bool = False,
     confirm_target: FirmwareTarget | None = None,
     rewrite: bool = False,
+    backup_dir: Path | None = None,
 ) -> bool:
     """Install the bundled custom image. Return False if already current.
 
     Manual migration from stock requires physical ROM entry.
-    Explicit target confirmation is only for unidentified flash in ROM.
+    An explicit target is an assertion, never permission to replace unknown flash.
+    An unidentified image is backed up privately and left in ISP.
     Rewriting a matching image is only for explicit ROM recovery.
     Neither option can override a detected board mismatch.
     """
@@ -233,7 +143,7 @@ async def install_firmware(
         raise ProtocolError(msg)
     async with endpoint.connect() as wire:
         running_bundle = None
-        if not await _rom_ready(wire):
+        if not await rom_ready(wire):
             if from_rom:
                 msg = "no confirmed LPC2146 ROM on the selected endpoint"
                 raise ProtocolError(msg)
@@ -254,12 +164,14 @@ async def install_firmware(
                 return False
             await bridge.enter_update_mode()
             await asyncio.sleep(0.1)
-            await _synchronize(wire)
+            await synchronize(wire)
         bundle, changed = await _provision(
             wire,
             running_bundle=running_bundle,
             confirmed=confirm_target,
             rewrite=rewrite,
+            save_unknown=True,
+            backup_dir=backup_dir,
         )
         await asyncio.sleep(0.15)
     await _verify_boot(endpoint, bundle)
@@ -272,8 +184,17 @@ async def _provision(
     running_bundle: FirmwareBundle | None = None,
     confirmed: FirmwareTarget | None = None,
     rewrite: bool = False,
+    save_unknown: bool = False,
+    backup_dir: Path | None = None,
 ) -> tuple[FirmwareBundle, bool]:
-    target, info = await identify_rom_target(wire, confirmed=confirmed)
+    try:
+        target, info = await identify_rom_target(wire, confirmed=confirmed)
+    except UnknownFirmwareError as err:
+        if not save_unknown:
+            raise
+        path = await backup_flash(wire, backup_dir)
+        msg = f"{err}; flash untouched; verified backup: {path}"
+        raise UnknownFirmwareError(msg) from err
     if running_bundle is None:
         bundle = await asyncio.to_thread(FirmwareBundle.load, target)
     else:
@@ -281,12 +202,9 @@ async def _provision(
         bundle = running_bundle
     if info == bundle.info and not rewrite:
         # In recovery mode even a current stamp may accompany a damaged image.
-        image = bundle.image + b"\xff" * (-len(bundle.image) % 4)
-        if (
-            await read_flash(wire, _ROM_VECTORS, len(image) - _ROM_VECTORS)
-            == image[_ROM_VECTORS:]
-        ):
-            await _command(wire, "U 23130")
+        result = await inspect_flash(wire, len(bundle.image))
+        if result.digest == sha256(bundle.image).digest():
+            await command(wire, "U 23130")
             await wire.write(b"G 0 A\r\n")
             return bundle, False
     await _program(wire, bundle.image)
@@ -296,12 +214,24 @@ async def _provision(
 async def provision_if_rom(endpoint: GatewayEndpoint) -> bool:
     """Flash a positively identified, idle ROM. Leave applications untouched."""
     async with endpoint.connect() as wire:
-        if not await _rom_ready(wire):
+        if not await rom_ready(wire):
             return False
         bundle, changed = await _provision(wire)
         await asyncio.sleep(0.15)
     await _verify_boot(endpoint, bundle)
     return changed
+
+
+async def backup_firmware(
+    endpoint: GatewayEndpoint,
+    directory: Path | None = None,
+) -> Path:
+    """Save and verify all LPC2146 user flash; require and leave the gateway in ISP."""
+    async with endpoint.connect() as wire:
+        if not await rom_ready(wire):
+            msg = "backup requires the gateway to already be in LPC2146 ROM ISP"
+            raise ProtocolError(msg)
+        return await backup_flash(wire, directory)
 
 
 async def _verify_boot(endpoint: GatewayEndpoint, bundle: FirmwareBundle) -> None:

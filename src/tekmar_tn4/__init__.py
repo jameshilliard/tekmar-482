@@ -165,10 +165,11 @@ from .exceptions import (
     TekmarError,
     TransportError,
     UnknownFieldError,
+    UnknownFirmwareError,
     UnknownMethodError,
     UnknownServiceError,
 )
-from .firmware import FirmwareBundle, install_firmware
+from .firmware import FirmwareBundle, backup_firmware, install_firmware
 from .gateway import open_gateway
 from .management import (
     BridgeCapabilities,
@@ -770,6 +771,7 @@ __all__ = [
     "TxResult",
     "TxStatus",
     "UnknownFieldError",
+    "UnknownFirmwareError",
     "UnknownMethodError",
     "UnknownServiceError",
     "WarmWeatherShutdown",
@@ -787,6 +789,7 @@ __all__ = [
     "ZoneSyncReport",
     "ZoneTargetMode",
     "apply_message",
+    "backup_firmware",
     "celsius_to_dege",
     "celsius_to_degh",
     "celsius_to_fahrenheit",
