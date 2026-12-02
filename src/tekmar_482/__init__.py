@@ -2,6 +2,7 @@
 
 from ._bridge_diagnostics import ErrorReason, ErrorSource
 from ._capture import GatewayTraceGap
+from ._firmware_info import FirmwareInfo
 from ._native_payloads import SnowmeltBlock
 from ._native_payloads.climate import (
     AirGroupConfiguration,
@@ -524,6 +525,7 @@ __all__ = [
     "FieldSpec",
     "FirmwareBundle",
     "FirmwareImageUnavailableError",
+    "FirmwareInfo",
     "FrameCounts",
     "GatewayAccess",
     "GatewayEndpoint",

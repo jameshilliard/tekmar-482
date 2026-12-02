@@ -9,6 +9,7 @@ from tekmar_482 import (
     BridgeManagement,
     ConnectionClosedError,
     FailureReason,
+    FirmwareInfo,
     NativeAddress,
     NativePortBusyError,
     PanelState,
@@ -23,7 +24,7 @@ from .test_normal_block import Wire
 from .test_peer_capture import restore, start, trace
 
 _CAP = "0101f04b54"
-_SUPPORT = "0401f04b54060005bf1e"
+_SUPPORT = "0401f04b54070005bf1e"
 _ASK = "0113f04b54"
 _ACCEPT = "0413f04b54"
 _END = "0213f04b54"
@@ -123,7 +124,7 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         key = "03ff"
         script = Script(
-            (_CAP, "0401f04b54060005bf0e"),
+            (_CAP, "0401f04b54070005bf0e"),
             (_CAP, _SUPPORT),
             (_ASK + key, "0406f04b5413f04b5401"),
             (_CAP, _SUPPORT),
@@ -165,7 +166,7 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
             bridge = MagicMock(spec=BridgeClient)
             bridge.panel.return_value = PanelState(0, 0, 0, 0, 0, 0, testing=False)
-            bridge.revision.return_value = "unversioned"
+            bridge.firmware_info.return_value = FirmwareInfo(482, 2, None)
             bridge.normal.return_value.__aenter__.return_value = client
             with patch("tekmar_482.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge

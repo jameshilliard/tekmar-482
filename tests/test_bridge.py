@@ -18,6 +18,7 @@ from tekmar_482 import (
     BridgeManagement,
     ConnectionClosedError,
     FirmwareBundle,
+    FirmwareInfo,
     GatewayEndpoint,
     NativeFrame,
     Packet,
@@ -77,7 +78,21 @@ def management(method: int, service: int, body: bytes = b"") -> bytes:
     )
 
 
-RAW_CAPABILITIES = management(1, 4, bytes([6, 0, 5, 3]))
+RAW_CAPABILITIES = management(1, 4, bytes([7, 0, 5, 3]))
+
+
+def build_record(
+    revision: str = "unversioned",
+    model: int = 482,
+    profile: int = 2,
+) -> bytes:
+    return struct.pack(
+        "<8sHH40s",
+        b"TEKMARFW",
+        model,
+        profile,
+        revision.encode("ascii"),
+    )
 
 
 def raw_wire(data: bytes) -> bytes:
@@ -131,7 +146,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 writer.write(RAW_CAPABILITIES)
                 assert await reader.readexactly(len(update)) == update
                 return  # Disconnect after receipt but before acknowledging.
-            writer.write(management(1, 4, bytes([6, 1, 5, 3])))
+            writer.write(management(1, 4, bytes([7, 1, 5, 3])))
             assert await reader.readexactly(len(select)) == select
             writer.write(management(2, 3, bytes(2)))
             assert await reader.readexactly(len(probe)) == probe
@@ -238,7 +253,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         ) -> None:
             request = management(4, 1)
             while await reader.read(len(request)):
-                writer.write(management(4, 4, b"unversioned"))
+                writer.write(management(4, 4, build_record()))
 
         packets: list[tuple[Packet, bool, bool]] = []
         async with listen(app) as endpoint, endpoint.connect() as wire:
@@ -251,7 +266,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         key = bytes.fromhex("04f04b54")
         assert packets == [
             (Packet(6, b"\x01" + key), True, False),
-            (Packet(6, b"\x04" + key + b"unversioned"), False, False),
+            (Packet(6, b"\x04" + key + build_record()), False, False),
         ]
 
     async def test_reconnect_learns_raw_header_before_reading_past_caps(self) -> None:
@@ -268,12 +283,12 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             # Ignore a bad captured checksum before identification.
             writer.write(
                 b"\xca\x01\x01\x00\xff\x35"
-                + management(1, 4, bytes([6, 1, 5, 3]))
+                + management(1, 4, bytes([7, 1, 5, 3]))
                 + capture,
             )
             build = management(4, 1)
             assert await reader.readexactly(len(build)) == build
-            writer.write(management(4, 4, b"unversioned"))
+            writer.write(management(4, 4, build_record()))
 
         packets: list[tuple[Packet, bool, bool]] = []
         async with listen(app) as endpoint, endpoint.connect() as wire:
@@ -293,7 +308,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         vectors[5] = (-7 * vectors[0]) & 0xFFFFFFFF
         struct.pack_into("<16I", image, 0, *vectors, *([0x200] * 8))
         image[0x1FC:0x200] = b"\xff" * 4
-        image[0x100:0x130] = b"TK48REV\x00" + b"1" * 40
+        image[0x100:0x134] = build_record("1" * 40)
         (resources / "_images").mkdir()
         self.image_path = resources / "_images/bridge.bin"
         self.image_path.write_bytes(image)
@@ -321,16 +336,14 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         revision: str,
-        *,
-        capabilities: bytes = RAW_CAPABILITIES,
     ) -> None:
         caps = management(1, 1)
         assert await reader.readexactly(len(caps)) == caps
-        writer.write(capabilities)
+        writer.write(RAW_CAPABILITIES)
         request = management(4, 1)
         if first := await reader.read(1):
             assert first + await reader.readexactly(len(request) - 1) == request
-            writer.write(management(4, 4, revision.encode()))
+            writer.write(management(4, 4, build_record(revision)))
 
     async def test_custom_panel_stream_and_echo(self) -> None:
         high = 1 << 40
@@ -435,7 +448,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 writer.write(frame[3:])
             build = management(4, 1)
             assert await reader.readexactly(len(build)) == build
-            writer.write(management(4, 4, b"unversioned"))
+            writer.write(management(4, 4, build_record()))
 
         async with listen(app) as endpoint, endpoint.connect() as wire:
             bridge = BridgeClient(wire)
@@ -484,7 +497,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             writer.write(management(2, 3, bytes(2)))
             build = management(4, 1)
             assert await reader.readexactly(len(build)) == build
-            writer.write(management(4, 4, b"unversioned"))
+            writer.write(management(4, 4, build_record()))
 
         async with (
             listen(app) as endpoint,
@@ -965,7 +978,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 writer.write(RAW_CAPABILITIES)
                 steps = [
                     (management(7, 1), management(7, 4, bytes(36))),
-                    (management(4, 1), management(4, 4, b"1" * 40)),
+                    (management(4, 1), management(4, 4, build_record("1" * 40))),
                     mode,
                     (ack[0], ack[1] + rx_identity + rx_other + rx_fault + rx_group),
                 ]
@@ -1233,25 +1246,61 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         revision: str,
-        *,
-        capabilities: bytes = RAW_CAPABILITIES,
     ) -> None:
         assert await reader.readexactly(6) == b"?\r\nJ\r\n"
-        await self.booted(reader, writer, revision, capabilities=capabilities)
+        await self.booted(reader, writer, revision)
 
     async def test_matching_build_skips_isp(self) -> None:
         async def app(
             reader: asyncio.StreamReader,
             writer: asyncio.StreamWriter,
         ) -> None:
-            await self.app_revision(reader, writer, FirmwareBundle.load().revision)
+            await self.app_revision(reader, writer, "1" * 40)
             assert not await reader.read()
 
         async with listen(app) as endpoint:
             assert not await install_firmware(endpoint)
 
+    async def test_current_rom_image_is_read_and_booted_without_erasing(self) -> None:
+        image = self.image_path.read_bytes()
+        started = False
+
+        async def rom(
+            reader: asyncio.StreamReader,
+            writer: asyncio.StreamWriter,
+        ) -> None:
+            nonlocal started
+            if started:
+                await self.booted(reader, writer, "1" * 40)
+                return
+            await self.sync(reader, writer, part=0x0402FF23)
+            assert await reader.readline() == b"R 256 52\r\n"
+            await self.send_flash(reader, writer, image[256:308])
+            for off in range(64, len(image), 900):
+                chunk = image[off : off + 900]
+                assert await reader.readline() == f"R {off} {len(chunk)}\r\n".encode()
+                await self.send_flash(reader, writer, chunk)
+            assert await reader.readline() == b"U 23130\r\n"
+            writer.write(b"0\r\n")
+            assert await reader.readline() == b"G 0 A\r\n"
+            started = True
+
+        async with listen(rom) as endpoint:
+            assert not await install_firmware(endpoint, from_rom=True)
+        assert started
+
     async def test_rom_auto_programs_and_verifies_boot(self) -> None:
         await self.check_auto_program(None)
+
+    async def test_explicit_rom_rewrite_can_repair_unreadable_vectors(self) -> None:
+        await self.check_auto_program(None, rewrite=True)
+
+    async def test_recovery_options_require_explicit_rom_entry(self) -> None:
+        endpoint = GatewayEndpoint.tcp("127.0.0.1", 1)
+        with self.assertRaisesRegex(ProtocolError, "--from-rom"):
+            await install_firmware(endpoint, rewrite=True)
+        with self.assertRaisesRegex(ProtocolError, "--from-rom"):
+            await install_firmware(endpoint, confirm_target=(482, 2))
 
     async def test_full_flash_window_and_first_oversize_byte(self) -> None:
         # Distinct page contents detect a misplaced copy within the large sector.
@@ -1267,16 +1316,6 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_different_build_auto_programs_and_verifies_boot(self) -> None:
         await self.check_auto_program("f" * 40)
 
-    async def test_older_raw_applications_can_upgrade_without_a_button(
-        self,
-    ) -> None:
-        for version in (2, 3, 4, 5):
-            with self.subTest(version=version):
-                await self.check_auto_program(
-                    "f" * 40,
-                    capabilities=management(1, 4, bytes([version, 1, 5, 3])),
-                )
-
     async def test_unversioned_build_auto_programs_and_verifies_boot(self) -> None:
         await self.check_auto_program("unversioned")
 
@@ -1285,26 +1324,24 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         running: str | None,
-        capabilities: bytes,
+        flash_revision: str,
     ) -> None:
         if running is not None:
-            await self.app_revision(reader, writer, running, capabilities=capabilities)
+            await self.app_revision(reader, writer, running)
             request = management(5, 0)
             assert await reader.readexactly(len(request)) == request
             writer.write(management(5, 3))
         await self.sync(reader, writer, part=0x0402FF23)
+        assert await reader.readline() == b"R 256 52\r\n"
+        await self.send_flash(reader, writer, build_record(flash_revision))
 
     async def check_auto_program(
         self,
         running: str | None,
         *,
-        capabilities: bytes = RAW_CAPABILITIES,
+        rewrite: bool = False,
     ) -> None:
-        bundle = FirmwareBundle.load()
-        page = 4096
-        expected = bundle.image + b"\xff" * (-len(bundle.image) % page)
-        programmed = bytearray(len(expected))
-        copied = []
+        image = FirmwareBundle.load().image
         started = False
 
         async def rom(
@@ -1313,61 +1350,132 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         ) -> None:
             nonlocal started
             if started:
-                await self.booted(reader, writer, bundle.revision)
+                await self.booted(reader, writer, "1" * 40)
                 return
-            await self.enter_rom(reader, writer, running, capabilities)
-            unlocked = False
-            prepared = None
-            staged = bytearray()
-            while cmd := await reader.readline():
-                op, *args = cmd.strip().split()
-                if op == b"W":
-                    assert args == [b"1073745920", b"4096"]
-                    staged = await self.page_data(reader, writer)
-                    continue
-                if op == b"U":
-                    assert args == [b"23130"] and len(staged) == page
-                    unlocked = True
-                elif op == b"P":
-                    assert unlocked
-                    prepared = tuple(map(int, args))
-                elif op == b"E":
-                    assert (
-                        prepared
-                        == tuple(map(int, args))
-                        == (0, _PAGE_SECTORS[len(expected) // page - 1])
-                    )
-                    prepared = None
-                elif op == b"C":
-                    addr, source, length = map(int, args)
-                    sector = _PAGE_SECTORS[addr // page]
-                    assert prepared == (sector, sector)
-                    assert source == 0x40001000 and length == page
-                    programmed[addr : addr + page] = staged
-                    copied.append(addr)
-                    prepared = None
-                elif op == b"M":
-                    addr, source, length = map(int, args)
-                    skip = 0 if copied[-1] else 64
-                    assert addr == copied[-1] + skip and source == 0x40001000 + skip
-                    assert (
-                        length == page - skip
-                        and programmed[addr : addr + length] == staged[skip:]
-                    )
-                elif op == b"G":
-                    assert (
-                        args == [b"0", b"A"]
-                        and programmed == expected
-                        and copied[-1] == 0
-                    )
-                    started = True
-                    return
-                else:
-                    self.fail(f"unexpected ISP command {op!r}")
-                writer.write(b"0\r\n")
+            await self.enter_rom(
+                reader,
+                writer,
+                running,
+                "1" * 40 if rewrite else running or "f" * 40,
+            )
+            await self.receive_program(reader, writer, image)
+            started = True
 
-        async with (
-            listen(rom) as endpoint,
-            open_gateway(endpoint, auto_update=running is not None) as client,
-        ):
-            assert isinstance(client, BridgeClient) and started
+        async with listen(rom) as endpoint:
+            if rewrite:
+                assert await install_firmware(endpoint, from_rom=True, rewrite=True)
+            else:
+                async with open_gateway(
+                    endpoint,
+                    auto_update=running is not None,
+                ) as client:
+                    assert isinstance(client, BridgeClient)
+        assert started
+
+    async def receive_program(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        image: bytes,
+    ) -> None:
+        page = 4096
+        expected = image + b"\xff" * (-len(image) % page)
+        programmed = bytearray(len(expected))
+        copied: list[int] = []
+        unlocked = False
+        prepared = None
+        staged = bytearray()
+        while cmd := await reader.readline():
+            op, *args = cmd.strip().split()
+            if op == b"W":
+                assert args == [b"1073745920", b"4096"]
+                staged = await self.page_data(reader, writer)
+                continue
+            if op == b"U":
+                assert args == [b"23130"] and len(staged) == page
+                unlocked = True
+            elif op == b"P":
+                assert unlocked
+                prepared = tuple(map(int, args))
+            elif op == b"E":
+                assert (
+                    prepared
+                    == tuple(map(int, args))
+                    == (0, _PAGE_SECTORS[len(expected) // page - 1])
+                )
+                prepared = None
+            elif op == b"C":
+                addr, source, length = map(int, args)
+                sector = _PAGE_SECTORS[addr // page]
+                assert prepared == (sector, sector)
+                assert source == 0x40001000 and length == page
+                programmed[addr : addr + page] = staged
+                copied.append(addr)
+                prepared = None
+            elif op == b"M":
+                addr, source, length = map(int, args)
+                skip = 0 if copied[-1] else 64
+                assert addr == copied[-1] + skip and source == 0x40001000 + skip
+                assert (
+                    length == page - skip
+                    and programmed[addr : addr + length] == staged[skip:]
+                )
+            elif op == b"G":
+                assert (
+                    args == [b"0", b"A"] and programmed == expected and copied[-1] == 0
+                )
+                return
+            else:
+                self.fail(f"unexpected ISP command {op!r}")
+            writer.write(b"0\r\n")
+        self.fail("programming stopped before Go")
+
+    async def send_flash(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        data: bytes,
+    ) -> None:
+        writer.write(b"0\r\n")
+        for i in range(0, len(data), 45):
+            writer.write(binascii.b2a_uu(data[i : i + 45]).rstrip(b"\n") + b"\r\n")
+        writer.write(f"{sum(data)}\r\n".encode())
+        assert await reader.readline() == b"OK\r\n"
+
+    async def test_wrong_target_same_revision_never_hands_off_or_unlocks(self) -> None:
+        for model, profile in ((485, 1), (482, 1)):
+            record = build_record("1" * 40, model, profile)
+            assert FirmwareInfo.decode(record).target == (model, profile)
+
+            async def app(
+                reader: asyncio.StreamReader,
+                writer: asyncio.StreamWriter,
+                response: bytes = record,
+            ) -> None:
+                assert await reader.readexactly(6) == b"?\r\nJ\r\n"
+                caps = management(1, 1)
+                assert await reader.readexactly(len(caps)) == caps
+                writer.write(RAW_CAPABILITIES)
+                build = management(4, 1)
+                assert await reader.readexactly(len(build)) == build
+                writer.write(management(4, 4, response))
+                assert not await reader.read()
+
+            async def rom(
+                reader: asyncio.StreamReader,
+                writer: asyncio.StreamWriter,
+                response: bytes = record,
+            ) -> None:
+                await self.sync(reader, writer, part=0x0402FF23)
+                assert await reader.readline() == b"R 256 52\r\n"
+                await self.send_flash(reader, writer, response)
+                assert not await reader.read()
+
+            for handler in (app, rom):
+                async with listen(handler) as endpoint:
+                    with self.assertRaisesRegex(ProtocolError, "target mismatch"):
+                        await install_firmware(
+                            endpoint,
+                            from_rom=handler is rom,
+                            rewrite=handler is rom,
+                        )

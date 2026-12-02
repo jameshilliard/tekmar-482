@@ -22,6 +22,7 @@ from tekmar_482 import (
     BridgeManagement,
     BridgeMode,
     ConnectionClosedError,
+    FirmwareInfo,
     GatewayEndpoint,
     IoDirectory,
     IoEndpoint,
@@ -237,6 +238,16 @@ _SETPOINT = NativeAddress(0x31, 7)
 
 @unittest.skipUnless(_IMAGE, "set TEKMAR_TEST_FLASH_IMAGE to run the ARM interop suite")
 class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
+    async def test_build_reply_matches_the_flash_record(self) -> None:
+        assert _IMAGE is not None
+        image = await asyncio.to_thread(Path(_IMAGE).read_bytes)
+        expected = FirmwareInfo.decode(image[0x100:0x134])
+        assert expected.target == (482, 2)
+        async with _emulated_bridge(()) as bridge:
+            assert await bridge.firmware_info() == expected
+            async with bridge.normal(select_mode=False) as client:
+                assert await BridgeManagement(client).firmware_info() == expected
+
     async def test_controller_reopens_endpoint_and_reseeds(self) -> None:
         async with _emulated_endpoint(()) as endpoint:
             controller = Tekmar482Controller(endpoint, reconnect_interval=0)

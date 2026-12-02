@@ -306,7 +306,7 @@ async with errors.watch([ErrorSource.PORT_1, ErrorSource.GATEWAY]) as reports:
         print(counter.source.name, counter.reason.name, counter.count)
 ```
 
-Custom bridge wire version 6 uses saturating 64-bit counters for capture
+Custom bridge wire version 7 uses saturating 64-bit counters for capture
 and trace drops, edge counts and panel events. They reset at gateway boot,
 not on a mode change. Application sessions reject older custom wire
 versions; only stock commands retain backward compatibility. Per-frame
@@ -1441,10 +1441,9 @@ Use the flash installer for development hardware and persistent deployment.
 To test a local revision, run the bundled CLI directly from the sdist:
 `uvx --from 'dist/tekmar_482-0.1.0.tar.gz[serial]' tekmar-482 update --serial "$PORT"`.
 An already-current custom build is not rewritten.
-The installer can hand off running custom wire-version-2 and wire-version-3
-applications to ROM ISP without using their old capture formats. For other
-unsupported versions, enter ROM ISP with the matching tool or the hardware
-Test button, then use the same `--from-rom` installer.
+For an older custom protocol without target identity, enter ROM ISP with
+the matching tool or the hardware Test button. Confirm the hardware lot
+before choosing an image.
 
 ```bash
 # A custom dev image is running. This may replace an unversioned build.
@@ -1452,6 +1451,8 @@ tekmar-482 install --confirm --serial /dev/ttyUSB0
 # For initial conversion from stock, enter ROM ISP with the hardware Test
 # button first; only use this on the supported LPC2146 board.
 tekmar-482 install --confirm --from-rom --serial /dev/ttyUSB0
+# Only for unidentified flash after physically verifying a later 482:
+tekmar-482 install --confirm --from-rom --target 482-late --serial /dev/ttyUSB0
 # Install the bundled build unless the running custom build matches it.
 tekmar-482 update --serial /dev/ttyUSB0
 ```
@@ -1460,12 +1461,19 @@ Use `auto_update=True` or `--auto-update` to check on connection. If an
 identified custom build does not match the revision stamped in the bundled
 binary, the updater replaces it, including newer, forked and unversioned
 builds. It never converts a running stock device. **A default custom
-connection to a 482 already in ROM ISP automatically installs the bundled
-firmware**, even without `--auto-update`. ROM cannot identify the previous
-application or the board from its MCU ID: select only a compatible 482.
+connection to ROM ISP automatically provisions only a recognized late 482
+image**: either its custom target record or the published J1196J stock
+application fingerprint. A matching current image is started without erasing.
+Unidentified flash requires explicit target confirmation and a known mismatch
+cannot be overridden. The bundled target is model 482, hardware profile 2
+(lots 11663 and later), not the earlier 482 or a 485. Images identify their
+intended hardware; the shared LPC2146 part ID does not identify the PCB.
 `--vendor` never probes or programs ROM. Flashing verifies the ROM part ID, page checksums,
 flash compare and the booted build ID. The first 64 bytes are hidden by ROM
-remapping during compare. Do not interrupt power. After an interruption,
+remapping during compare. If only those boot vectors were damaged, a
+matching image may fail to start. Use `install --confirm --from-rom --rewrite`
+to reinstall it; this does not bypass target checks. Do not interrupt power.
+After an interruption,
 use physical ISP entry and the explicit installer; it does not retry an
 ambiguous flash operation. No stock backup is required. To return to stock,
 use the vendor's firmware matching your hardware lot and its update procedure.
@@ -1631,7 +1639,8 @@ of the protocol review and the distinction between gateway and device state.
 `gateway.reporting_dip_on` is the last physical switch position reported
 during a front-panel Test, or `None` if none was observed. A DIP change does
 not turn push on or off mid-session. The custom firmware returns a numeric
-FirmwareRevision of 0 (unnumbered); `await bridge.revision()` gives its build ID.
+FirmwareRevision of 0 (unnumbered); `await bridge.firmware_info()` gives
+the target model, hardware profile and Git revision (or `None` if unstamped).
 
 In Normal mode, both the custom firmware and vendor firmware 06 support
 `await client.set_datetime(value)`. Supply local wall time in years 2000

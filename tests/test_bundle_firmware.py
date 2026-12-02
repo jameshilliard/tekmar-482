@@ -15,6 +15,7 @@ class DecoderBundleTests(unittest.TestCase):
             canonical.mkdir(parents=True)
             (canonical / "__init__.py").touch()
             (source / "bridge_diagnostics.py").touch()
+            (source / "firmware_info.py").touch()
             sync_decoders(source, package, check=False)
             module = canonical / "service.py"
             copy = package / "_native_payloads" / module.name

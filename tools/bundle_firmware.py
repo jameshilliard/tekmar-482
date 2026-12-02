@@ -27,6 +27,7 @@ def sync_decoders(tools: Path, package: Path, *, check: bool) -> None:
     bundled = {p.relative_to(target) for p in target.rglob("*.py")}
     files = {target / name: source / name for name in modules}
     files[package / "_bridge_diagnostics.py"] = tools / "bridge_diagnostics.py"
+    files[package / "_firmware_info.py"] = tools / "firmware_info.py"
     for path in sorted(files.keys() | {target / name for name in bundled}):
         origin = files.get(path)
         data = origin.read_bytes() if origin is not None else None
@@ -74,8 +75,10 @@ def build_image() -> Path:
         env={**os.environ, "TEKMAR_BUILD_REVISION": revision},
     )
     image = SOURCE / "target/thumbv4t-none-eabi/release/tekmar-482-firmware.bin"
-    if image.read_bytes()[0x100:0x130] != b"TK48REV\0" + revision.encode("ascii"):
-        msg = "Flash image does not identify the pinned firmware revision"
+    if image.read_bytes()[0x100:0x134] != b"TEKMARFW\xe2\x01\x02\0" + revision.encode(
+        "ascii",
+    ):
+        msg = "Flash image does not identify the supported target and pinned revision"
         raise RuntimeError(msg)
     return image
 

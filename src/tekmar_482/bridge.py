@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._bridge_diagnostics import CAPTURE_COUNTERS, PANEL, PORT_DROPS, WIRE_VERSION
+from ._bridge_diagnostics import CAPTURE_COUNTERS, PANEL, PORT_DROPS
 from .client import Tekmar482Client
 from .constants import TN4_PORTS
 from .exceptions import (
@@ -23,6 +22,7 @@ from .management import (
     BridgeManagement,
     BridgeMethod,
     BridgeMode,
+    decode_firmware_info,
     unpack_diagnostic,
 )
 from .packet import TYPE_TN4, TYPE_TRPC, Packet
@@ -42,13 +42,13 @@ if TYPE_CHECKING:
     )
     from contextlib import AbstractAsyncContextManager
 
+    from ._firmware_info import FirmwareInfo
     from ._wire import GatewayEndpoint, Wire
     from .raw import BaseRawStream, BridgeStream
     from .transport import PacketTransport
 
 _BAUD_PROBE_INTERVAL = 0.2
 _BAUD_PROBE_RETRIES = 5
-_LITERAL_RAW_SINCE = 3
 _RAW_EXTENSIONS = 1
 _TICK_MASK = 0xFFFFFFFF
 
@@ -219,8 +219,8 @@ class BridgeClient:
                     raise
         return await self._call(BridgeMethod.CAPABILITIES)
 
-    async def identify(self, *, for_update: bool = False) -> BridgeCapabilities:
-        """Identify this protocol; the installer can also use older ROM handoffs."""
+    async def identify(self) -> BridgeCapabilities:
+        """Negotiate the current custom protocol and its active framing mode."""
         async with self._transaction():
             # A reconnect may start in Raw mode. Discard pre-negotiation
             # checksum failures; the capabilities reply has the same framing.
@@ -236,14 +236,9 @@ class BridgeClient:
                 raise ProtocolError(msg) from err
             finally:
                 self._parser.strict_checksum = True
-            caps = BridgeCapabilities.from_payload(data, for_update=for_update)
-            current = caps.wire_version == WIRE_VERSION
-            self._features = (
-                caps.features if current else caps.features & BridgeFeature.ROM_UPDATE
-            )
-            self._parser.literal_header = (
-                caps.mode is BridgeMode.RAW and caps.wire_version >= _LITERAL_RAW_SINCE
-            )
+            caps = BridgeCapabilities.from_payload(data)
+            self._features = caps.features
+            self._parser.literal_header = caps.mode is BridgeMode.RAW
             return caps
 
     async def enter_update_mode(self) -> None:
@@ -255,15 +250,12 @@ class BridgeClient:
                 msg = "gateway did not confirm firmware update handoff"
                 raise ProtocolError(msg)
 
-    async def revision(self) -> str | None:
+    async def firmware_info(self) -> FirmwareInfo:
         async with self._transaction():
-            data = await self._call(BridgeMethod.BUILD)
-            if data == b"unversioned":
-                return None
-            if not re.fullmatch(rb"[0-9a-f]{40}", data):
-                msg = "invalid firmware revision"
-                raise ProtocolError(msg)
-            return data.decode("ascii")
+            return decode_firmware_info(await self._call(BridgeMethod.BUILD))
+
+    async def revision(self) -> str | None:
+        return (await self.firmware_info()).revision
 
     async def panel(self) -> PanelState:
         async with self._transaction():

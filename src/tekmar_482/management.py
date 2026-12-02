@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
@@ -18,6 +17,7 @@ from ._bridge_diagnostics import (
     TRACE_STATE,
     WIRE_VERSION,
 )
+from ._firmware_info import FirmwareInfo
 from ._native_payloads.line import (
     CLOCK_REPORT,
     GROUP_UPDATE,
@@ -85,10 +85,16 @@ if TYPE_CHECKING:
     from .raw import NativeBlockBatch, TxResult
 
 _CAPABILITY_BYTES = 4
-_ROM_HANDOFF_WIRE_VERSIONS = frozenset({2, 3, 4, 5})
 _LINK_RESULT_BYTES = 2  # physical port and link outcome
 _BUSY = b"\x01"
 _GATEWAY_SOURCE = NativeAddress(0, 0)
+
+
+def decode_firmware_info(data: bytes) -> FirmwareInfo:
+    try:
+        return FirmwareInfo.decode(data)
+    except ValueError as err:
+        raise ProtocolError(str(err)) from err
 
 
 def _check_source(source: NativeAddress) -> None:
@@ -220,15 +226,12 @@ class BridgeCapabilities:
     features: BridgeFeature
 
     @classmethod
-    def from_payload(cls, data: bytes, *, for_update: bool = False) -> Self:
+    def from_payload(cls, data: bytes) -> Self:
         if len(data) >= _CAPABILITY_BYTES:
             version, mode, ports = data[:3]
             flags = int.from_bytes(data[3:], "little")
             if mode in BridgeMode and ports == len(TN4_PORTS):
-                # These versions share the ROM handoff, not the capture records.
-                if version != WIRE_VERSION and not (
-                    for_update and version in _ROM_HANDOFF_WIRE_VERSIONS
-                ):
+                if version != WIRE_VERSION:
                     msg = (
                         f"unsupported custom bridge wire version {version}; "
                         f"expected {WIRE_VERSION}"
@@ -489,12 +492,12 @@ class BridgeManagement(_Management):
             TransmitTimingMiss(gap, late, ms) if late else None,
         )
 
-    async def build_revision(self) -> str:
+    async def firmware_info(self) -> FirmwareInfo:
         reply = await self._exchange(TrpcCommand.request(BridgeMethod.BUILD))
-        if not re.fullmatch(rb"(?:[0-9a-f]{40}|unversioned)", reply.extra):
-            msg = "missing or invalid custom firmware revision"
-            raise ProtocolError(msg)
-        return reply.extra.decode("ascii")
+        return decode_firmware_info(reply.extra)
+
+    async def build_revision(self) -> str:
+        return (await self.firmware_info()).revision or "unversioned"
 
     async def trace_state(self) -> NormalTraceState:
         """Read the active port mask and lifetime drop counts without enabling trace."""

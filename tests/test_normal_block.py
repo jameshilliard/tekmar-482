@@ -23,7 +23,7 @@ from tekmar_482.packet import TYPE_TRPC, Packet
 from .test_management import Script
 
 _CAP = "0101f04b54"
-_SUPPORT = "0401f04b540600053f04"
+_SUPPORT = "0401f04b540700053f04"
 _READ = "010ff04b54"
 _ADMIT = "040ff04b54"
 _EVENT = "020ff04b54"
@@ -175,7 +175,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(exc):
                         await BridgeManagement(client).read_block(2, _QUERY)
                     assert not client.session.report_subscription_count
-        for caps in ("0400000000", "0401f04b540600053f01", "0401f04b540601053f04"):
+        for caps in ("0400000000", "0401f04b540700053f01", "0401f04b540701053f04"):
             script = Script((_CAP, caps))
             async with Tekmar482Client(script) as client:
                 with self.assertRaisesRegex(ProtocolError, "does not support"):
@@ -211,7 +211,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
             wire.feed(_ADMIT + key)
             revision = asyncio.create_task(manager.build_revision())
             await wire.expect("0104f04b54")
-            wire.feed("0404f04b54" + "61" * 40)
+            wire.feed("0404f04b5454454b4d41524657e2010200" + "61" * 40)
             assert await revision == "a" * 40
             wire.feed(_EVENT + "030001" + _TIME + "6e7007c3cdab00")
             assert (await b).decoded["support_mask"] == "0x00" and not a.done()

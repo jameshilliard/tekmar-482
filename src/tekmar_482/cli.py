@@ -14,6 +14,7 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any, TextIO
 
 from ._capture import GatewayTraceGap
+from ._firmware_info import TARGET_482_LATE
 from ._native_payloads.climate import REMOTE_MODES, ThermostatMode
 from ._native_payloads.io import IoEndpoint
 from ._native_payloads.line import GROUP_IDS, SetpointApplication
@@ -386,7 +387,17 @@ def _add_gateway_commands(
             command.add_argument(
                 "--from-rom",
                 action="store_true",
-                help="already in unsynchronized ROM ISP",
+                help="require the gateway to be in ROM ISP",
+            )
+            command.add_argument(
+                "--target",
+                choices=["482-late"],
+                help="confirm an unidentified late 482 (lot 11663+) with --from-rom",
+            )
+            command.add_argument(
+                "--rewrite",
+                action="store_true",
+                help="rewrite even a matching image during explicit ROM recovery",
             )
     timing = subparsers.add_parser(
         "timing",
@@ -825,6 +836,8 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
         changed = await install_firmware(
             endpoint,
             from_rom=getattr(args, "from_rom", False),
+            confirm_target=TARGET_482_LATE if getattr(args, "target", None) else None,
+            rewrite=getattr(args, "rewrite", False),
         )
         emit({"updated": changed})
         return 0
@@ -833,7 +846,7 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
             msg = "expected native firmware"
             raise CliError(msg)
         if args.command == "gateway-info":
-            emit({"firmware": "custom", "revision": await bridge.revision()})
+            emit({"firmware": "custom", **asdict(await bridge.firmware_info())})
         elif args.command == "panel":
             emit(asdict(await bridge.panel()))
         elif args.command == "led-test":
@@ -1376,7 +1389,7 @@ async def _native_capture(
         emit(
             {
                 "panel": asdict(await bridge.panel()),
-                "revision": await bridge.revision(),
+                **asdict(await bridge.firmware_info()),
             },
         )
 

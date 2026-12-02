@@ -43,7 +43,7 @@ jobs:
         run: |
           set -- "$GITHUB_WORKSPACE"/dist/*.tar.gz
           revision="$(git -C "$GITHUB_WORKSPACE/firmware" rev-parse HEAD)"
-          check='import sys; from tekmar_482 import FirmwareBundle; assert FirmwareBundle.load().revision == sys.argv[1]'
+          check='import sys; from tekmar_482 import FirmwareBundle, FirmwareInfo; assert FirmwareBundle.load().info == FirmwareInfo(482, 2, sys.argv[1])'
           uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
           uvx --from 'uv==0.9.11' uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
       - uses: actions/upload-artifact@v7
