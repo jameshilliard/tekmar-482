@@ -1470,7 +1470,8 @@ The sdist includes both flash binaries at the same pinned firmware revision;
 no download or Rust build is needed to install from it. A matching current
 image is started without erasing.
 Unidentified flash requires explicit target confirmation and a known mismatch
-cannot be overridden. No 485 image is bundled. Images identify their
+cannot be overridden. The separate [485 MCU management image](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/485-uart.md)
+is a bench build: it is neither bundled nor an automatic installation target. Images identify their
 intended hardware; the shared LPC2146 part ID does not identify the PCB.
 `--vendor` never probes or programs ROM. Flashing verifies the ROM part ID, page checksums,
 flash compare and the booted build ID. The first 64 bytes are hidden by ROM

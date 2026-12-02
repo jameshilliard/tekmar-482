@@ -57,7 +57,7 @@ class ImageBundleTests(unittest.TestCase):
             for wrong_set in (
                 {"482-late": late},
                 {**images, "bridge": early},
-                {**images, "485-uart-trial": late},
+                {**images, "485": root / "485.bin"},
             ):
                 with (
                     self.subTest(names=tuple(wrong_set)),
@@ -69,7 +69,7 @@ class ImageBundleTests(unittest.TestCase):
                     verify_images(wrong_set)
             for bad in (
                 image(482, 1, rev),
-                image(485, 2, rev),
+                image(485, 1, rev),
                 image(482, 2, b"b" * 40),
                 image(482, 2, b"unversioned"),
                 b"",
