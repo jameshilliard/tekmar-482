@@ -1451,7 +1451,8 @@ tekmar-482 install --confirm --serial /dev/ttyUSB0
 # For initial conversion from stock, enter ROM ISP with the hardware Test
 # button first; only use this on the supported LPC2146 board.
 tekmar-482 install --confirm --from-rom --serial /dev/ttyUSB0
-# Only for unidentified flash after physically verifying a later 482:
+# Only for unidentified flash: verify the lot and select its physical board.
+# For early lots use --target 482-early instead.
 tekmar-482 install --confirm --from-rom --target 482-late --serial /dev/ttyUSB0
 # Install the bundled build unless the running custom build matches it.
 tekmar-482 update --serial /dev/ttyUSB0
@@ -1461,12 +1462,15 @@ Use `auto_update=True` or `--auto-update` to check on connection. If an
 identified custom build does not match the revision stamped in the bundled
 binary, the updater replaces it, including newer, forked and unversioned
 builds. It never converts a running stock device. **A default custom
-connection to ROM ISP automatically provisions only a recognized late 482
-image**: either its custom target record or the published J1196J stock
-application fingerprint. A matching current image is started without erasing.
+connection to ROM ISP selects the matching image** from its custom target
+record or a verified stock fingerprint: J1196C selects `482-early` (model
+482, profile 1, lots 6662 through 11474); J1196J selects `482-late`
+(profile 2, lots 11663 and later). Unknown lot numbers have no default.
+The sdist includes both flash binaries at the same pinned firmware revision;
+no download or Rust build is needed to install from it. A matching current
+image is started without erasing.
 Unidentified flash requires explicit target confirmation and a known mismatch
-cannot be overridden. The bundled target is model 482, hardware profile 2
-(lots 11663 and later), not the earlier 482 or a 485. Images identify their
+cannot be overridden. No 485 image is bundled. Images identify their
 intended hardware; the shared LPC2146 part ID does not identify the PCB.
 `--vendor` never probes or programs ROM. Flashing verifies the ROM part ID, page checksums,
 flash compare and the booted build ID. The first 64 bytes are hidden by ROM
@@ -1876,7 +1880,7 @@ installed:
 ```bash
 git submodule update --init
 make -C firmware image
-TEKMAR_TEST_FLASH_IMAGE=firmware/target/thumbv4t-none-eabi/release/tekmar-482-firmware.bin \
+TEKMAR_TEST_FLASH_IMAGE=firmware/target/images/482-late.bin \
     uv run python -m unittest -v tests.test_firmware_interop
 ```
 

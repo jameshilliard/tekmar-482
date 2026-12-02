@@ -4,13 +4,30 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import Enum
 from struct import Struct
 
 FIRMWARE_INFO_OFFSET = 0x100
 FIRMWARE_INFO = Struct("<8sHH40s")
 FIRMWARE_MAGIC = b"TEKMARFW"
-TARGET_482_LATE = (482, 2)
 _UNVERSIONED = b"unversioned".ljust(40, b"\0")
+
+
+class FirmwareTarget(Enum):
+    """Supported board targets, distinct even for images built at the same revision."""
+
+    EARLY_482 = (482, 1)
+    LATE_482 = (482, 2)
+
+    @property
+    def slug(self) -> str:
+        return {
+            FirmwareTarget.EARLY_482: "482-early",
+            FirmwareTarget.LATE_482: "482-late",
+        }[self]
+
+
+TARGETS_BY_NAME = {target.slug: target for target in FirmwareTarget}
 
 
 @dataclass(frozen=True, slots=True)

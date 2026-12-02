@@ -4,23 +4,17 @@ import argparse
 import tarfile
 from pathlib import Path, PurePosixPath
 
-from tools.bundle_firmware import ROOT, SOURCE
+from tools.bundle_firmware import PACKAGED_TARGETS, ROOT, SOURCE
 
 
-def check(paths: list[str], image: bytes) -> None:
-    if (
-        image
-        != (
-            SOURCE / "target/thumbv4t-none-eabi/release/tekmar-482-firmware.bin"
-        ).read_bytes()
-    ):
-        msg = "distribution firmware differs from the tested image"
-        raise ValueError(msg)
+def check(paths: list[str]) -> None:
+    allowed = {"_images", *(f"{s}.bin" for s in PACKAGED_TARGETS)}
     for name in paths:
         path = PurePosixPath(name)
         if (
             "firmware" in path.parts
-            or ("_images" in path.parts and path.name not in {"_images", "bridge.bin"})
+            or ("_images" in path.parts and path.name not in allowed)
+            or (path.suffix == ".bin" and path.parent.name != "_images")
             or path.suffix in {".rs", ".hex", ".elf", ".S"}
             or path.name in {"Cargo.lock", "Cargo.toml", ".gitmodules", "link.x"}
         ):
@@ -44,12 +38,16 @@ def main() -> None:
         if license_file is None or license_file.read() != expected_license:
             msg = "source distribution must include the repository LICENSE"
             raise ValueError(msg)
-        (binary,) = (p for p in paths if p.endswith("/tekmar_482/_images/bridge.bin"))
-        stream = source.extractfile(binary)
-        if stream is None:
-            msg = "missing flash binary in sdist"
-            raise ValueError(msg)
-        check(paths, stream.read())
+        check(paths)
+        for slug in PACKAGED_TARGETS:
+            (binary,) = (
+                p for p in paths if p.endswith(f"/tekmar_482/_images/{slug}.bin")
+            )
+            stream = source.extractfile(binary)
+            expected = SOURCE / "target/images" / f"{slug}.bin"
+            if stream is None or stream.read() != expected.read_bytes():
+                msg = f"distribution firmware differs from the tested {slug} image"
+                raise ValueError(msg)
 
 
 if __name__ == "__main__":

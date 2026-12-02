@@ -23,6 +23,7 @@ from tekmar_482 import (
     BridgeMode,
     ConnectionClosedError,
     FirmwareInfo,
+    FirmwareTarget,
     GatewayEndpoint,
     IoDirectory,
     IoEndpoint,
@@ -242,7 +243,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         assert _IMAGE is not None
         image = await asyncio.to_thread(Path(_IMAGE).read_bytes)
         expected = FirmwareInfo.decode(image[0x100:0x134])
-        assert expected.target == (482, 2)
+        assert FirmwareTarget(expected.target).slug == Path(_IMAGE).stem
         async with _emulated_bridge(()) as bridge:
             assert await bridge.firmware_info() == expected
             async with bridge.normal(select_mode=False) as client:

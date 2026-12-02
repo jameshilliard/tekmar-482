@@ -2,12 +2,33 @@
 
 import argparse
 import os
+import re
+import struct
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "firmware"
 PACKAGE = ROOT / "src" / "tekmar_482"
+# Independent release contract: a filename alone must never select a board.
+PACKAGED_TARGETS = {"482-early": (482, 1), "482-late": (482, 2)}
+
+
+def verify_images(images: dict[str, Path], revision: str | None = None) -> None:
+    if images.keys() != PACKAGED_TARGETS.keys():
+        msg = "distribution must contain exactly the supported firmware targets"
+        raise RuntimeError(msg)
+    for name, (model, profile) in PACKAGED_TARGETS.items():
+        data = images[name].read_bytes()
+        stamp = data[0x10C:0x134]
+        if (
+            data[0x100:0x10C] != struct.pack("<8sHH", b"TEKMARFW", model, profile)
+            or not re.fullmatch(rb"[0-9a-f]{40}", stamp)
+            or (revision is not None and stamp.decode("ascii") != revision)
+        ):
+            msg = f"{name} image has the wrong target or revision"
+            raise RuntimeError(msg)
+        revision = stamp.decode("ascii")
 
 
 def git(*args: str) -> str:
@@ -54,7 +75,7 @@ def main() -> None:
         parser.exit(1, f"{err}\n")
 
 
-def build_image() -> Path:
+def build_images() -> dict[str, Path]:
     if not (SOURCE / ".git").exists() or git("status", "--porcelain"):
         msg = "An initialized, clean firmware submodule is required to build the sdist"
         raise RuntimeError(msg)
@@ -74,13 +95,11 @@ def build_image() -> Path:
         check=True,
         env={**os.environ, "TEKMAR_BUILD_REVISION": revision},
     )
-    image = SOURCE / "target/thumbv4t-none-eabi/release/tekmar-482-firmware.bin"
-    if image.read_bytes()[0x100:0x134] != b"TEKMARFW\xe2\x01\x02\0" + revision.encode(
-        "ascii",
-    ):
-        msg = "Flash image does not identify the supported target and pinned revision"
-        raise RuntimeError(msg)
-    return image
+    images = {
+        name: SOURCE / "target/images" / f"{name}.bin" for name in PACKAGED_TARGETS
+    }
+    verify_images(images, revision)
+    return images
 
 
 if __name__ == "__main__":

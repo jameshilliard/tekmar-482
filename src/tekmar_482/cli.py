@@ -14,7 +14,7 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any, TextIO
 
 from ._capture import GatewayTraceGap
-from ._firmware_info import TARGET_482_LATE
+from ._firmware_info import TARGETS_BY_NAME
 from ._native_payloads.climate import REMOTE_MODES, ThermostatMode
 from ._native_payloads.io import IoEndpoint
 from ._native_payloads.line import GROUP_IDS, SetpointApplication
@@ -391,8 +391,8 @@ def _add_gateway_commands(
             )
             command.add_argument(
                 "--target",
-                choices=["482-late"],
-                help="confirm an unidentified late 482 (lot 11663+) with --from-rom",
+                choices=TARGETS_BY_NAME,
+                help="confirm the physical board on unidentified flash with --from-rom",
             )
             command.add_argument(
                 "--rewrite",
@@ -836,7 +836,9 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
         changed = await install_firmware(
             endpoint,
             from_rom=getattr(args, "from_rom", False),
-            confirm_target=TARGET_482_LATE if getattr(args, "target", None) else None,
+            confirm_target=TARGETS_BY_NAME[args.target]
+            if getattr(args, "target", None)
+            else None,
             rewrite=getattr(args, "rewrite", False),
         )
         emit({"updated": changed})

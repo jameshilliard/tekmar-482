@@ -7,7 +7,12 @@ import binascii
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from ._firmware_info import FIRMWARE_INFO, FIRMWARE_INFO_OFFSET, FIRMWARE_MAGIC
+from ._firmware_info import (
+    FIRMWARE_INFO,
+    FIRMWARE_INFO_OFFSET,
+    FIRMWARE_MAGIC,
+    FirmwareTarget,
+)
 from .exceptions import ProtocolError
 from .management import decode_firmware_info
 
@@ -24,12 +29,12 @@ _USER_FLASH = 0x40  # The ROM overlays the vector area below this address.
 # the public 482_sw_01 and 482_sw_06 HEX files (not an individual unit).
 _STOCK_482 = {
     "408fd9171e0f0973d0fbb127efb1f7f17e31a059a0066e649cdcdf38c8129d21": (
-        1,
+        FirmwareTarget.EARLY_482,
         0xA284,
         "5cead5907e0da0c774d8c58f613df808245bd2c2351e972ed9597ed6ccce1039",
     ),
     "ea27cd70351cd7cc9dfbf60324758994a33cf01273432ffd2f390e659fc17b11": (
-        2,
+        FirmwareTarget.LATE_482,
         0xC5D4,
         "6aa286557f1f981cc01f3b112f7f7eec29fb9a09e530bcd5e9678ac05aad1c1a",
     ),
@@ -72,28 +77,39 @@ def require_target(actual: tuple[int, int], expected: tuple[int, int]) -> None:
         raise ProtocolError(msg)
 
 
-async def check_rom_target(
+def supported_target(key: tuple[int, int]) -> FirmwareTarget:
+    try:
+        return FirmwareTarget(key)
+    except ValueError as err:
+        msg = f"unsupported firmware target: {key}"
+        raise ProtocolError(msg) from err
+
+
+async def identify_rom_target(
     wire: Wire,
-    expected: FirmwareInfo,
     *,
-    confirmed: bool,
-) -> FirmwareInfo | None:
+    confirmed: FirmwareTarget | None = None,
+) -> tuple[FirmwareTarget, FirmwareInfo | None]:
     record = await read_flash(wire, FIRMWARE_INFO_OFFSET, FIRMWARE_INFO.size)
     if record.startswith(FIRMWARE_MAGIC):
         info = decode_firmware_info(record)
-        require_target(info.target, expected.target)
-        return info
+        target = supported_target(info.target)
+        if confirmed is not None:
+            require_target(info.target, confirmed.value)
+        return target, info
     stock = _STOCK_482.get(sha256(record).hexdigest())
     if stock is not None:
-        profile, end, digest = stock
-        require_target((482, profile), expected.target)
+        target, end, digest = stock
+        if confirmed is not None:
+            require_target(target.value, confirmed.value)
         if (
             sha256(await read_flash(wire, _USER_FLASH, end - _USER_FLASH)).hexdigest()
             != digest
         ):
             msg = "stock firmware fingerprint did not match the application"
             raise ProtocolError(msg)
-    elif not confirmed:
-        msg = "unidentified ISP board: verify the lot before using install --target"
-        raise ProtocolError(msg)
-    return None
+        return target, None
+    if confirmed is not None:
+        return confirmed, None
+    msg = "unidentified ISP board: verify the lot before using install --target"
+    raise ProtocolError(msg)

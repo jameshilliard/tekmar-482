@@ -31,7 +31,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
       - name: Verify host decoders against the submodule
         run: python3 tools/bundle_firmware.py --check
-      - name: Build source distribution including the pinned flash image
+      - name: Build source distribution including all supported flash images
         run: uv build --sdist
         env:
           # Older uv readers cannot extract the new writer's extended headers.
@@ -43,7 +43,7 @@ jobs:
         run: |
           set -- "$GITHUB_WORKSPACE"/dist/*.tar.gz
           revision="$(git -C "$GITHUB_WORKSPACE/firmware" rev-parse HEAD)"
-          check='import sys; from tekmar_482 import FirmwareBundle, FirmwareInfo; assert FirmwareBundle.load().info == FirmwareInfo(482, 2, sys.argv[1])'
+          check='import sys; from tekmar_482 import FirmwareBundle, FirmwareInfo, FirmwareTarget; assert all(FirmwareBundle.load(t).info == FirmwareInfo(*t.value, sys.argv[1]) for t in FirmwareTarget)'
           uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
           uvx --from 'uv==0.9.11' uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
       - uses: actions/upload-artifact@v7

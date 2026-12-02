@@ -12,10 +12,15 @@ from typing import TYPE_CHECKING
 from ._firmware_info import (
     FIRMWARE_INFO,
     FIRMWARE_INFO_OFFSET,
-    TARGET_482_LATE,
     FirmwareInfo,
+    FirmwareTarget,
 )
-from ._isp_identity import check_rom_target, read_flash, require_target
+from ._isp_identity import (
+    identify_rom_target,
+    read_flash,
+    require_target,
+    supported_target,
+)
 from .bridge import BridgeClient
 from .exceptions import (
     ConnectionClosedError,
@@ -45,16 +50,20 @@ class FirmwareBundle:
     image: bytes
 
     @classmethod
-    def load(cls) -> FirmwareBundle:
+    def load(cls, target: FirmwareTarget) -> FirmwareBundle:
         try:
-            image = files("tekmar_482").joinpath("_images", "bridge.bin").read_bytes()
+            image = (
+                files("tekmar_482")
+                .joinpath("_images", f"{target.slug}.bin")
+                .read_bytes()
+            )
         except FileNotFoundError as err:
             msg = "No flash image in this source checkout; install from the sdist"
             raise FirmwareImageUnavailableError(msg) from err
         info = decode_firmware_info(
             image[FIRMWARE_INFO_OFFSET : FIRMWARE_INFO_OFFSET + FIRMWARE_INFO.size],
         )
-        require_target(info.target, TARGET_482_LATE)
+        require_target(info.target, target.value)
         if (
             info.revision is None
             or not _TEXT_START < len(image) <= _MAX_IMAGE
@@ -209,7 +218,7 @@ async def install_firmware(
     endpoint: GatewayEndpoint,
     *,
     from_rom: bool = False,
-    confirm_target: tuple[int, int] | None = None,
+    confirm_target: FirmwareTarget | None = None,
     rewrite: bool = False,
 ) -> bool:
     """Install the bundled custom image. Return False if already current.
@@ -219,13 +228,11 @@ async def install_firmware(
     Rewriting a matching image is only for explicit ROM recovery.
     Neither option can override a detected board mismatch.
     """
-    bundle = await asyncio.to_thread(FirmwareBundle.load)
-    if confirm_target is not None:
-        require_target(confirm_target, bundle.info.target)
     if (confirm_target is not None or rewrite) and not from_rom:
         msg = "explicit target confirmation or rewrite requires --from-rom"
         raise ProtocolError(msg)
     async with endpoint.connect() as wire:
+        running_bundle = None
         if not await _rom_ready(wire):
             if from_rom:
                 msg = "no confirmed LPC2146 ROM on the selected endpoint"
@@ -233,16 +240,19 @@ async def install_firmware(
             bridge = BridgeClient(wire)
             await bridge.identify()
             info = await bridge.firmware_info()
-            require_target(info.target, bundle.info.target)
-            if info == bundle.info:
+            running_bundle = await asyncio.to_thread(
+                FirmwareBundle.load,
+                supported_target(info.target),
+            )
+            if info == running_bundle.info:
                 return False
             await bridge.enter_update_mode()
             await asyncio.sleep(0.1)
             await _synchronize(wire)
-        changed = await _provision(
+        bundle, changed = await _provision(
             wire,
-            bundle,
-            confirmed=confirm_target is not None,
+            running_bundle=running_bundle,
+            confirmed=confirm_target,
             rewrite=rewrite,
         )
         await asyncio.sleep(0.15)
@@ -252,12 +262,17 @@ async def install_firmware(
 
 async def _provision(
     wire: Wire,
-    bundle: FirmwareBundle,
     *,
-    confirmed: bool = False,
+    running_bundle: FirmwareBundle | None = None,
+    confirmed: FirmwareTarget | None = None,
     rewrite: bool = False,
-) -> bool:
-    info = await check_rom_target(wire, bundle.info, confirmed=confirmed)
+) -> tuple[FirmwareBundle, bool]:
+    target, info = await identify_rom_target(wire, confirmed=confirmed)
+    if running_bundle is None:
+        bundle = await asyncio.to_thread(FirmwareBundle.load, target)
+    else:
+        require_target(target.value, running_bundle.info.target)
+        bundle = running_bundle
     if info == bundle.info and not rewrite:
         # In recovery mode even a current stamp may accompany a damaged image.
         image = bundle.image + b"\xff" * (-len(bundle.image) % 4)
@@ -267,9 +282,9 @@ async def _provision(
         ):
             await _command(wire, "U 23130")
             await wire.write(b"G 0 A\r\n")
-            return False
+            return bundle, False
     await _program(wire, bundle.image)
-    return True
+    return bundle, True
 
 
 async def provision_if_rom(endpoint: GatewayEndpoint) -> bool:
@@ -277,8 +292,7 @@ async def provision_if_rom(endpoint: GatewayEndpoint) -> bool:
     async with endpoint.connect() as wire:
         if not await _rom_ready(wire):
             return False
-        bundle = await asyncio.to_thread(FirmwareBundle.load)
-        changed = await _provision(wire, bundle)
+        bundle, changed = await _provision(wire)
         await asyncio.sleep(0.15)
     await _verify_boot(endpoint, bundle)
     return changed

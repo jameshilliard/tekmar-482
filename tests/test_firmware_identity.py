@@ -3,8 +3,8 @@ import unittest
 from hashlib import sha256
 from unittest.mock import AsyncMock, patch
 
-from tekmar_482 import FirmwareInfo, ProtocolError
-from tekmar_482._isp_identity import check_rom_target, read_flash
+from tekmar_482 import FirmwareInfo, FirmwareTarget, ProtocolError
+from tekmar_482._isp_identity import identify_rom_target, read_flash
 from tekmar_482._wire import Wire
 
 from .test_bridge import build_record
@@ -34,11 +34,15 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = AsyncMock(spec=Wire)
-        expected = FirmwareInfo(482, 2, "a" * 40)
+        expected = FirmwareTarget.LATE_482
         with patch("tekmar_482._isp_identity.read_flash", return_value=b"\xff" * 52):
             with self.assertRaisesRegex(ProtocolError, "unidentified"):
-                await check_rom_target(wire, expected, confirmed=False)
-            assert await check_rom_target(wire, expected, confirmed=True) is None
+                await identify_rom_target(wire)
+            for target in FirmwareTarget:
+                assert await identify_rom_target(wire, confirmed=target) == (
+                    target,
+                    None,
+                )
         for record in (
             build_record(model=485),
             build_record(profile=1),
@@ -48,29 +52,33 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
                 patch("tekmar_482._isp_identity.read_flash", return_value=record),
                 self.assertRaises(ProtocolError),
             ):
-                await check_rom_target(wire, expected, confirmed=True)
+                await identify_rom_target(wire, confirmed=expected)
         wire.write.assert_not_awaited()
 
     async def test_stock_sample_requires_full_application_match(self) -> None:
         wire = AsyncMock(spec=Wire)
         sample, app = bytes(range(52)), bytes(range(200)) * 3
-        target = FirmwareInfo(482, 2, "a" * 40)
-        known = {
-            sha256(sample).hexdigest(): (2, 64 + len(app), sha256(app).hexdigest()),
-        }
-        for actual in (app, bytes(len(app))):
+        for target in FirmwareTarget:
+            known = {
+                sha256(sample).hexdigest(): (
+                    target,
+                    64 + len(app),
+                    sha256(app).hexdigest(),
+                ),
+            }
             with (
                 patch.dict("tekmar_482._isp_identity._STOCK_482", known, clear=True),
                 patch(
                     "tekmar_482._isp_identity.read_flash",
-                    side_effect=(sample, actual),
+                    side_effect=(sample, app, sample, bytes(len(app)), sample),
                 ) as read,
             ):
-                if actual == app:
-                    assert await check_rom_target(wire, target, confirmed=False) is None
-                else:
-                    with self.assertRaisesRegex(ProtocolError, "fingerprint"):
-                        await check_rom_target(wire, target, confirmed=True)
+                assert await identify_rom_target(wire) == (target, None)
+                with self.assertRaisesRegex(ProtocolError, "fingerprint"):
+                    await identify_rom_target(wire, confirmed=target)
+                other = next(t for t in FirmwareTarget if t is not target)
+                with self.assertRaisesRegex(ProtocolError, "target mismatch"):
+                    await identify_rom_target(wire, confirmed=other)
                 assert read.await_args_list[1].args == (wire, 64, len(app))
         wire.write.assert_not_awaited()
 

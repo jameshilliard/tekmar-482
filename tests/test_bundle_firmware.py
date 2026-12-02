@@ -1,8 +1,9 @@
+import struct
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.bundle_firmware import sync_decoders
+from tools.bundle_firmware import sync_decoders, verify_images
 
 
 class DecoderBundleTests(unittest.TestCase):
@@ -30,3 +31,55 @@ class DecoderBundleTests(unittest.TestCase):
                     sync_decoders(source, package, check=False)
                     sync_decoders(source, package, check=True)
                     assert (copy.read_bytes() if copy.exists() else None) == value
+
+
+class ImageBundleTests(unittest.TestCase):
+    def test_release_requires_all_and_only_matching_boards_and_revisions(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            early, late = root / "482-early.bin", root / "482-late.bin"
+            images = {"482-early": early, "482-late": late}
+
+            def image(model: int, profile: int, revision: bytes) -> bytes:
+                return bytes(256) + struct.pack(
+                    "<8sHH40s",
+                    b"TEKMARFW",
+                    model,
+                    profile,
+                    revision,
+                )
+
+            rev = b"a" * 40
+            early.write_bytes(image(482, 1, rev))
+            late.write_bytes(image(482, 2, rev))
+            verify_images(images)
+            verify_images(images, rev.decode())
+            for wrong_set in (
+                {"482-late": late},
+                {**images, "bridge": early},
+                {**images, "485-uart-trial": late},
+            ):
+                with (
+                    self.subTest(names=tuple(wrong_set)),
+                    self.assertRaisesRegex(
+                        RuntimeError,
+                        "exactly",
+                    ),
+                ):
+                    verify_images(wrong_set)
+            for bad in (
+                image(482, 1, rev),
+                image(485, 2, rev),
+                image(482, 2, b"b" * 40),
+                image(482, 2, b"unversioned"),
+                b"",
+            ):
+                late.write_bytes(bad)
+                with (
+                    self.subTest(data=bad[-48:]),
+                    self.assertRaisesRegex(
+                        RuntimeError,
+                        "482-late",
+                    ),
+                ):
+                    verify_images(images)

@@ -19,6 +19,7 @@ from tekmar_482 import (
     ConnectionClosedError,
     FirmwareBundle,
     FirmwareInfo,
+    FirmwareTarget,
     GatewayEndpoint,
     NativeFrame,
     Packet,
@@ -310,8 +311,12 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         image[0x1FC:0x200] = b"\xff" * 4
         image[0x100:0x134] = build_record("1" * 40)
         (resources / "_images").mkdir()
-        self.image_path = resources / "_images/bridge.bin"
+        self.target = FirmwareTarget.LATE_482
+        self.image_path = resources / "_images/482-late.bin"
         self.image_path.write_bytes(image)
+        image[0x100:0x134] = build_record("1" * 40, profile=1)
+        image[4096:] = b"E" * (len(image) - 4096)
+        (resources / "_images/482-early.bin").write_bytes(image)
         self.enterContext(patch("tekmar_482.firmware.files", return_value=resources))
 
     async def page_data(
@@ -343,7 +348,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         request = management(4, 1)
         if first := await reader.read(1):
             assert first + await reader.readexactly(len(request) - 1) == request
-            writer.write(management(4, 4, build_record(revision)))
+            writer.write(management(4, 4, build_record(revision, *self.target.value)))
 
     async def test_custom_panel_stream_and_echo(self) -> None:
         high = 1 << 40
@@ -1292,6 +1297,32 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_rom_auto_programs_and_verifies_boot(self) -> None:
         await self.check_auto_program(None)
 
+    async def test_early_rom_selects_and_verifies_the_early_binary(self) -> None:
+        self.target = FirmwareTarget.EARLY_482
+        await self.check_auto_program(None)
+
+    async def test_early_application_updates_with_its_own_binary(self) -> None:
+        self.target = FirmwareTarget.EARLY_482
+        await self.check_auto_program("f" * 40)
+
+    async def test_changed_target_during_rom_handoff_never_unlocks(self) -> None:
+        async def switched(
+            reader: asyncio.StreamReader,
+            writer: asyncio.StreamWriter,
+        ) -> None:
+            await self.app_revision(reader, writer, "f" * 40)
+            request = management(5, 0)
+            assert await reader.readexactly(len(request)) == request
+            writer.write(management(5, 3))
+            await self.sync(reader, writer, part=0x0402FF23)
+            assert await reader.readline() == b"R 256 52\r\n"
+            await self.send_flash(reader, writer, build_record("f" * 40, profile=1))
+            assert not await reader.read()
+
+        async with listen(switched) as endpoint:
+            with self.assertRaisesRegex(ProtocolError, "target mismatch"):
+                await install_firmware(endpoint)
+
     async def test_explicit_rom_rewrite_can_repair_unreadable_vectors(self) -> None:
         await self.check_auto_program(None, rewrite=True)
 
@@ -1300,7 +1331,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError, "--from-rom"):
             await install_firmware(endpoint, rewrite=True)
         with self.assertRaisesRegex(ProtocolError, "--from-rom"):
-            await install_firmware(endpoint, confirm_target=(482, 2))
+            await install_firmware(endpoint, confirm_target=self.target)
 
     async def test_full_flash_window_and_first_oversize_byte(self) -> None:
         # Distinct page contents detect a misplaced copy within the large sector.
@@ -1311,7 +1342,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         await self.check_auto_program(None)
         self.image_path.write_bytes(image + b"\x00")
         with self.assertRaisesRegex(ProtocolError, "invalid bundled flash image"):
-            FirmwareBundle.load()
+            FirmwareBundle.load(self.target)
 
     async def test_different_build_auto_programs_and_verifies_boot(self) -> None:
         await self.check_auto_program("f" * 40)
@@ -1333,7 +1364,11 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             writer.write(management(5, 3))
         await self.sync(reader, writer, part=0x0402FF23)
         assert await reader.readline() == b"R 256 52\r\n"
-        await self.send_flash(reader, writer, build_record(flash_revision))
+        await self.send_flash(
+            reader,
+            writer,
+            build_record(flash_revision, *self.target.value),
+        )
 
     async def check_auto_program(
         self,
@@ -1341,7 +1376,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         *,
         rewrite: bool = False,
     ) -> None:
-        image = FirmwareBundle.load().image
+        image = FirmwareBundle.load(self.target).image
         started = False
 
         async def rom(
@@ -1443,7 +1478,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         assert await reader.readline() == b"OK\r\n"
 
     async def test_wrong_target_same_revision_never_hands_off_or_unlocks(self) -> None:
-        for model, profile in ((485, 1), (482, 1)):
+        for model, profile in ((485, 1), (482, 99)):
             record = build_record("1" * 40, model, profile)
             assert FirmwareInfo.decode(record).target == (model, profile)
 
@@ -1473,7 +1508,10 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
             for handler in (app, rom):
                 async with listen(handler) as endpoint:
-                    with self.assertRaisesRegex(ProtocolError, "target mismatch"):
+                    with self.assertRaisesRegex(
+                        ProtocolError,
+                        "unsupported firmware target",
+                    ):
                         await install_firmware(
                             endpoint,
                             from_rom=handler is rom,
