@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     FailureReason,
     NativeAddress,
@@ -30,16 +30,16 @@ from tekmar_482 import (
     WaterDetection,
     watch_native,
 )
-from tekmar_482 import (
+from tekmar_tn4 import (
     SnowmeltGroupStatus as GroupStatus,
 )
-from tekmar_482 import (
+from tekmar_tn4 import (
     SnowmeltOperation as Operation,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_native_watch import snow_fields, watch_all_from_args
-from tekmar_482.native_status import NativeStatusBatch
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_native_watch import snow_fields, watch_all_from_args
+from tekmar_tn4.native_status import NativeStatusBatch
+from tekmar_tn4.raw import RawDispatcher
 from tests.native_fixtures import TEST_PATH as SITE
 from tests.native_fixtures import block, extended_rx, frame, identity
 

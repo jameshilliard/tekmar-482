@@ -5,10 +5,10 @@ import errno
 import unittest
 from unittest.mock import Mock, patch
 
-from tekmar_482 import ConnectionClosedError, NullTransport, Tekmar482Client
-from tekmar_482.tpck import TpckParser, serialize
-from tekmar_482.transport import _TpckProtocol
-from tekmar_482.trpc import TrpcMethod, TrpcPacket, TrpcService
+from tekmar_tn4 import ConnectionClosedError, NullTransport, TekmarTn4Client
+from tekmar_tn4.tpck import TpckParser, serialize
+from tekmar_tn4.transport import _TpckProtocol
+from tekmar_tn4.trpc import TrpcMethod, TrpcPacket, TrpcService
 
 
 class ClientTcpTest(unittest.IsolatedAsyncioTestCase):
@@ -21,7 +21,7 @@ class ClientTcpTest(unittest.IsolatedAsyncioTestCase):
         protocol.connection_made(wire)
         protocol.pause_writing()
         transport = NullTransport()
-        async with Tekmar482Client(transport) as client, asyncio.timeout(2):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(2):
             with patch.object(transport, "write_packet", protocol.write_packet):
                 packet = TrpcPacket.create(
                     method=TrpcMethod.PROTOCOL_VERSION,
@@ -75,7 +75,7 @@ class ClientTcpTest(unittest.IsolatedAsyncioTestCase):
             asyncio.timeout(2),
         ):
             port = server.sockets[0].getsockname()[1]
-            async with Tekmar482Client.tcp("127.0.0.1", port) as client:
+            async with TekmarTn4Client.tcp("127.0.0.1", port) as client:
                 first, first_writer = await accepted.get()
                 busy = asyncio.create_task(
                     client.request_response(TrpcMethod.PROTOCOL_VERSION, timeout=None),
@@ -153,7 +153,7 @@ class ClientTcpTest(unittest.IsolatedAsyncioTestCase):
             socket = server.sockets[0]
             host, port = socket.getsockname()[:2]
 
-            async with Tekmar482Client.tcp(str(host), int(port)) as client:
+            async with TekmarTn4Client.tcp(str(host), int(port)) as client:
                 await client.request_firmware_revision()
                 response = await client.read_message(timeout=1)
 
@@ -190,7 +190,7 @@ class ClientTcpTest(unittest.IsolatedAsyncioTestCase):
             socket = server.sockets[0]
             host, port = socket.getsockname()[:2]
 
-            async with Tekmar482Client.tcp(str(host), int(port)) as client:
+            async with TekmarTn4Client.tcp(str(host), int(port)) as client:
                 response = await client.read_message(timeout=1)
 
             assert response is not None

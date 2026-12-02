@@ -1,6 +1,6 @@
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     AirFilterUsage,
     GatewayTraceGap,
     NativePath,
@@ -9,7 +9,7 @@ from tekmar_482 import (
     ThermostatRelayStatus,
     WritableBlock,
 )
-from tekmar_482.cli_status import equipment_fields
+from tekmar_tn4.cli_status import equipment_fields
 
 from .native_fixtures import TEST_PATH, block, frame, identity
 

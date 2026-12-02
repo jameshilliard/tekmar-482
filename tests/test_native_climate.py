@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from typing import TYPE_CHECKING
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     AirTarget,
     CaptureGap,
     ClimateChange,
@@ -19,9 +19,9 @@ from tekmar_482 import (
     ThermostatTarget,
     watch_climate,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_status import climate_fields
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_status import climate_fields
+from tekmar_tn4.raw import RawDispatcher
 from tests.native_fixtures import TEST_PATH as _PATH
 from tests.native_fixtures import block, extended_rx, frame, identity
 

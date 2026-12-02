@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     DeviceKind,
     DiscoveredDevice,
     NativeAddress,
@@ -15,7 +15,7 @@ from tekmar_482 import (
     TxStatus,
     discover_native,
 )
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.raw import RawDispatcher
 
 
 def frame(port: int, node: int, block: bytes, *, mid: int = 0x2E7) -> NativeFrame:

@@ -2,9 +2,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     TraceReplayTransport,
     TraceStep,
     TrpcMethod,
@@ -38,7 +38,7 @@ class TraceReplayTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
 
         async with client:
             info = await client.get_gateway_info()
@@ -57,7 +57,7 @@ class TraceReplayTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
 
         await client.open()
         with self.assertRaisesRegex(ProtocolError, "expected tRPC write"):

@@ -44,8 +44,8 @@ type _ReportUnsubscribe = Callable[[], None]
 type ReportEvent = tuple[TrpcPacket, TrpcCommand | None]
 type _ReportItem = ReportEvent | BaseException | None
 
-_SESSION_NOT_OPEN = "tekmar 482 session is not open"
-_SESSION_CLOSED = "tekmar 482 session closed"
+_SESSION_NOT_OPEN = "tekmar tN4 session is not open"
+_SESSION_CLOSED = "tekmar tN4 session closed"
 _INVENTORY_DRAIN_TIMEOUT = 5
 DEFAULT_REPORT_BACKLOG = 512
 
@@ -152,7 +152,7 @@ class ReportSubscription:
             yield item
 
 
-class Tekmar482Session:
+class TekmarTn4Session:
     """Own the packet stream and dispatch tRPC messages.
 
     The session is the single reader for a transport. It matches request/response
@@ -298,11 +298,11 @@ class Tekmar482Session:
         self._reader_error = None
         self._reader_task = asyncio.create_task(
             self._read_loop(),
-            name="tekmar 482 session reader",
+            name="tekmar tN4 session reader",
         )
         self._coalesced_task = asyncio.create_task(
             self._coalesced_update_loop(),
-            name="tekmar 482 coalesced update writer",
+            name="tekmar tN4 coalesced update writer",
         )
 
     async def close(self) -> None:
@@ -475,7 +475,7 @@ class Tekmar482Session:
         if unconfirmed is not None:
             # Register before transport I/O: the reply can arrive during drain.
             self._track_unconfirmed(unconfirmed, message)
-        LOGGER.debug("Sending tekmar 482 tRPC %s", message)
+        LOGGER.debug("Sending tekmar tN4 tRPC %s", message)
         await self._write_transport(packet)
 
     async def wait_for_inventory_drain(self, *, timeout: float | None) -> None:
@@ -813,7 +813,7 @@ class Tekmar482Session:
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
-                LOGGER.debug("tekmar 482 session reader stopped: %s", err)
+                LOGGER.debug("tekmar tN4 session reader stopped: %s", err)
                 await self._set_reader_error(err)
                 return
 
@@ -896,7 +896,7 @@ class Tekmar482Session:
             try:
                 callback(packet)
             except Exception:
-                LOGGER.exception("tekmar 482 packet observer failed")
+                LOGGER.exception("tekmar tN4 packet observer failed")
         if self._trace is not None:
             self._trace.record(packet, outbound=False)
         async with self._condition:
@@ -920,7 +920,7 @@ class Tekmar482Session:
                 return
             if message.service == TrpcService.RESPONSE_UPDATE and self._error_reports:
                 self._error_reports.acknowledge(message.extra)
-        LOGGER.debug("Received tekmar 482 tRPC %s", message)
+        LOGGER.debug("Received tekmar tN4 tRPC %s", message)
         async with self._condition:
             echo = self._take_detached_echo(message)
             if echo is not None:
@@ -962,7 +962,7 @@ class Tekmar482Session:
             try:
                 callback(message, command)
             except Exception:
-                LOGGER.exception("tekmar 482 message observer failed")
+                LOGGER.exception("tekmar tN4 message observer failed")
         self._publish_report((message, command), public=publish)
 
     def _track_unconfirmed(
@@ -1281,7 +1281,7 @@ class Tekmar482Session:
             try:
                 selected = predicate is None or predicate(message)
             except Exception:
-                LOGGER.exception("tekmar 482 report predicate failed")
+                LOGGER.exception("tekmar tN4 report predicate failed")
                 continue
             if selected and queue in self._report_queues:
                 self._put_report_item(queue, event)

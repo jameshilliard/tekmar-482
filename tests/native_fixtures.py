@@ -1,4 +1,4 @@
-from tekmar_482 import NativeFrame, NativeMessage, NativePath, Packet
+from tekmar_tn4 import NativeFrame, NativeMessage, NativePath, Packet
 
 TEST_PATH = NativePath(3, 0x35, 7)
 

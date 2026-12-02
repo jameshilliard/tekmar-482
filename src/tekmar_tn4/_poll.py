@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from .models import DiscoveredDevice, DiscoveryResult
-    from .session import ReportEvent, Tekmar482Session
+    from .session import ReportEvent, TekmarTn4Session
     from .trpc import TrpcPacket
 
 
@@ -52,7 +52,7 @@ _GATEWAY_READS = (
 
 
 @contextmanager
-def observe_runtime(session: Tekmar482Session) -> Iterator[list[ReportEvent]]:
+def observe_runtime(session: TekmarTn4Session) -> Iterator[list[ReportEvent]]:
     """Record replies and reports in wire order with their matched commands."""
     events: list[ReportEvent] = []
 
@@ -212,7 +212,7 @@ class RuntimePoll:
 
     async def execute(
         self,
-        session: Tekmar482Session,
+        session: TekmarTn4Session,
         *,
         timeout: float | None,
         write_delay: float = 0,
@@ -255,7 +255,7 @@ class RuntimePoll:
 
     async def snapshot(
         self,
-        session: Tekmar482Session,
+        session: TekmarTn4Session,
         *,
         timeout: float | None,
         write_delay: float,

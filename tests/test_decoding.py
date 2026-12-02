@@ -1,6 +1,6 @@
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     decode_active_demand,
     decode_dege,
     decode_degh,

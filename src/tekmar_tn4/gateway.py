@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from .bridge import BridgeClient
-from .client import Tekmar482Client
+from .client import TekmarTn4Client
 from .firmware import install_firmware, provision_if_rom
 
 if TYPE_CHECKING:
@@ -21,15 +21,15 @@ async def open_gateway(
     *,
     vendor: bool = False,
     auto_update: bool = False,
-) -> AsyncIterator[BridgeClient | Tekmar482Client]:
+) -> AsyncIterator[BridgeClient | TekmarTn4Client]:
     if vendor:
         if auto_update:
             msg = "vendor mode does not install custom firmware"
             raise ValueError(msg)
         client = (
-            Tekmar482Client.serial_url(endpoint.address, baudrate=endpoint.baudrate)
+            TekmarTn4Client.serial_url(endpoint.address, baudrate=endpoint.baudrate)
             if endpoint.port is None
-            else Tekmar482Client.tcp(endpoint.address, endpoint.port)
+            else TekmarTn4Client.tcp(endpoint.address, endpoint.port)
         )
         async with client:
             yield client

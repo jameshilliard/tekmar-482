@@ -3,7 +3,7 @@ import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     ConnectionClosedError,
     DeviceAttributeBit,
     DeviceAttributes,
@@ -16,7 +16,7 @@ from tekmar_482 import (
     NullTransport,
     Packet,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     ThaSetback,
     TraceReplayTransport,
     TraceStep,
@@ -145,7 +145,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 request_step(method, address=2101, received=(late, expected)),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             assert (
                 await client.request_response(
                     method,
@@ -168,7 +168,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 request_step(method, response=response(method, state=0)),
             ],
         )
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             scan = asyncio.create_task(
                 client.poll_gateway(
                     gateway_info=GatewayInfo(),
@@ -189,7 +189,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
         transport = TraceReplayTransport(
             [update_step(TrpcMethod.REPORTING_STATE, state=0)],
         )
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             scan = asyncio.create_task(
                 client.discover(manage_reporting=True, write_delay=0.03),
             )
@@ -228,7 +228,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 type_code=model,
                 attributes=DeviceAttributes(attrs),
             )
-            client = Tekmar482Client(NullTransport())
+            client = TekmarTn4Client(NullTransport())
             await self.enterAsyncContext(client)
             with (
                 self.subTest(attrs=attrs, model=model, version=version),
@@ -276,7 +276,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 TraceStep(step.sent, (rejected,)),
             ],
         )
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             assert await client.set_datetime(when) == step.received[0]
             with self.assertRaisesRegex(ProtocolError, "rejected DateTime"):
                 await client.set_datetime(when, timeout=None)
@@ -286,7 +286,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
         transport = BlockingWriteTransport()
         first = datetime(2000, 1, 2, tzinfo=UTC)  # Sunday
         last = datetime(2255, 12, 31, 23, 59, 58, tzinfo=UTC)
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             for year in (1999, 2256):
                 with (
                     self.subTest(year=year),
@@ -343,7 +343,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_discovery_deadline_includes_transaction_queue(self) -> None:
         transport = BlockingWriteTransport()
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             pending = asyncio.create_task(
                 client.request_response(TrpcMethod.PROTOCOL_VERSION, timeout=None),
             )
@@ -366,7 +366,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             transport = TraceReplayTransport(
                 [TraceStep(disable.sent, ()), TraceStep(enable.sent, restore_replies)],
             )
-            async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+            async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
                 with self.assertRaisesRegex(
                     TimeoutError,
                     "disabling reporting",
@@ -400,14 +400,14 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             with self.assertRaisesRegex(TimeoutError, "restoring reporting"):
                 await client.discover(timeout=0.05, manage_reporting=True)
         transport.assert_complete()
 
     async def test_cancelled_discovery_bounds_restore_waiting_for_wire(self) -> None:
         transport = BlockingWriteTransport()
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             scan = asyncio.create_task(
                 client.discover(timeout=0.1, manage_reporting=True),
             )
@@ -439,7 +439,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             (ThaSetback.OCC_2, ThaSetback.CURRENT),
         ):
             transport = BlockingWriteTransport()
-            async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+            async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
                 blocker = asyncio.create_task(
                     client.request_response(TrpcMethod.PROTOCOL_VERSION),
                 )
@@ -485,7 +485,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             with self.assertRaisesRegex(TimeoutError, "SetbackEnable=0"):
                 await client.discover(setback_enable=False, timeout=0.05)
         transport.assert_complete()
@@ -543,7 +543,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                         ),
                     ],
                 )
-                async with Tekmar482Client(transport) as client:
+                async with TekmarTn4Client(transport) as client:
                     device = await client.get_device_info(address, timeout=0.1)
                 assert device.attributes.raw == raw
                 assert device.supports_heat_setpoint is heat
@@ -574,7 +574,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
         transport.queue_packet(
             response("DeviceType", address=1001, type=100101).to_packet(),
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
 
         await client.open()
         message = await client.request_response(
@@ -608,7 +608,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             message = await client.set_setpoint_group(1, enabled=False)
 
         assert message is not None
@@ -630,7 +630,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 TraceStep(command, (wrong, right)),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             for group in (0, 13):
                 with self.assertRaises(ValueError):
                     await client.set_setpoint_group(group, enabled=True)
@@ -653,7 +653,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 for value in (0, 1, 255)
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             for expected in (False, True, None):
                 assert await client.get_setpoint_group(12) is expected
             with self.assertRaises(ValueError):
@@ -674,7 +674,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             attrs = await client.get_device_attributes(1)
             assert attrs.raw == 0x103
             assert attrs.slab_setpoint and attrs.zone_cooling
@@ -695,7 +695,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             with self.assertRaises(TimeoutError):
                 await client.get_device_attributes(1, timeout=0.01)
             with self.assertRaises(TimeoutError):
@@ -707,7 +707,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_request_response_serializes_transactions(self) -> None:
         transport = BlockingTransport()
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         first = asyncio.create_task(
@@ -802,7 +802,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         result = await client.discover(write_delay=0)
@@ -872,7 +872,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         result = await client.discover(write_delay=0)
@@ -903,7 +903,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             assert await client.get_inventory_addresses(start_address=1201) == (1201,)
             assert await client.get_inventory_addresses() == (1202,)
         transport.assert_complete()
@@ -918,7 +918,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         addresses = await client.get_inventory_addresses(start_address=1)
@@ -952,7 +952,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             with self.assertRaises(TimeoutError):
                 await client.get_inventory_addresses(timeout=0.02)
             retry = asyncio.create_task(client.get_inventory_addresses(timeout=1))
@@ -977,7 +977,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 request_step(method, address=0, response=response(method, address=0)),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         async with client, asyncio.timeout(1):
             walk = asyncio.create_task(client.get_inventory_addresses(timeout=None))
             assert await client.read_packet(timeout=1) is not None
@@ -1005,7 +1005,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         addresses = await client.get_inventory_addresses()
@@ -1165,7 +1165,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         snapshot = await client.dump_available_info(write_delay=0)
@@ -1251,7 +1251,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
         discovery = DiscoveryResult(
             gateway=GatewayInfo(firmware_revision=154, protocol_version=3),
@@ -1337,7 +1337,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
         device = DiscoveredDevice(
             address=1201,
@@ -1395,7 +1395,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         snapshots = await client.poll_devices(
@@ -1430,7 +1430,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         snapshots = await client.poll_devices(
@@ -1474,7 +1474,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         snapshots = await client.poll_devices(
@@ -1512,7 +1512,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             snapshots = await client.poll_devices(
                 (_heat_setpoint_device(),),
                 protocol_version=2,
@@ -1550,7 +1550,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                         ),
                     ],
                 )
-                async with Tekmar482Client(transport) as client:
+                async with TekmarTn4Client(transport) as client:
                     (snapshot,) = await client.poll_devices(
                         (_heat_setpoint_device(events=events),),
                         protocol_version=2,
@@ -1581,7 +1581,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             (snapshot,) = await client.poll_devices(
                 (_heat_setpoint_device(),),
                 protocol_version=2,
@@ -1614,7 +1614,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        async with Tekmar482Client(transport) as client:
+        async with TekmarTn4Client(transport) as client:
             (snapshot,) = await client.poll_devices(
                 (_heat_setpoint_device(),),
                 protocol_version=2,
@@ -1667,7 +1667,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
         await client.open()
 
         await client.set_heat_setpoint_celsius(1001, 21.0)
@@ -1706,7 +1706,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
         ]
 
     async def test_set_fan_percent_validates_range(self) -> None:
-        client = Tekmar482Client(NullTransport())
+        client = TekmarTn4Client(NullTransport())
 
         try:
             await client.set_fan_percent(1001, 101)
@@ -1717,7 +1717,7 @@ class ClientDiscoveryTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_set_mode_replaces_unsent_mode_for_same_address(self) -> None:
         transport = BlockingWriteTransport()
-        client = Tekmar482Client(transport)
+        client = TekmarTn4Client(transport)
 
         async with client:
             first = asyncio.create_task(client.set_mode(1001, DeviceMode.HEAT))

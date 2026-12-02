@@ -43,7 +43,7 @@ jobs:
         run: |
           set -- "$GITHUB_WORKSPACE"/dist/*.tar.gz
           revision="$(git -C "$GITHUB_WORKSPACE/firmware" rev-parse HEAD)"
-          check='import sys; from tekmar_482 import FirmwareBundle, FirmwareInfo, FirmwareTarget; assert all(FirmwareBundle.load(t).info == FirmwareInfo(*t.value, sys.argv[1]) for t in FirmwareTarget)'
+          check='import sys; from tekmar_tn4 import FirmwareBundle, FirmwareInfo, FirmwareTarget; assert all(FirmwareBundle.load(t).info == FirmwareInfo(*t.value, sys.argv[1]) for t in FirmwareTarget)'
           uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
           uvx --from 'uv==0.9.11' uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
       - uses: actions/upload-artifact@v7
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/tekmar-482/
+      url: https://pypi.org/project/tekmar-tn4/
     permissions:
       id-token: write
     steps:

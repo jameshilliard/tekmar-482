@@ -3,15 +3,15 @@ import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     AvailableInfo,
     ConnectionClosedError,
     DeviceMode,
     DiscoveryResult,
     NullTransport,
     ProtocolError,
-    Tekmar482Client,
-    Tekmar482Controller,
+    TekmarTn4Client,
+    TekmarTn4Controller,
     TraceReplayTransport,
     TraceStep,
     TrpcMethod,
@@ -294,7 +294,7 @@ async def wait_for_written_message(
     raise AssertionError(msg)
 
 
-class FailingStartClient(Tekmar482Client):
+class FailingStartClient(TekmarTn4Client):
     def __init__(self, *, close_error: BaseException | None = None) -> None:
         super().__init__(NullTransport())
         self._is_open = False
@@ -361,8 +361,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                         update_step(TrpcMethod.REPORTING_STATE, state=0),
                     ],
                 )
-                controller = Tekmar482Controller(
-                    Tekmar482Client(transport),
+                controller = TekmarTn4Controller(
+                    TekmarTn4Client(transport),
                     poll_timeout=0.02,
                 )
                 seen = asyncio.Event()
@@ -416,8 +416,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client)
         changed = asyncio.Event()
         async with controller, client.reports() as public, asyncio.timeout(2):
             controller.add_listener(lambda _: changed.set())
@@ -441,8 +441,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client, include_setpoint_groups=True)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client, include_setpoint_groups=True)
         cleared = asyncio.Event()
 
         def observe(data: AvailableInfo) -> None:
@@ -453,7 +453,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 cleared.set()
 
         controller.add_listener(observe)
-        with patch("tekmar_482.controller._GROUP_CACHE_SECONDS", 0.1):
+        with patch("tekmar_tn4.controller._GROUP_CACHE_SECONDS", 0.1):
             async with controller, client.reports() as public, asyncio.timeout(2):
                 assert (
                     await client.request_response(method, fields={"group_id": 2}) == off
@@ -482,8 +482,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client)
         seen = asyncio.Event()
         controller.add_topology_listener(lambda _: seen.set())
         async with controller, asyncio.timeout(2):
@@ -522,7 +522,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
         for off in (True, False):
             with (
                 self.subTest(off=off),
-                patch("tekmar_482.controller._GROUP_CACHE_SECONDS", 0.04),
+                patch("tekmar_tn4.controller._GROUP_CACHE_SECONDS", 0.04),
             ):
                 transport = TraceReplayTransport(
                     [
@@ -542,8 +542,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                         update_step(TrpcMethod.REPORTING_STATE, state=0),
                     ],
                 )
-                controller = Tekmar482Controller(
-                    Tekmar482Client(transport),
+                controller = TekmarTn4Controller(
+                    TekmarTn4Client(transport),
                     include_setpoint_groups=True,
                     poll_timeout=0.02,
                 )
@@ -575,14 +575,14 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             include_setpoint_groups=True,
         )
-        with patch("tekmar_482.controller._GROUP_CACHE_SECONDS", 0.1):
+        with patch("tekmar_tn4.controller._GROUP_CACHE_SECONDS", 0.1):
             async with controller:
                 # An identical report refreshes the lease even without a state change.
-                with patch("tekmar_482.controller._GROUP_CACHE_SECONDS", 60):
+                with patch("tekmar_tn4.controller._GROUP_CACHE_SECONDS", 60):
                     transport.queue_message(report(method, group_id=2, enable=1))
                     await asyncio.sleep(0.15)
                     assert written_request_count(transport, method) == 12
@@ -633,8 +633,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             poll_timeout=0.1,
             mode_refresh_burst_window=5,
         )
@@ -691,8 +691,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 off,
             ],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client, reconnect_interval=0)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client, reconnect_interval=0)
         recovered = asyncio.Event()
         async with controller, asyncio.timeout(2):
             generation = client.session.connection_generation
@@ -704,7 +704,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
             controller.add_listener(record)
             controller.discovery_timeout = 0.03
             with (
-                patch("tekmar_482.controller._REPORTING_CLEANUP_TIMEOUT", 0.02),
+                patch("tekmar_tn4.controller._REPORTING_CLEANUP_TIMEOUT", 0.02),
                 self.assertRaisesRegex(TimeoutError, "gateway metadata"),
             ):
                 await controller.rediscover(pause_reporting=True)
@@ -740,8 +740,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             mode_refresh_burst_window=0,
             poll_timeout=0.02,
         )
@@ -782,8 +782,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 off,
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             reconnect_interval=0,
         )
         published: asyncio.Queue[AvailableInfo] = asyncio.Queue()
@@ -834,8 +834,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(
             client,
             discovery_timeout=0.03,
             reconnect_interval=0,
@@ -874,8 +874,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             mode_refresh_burst_window=0,
         )
         async with controller, asyncio.timeout(1):
@@ -898,8 +898,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
         transport = TraceReplayTransport(
             [*start_steps(), request_step(TrpcMethod.DEVICE_VERSION, address=address)],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client)
         async with asyncio.timeout(1):
             await controller.start()
             outstanding = asyncio.create_task(
@@ -915,7 +915,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 method=TrpcMethod.DEVICE_VERSION,
                 body={"address": address},
             )
-            with patch("tekmar_482.controller._REPORTING_CLEANUP_TIMEOUT", 0.02):
+            with patch("tekmar_tn4.controller._REPORTING_CLEANUP_TIMEOUT", 0.02):
                 await controller.stop()
             with self.assertRaises(ConnectionClosedError):
                 await outstanding
@@ -932,7 +932,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport))
+        controller = TekmarTn4Controller(TekmarTn4Client(transport))
         async with asyncio.timeout(2):
             first_start = asyncio.create_task(controller.start())
             await wait_for_written_message(
@@ -961,7 +961,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport))
+        controller = TekmarTn4Controller(TekmarTn4Client(transport))
         async with controller:
             original = controller.discovery
             controller.discovery_timeout = 0.05
@@ -984,8 +984,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             mode_refresh_burst_window=5,
         )
         seen: list[int | None] = []
@@ -1020,7 +1020,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport))
+        controller = TekmarTn4Controller(TekmarTn4Client(transport))
         seen = asyncio.Event()
 
         def broken(_: AvailableInfo) -> None:
@@ -1032,7 +1032,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
 
         controller.add_listener(broken)
         controller.add_listener(healthy)
-        with self.assertLogs("tekmar_482.controller", level="ERROR") as captured:
+        with self.assertLogs("tekmar_tn4.controller", level="ERROR") as captured:
             async with controller, asyncio.timeout(1):
                 transport.queue_message(report(TrpcMethod.OUTDOOR_TEMP, temp=1400))
                 await seen.wait()
@@ -1047,8 +1047,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1090,8 +1090,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1123,8 +1123,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1156,8 +1156,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
         transport = TraceReplayTransport(
             [*start_steps(), update_step(TrpcMethod.REPORTING_STATE, state=0)],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport, reports_configured_mode=True),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport, reports_configured_mode=True),
             mode_refresh_burst_window=0,
         )
         pushed = asyncio.Event()
@@ -1170,7 +1170,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
         controller.add_listener(listener)
         await controller.start()
         try:
-            with patch("tekmar_482.controller.ModeReads.trigger") as trigger:
+            with patch("tekmar_tn4.controller.ModeReads.trigger") as trigger:
                 transport.queue_message(
                     report(TrpcMethod.ACTIVE_DEMAND, address=1201, demand=1),
                 )
@@ -1200,8 +1200,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1241,8 +1241,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1290,8 +1290,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             mode_refresh_burst_window=0,
         )
         mode_changed = asyncio.Event()
@@ -1331,8 +1331,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             reconnect_interval=0,
             setback_enable=True,
         )
@@ -1395,8 +1395,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             reconnect_interval=0,
             setback_enable=True,
         )
@@ -1433,8 +1433,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1480,7 +1480,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_controller_start_restores_reporting_after_failure(self) -> None:
         client = FailingStartClient()
-        controller = Tekmar482Controller(client)
+        controller = TekmarTn4Controller(client)
 
         with self.assertRaisesRegex(OSError, "discovery failed"):
             await controller.start()
@@ -1499,8 +1499,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                         update_step(TrpcMethod.REPORTING_STATE, state=0),
                     ],
                 )
-                client = Tekmar482Client(transport)
-                controller = Tekmar482Controller(client)
+                client = TekmarTn4Client(transport)
+                controller = TekmarTn4Controller(client)
                 seen: list[AvailableInfo] = []
                 controller.add_listener(seen.append)
                 ack = update_response(TrpcMethod.REPORTING_STATE, state=1)
@@ -1531,7 +1531,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_controller_start_preserves_failure_when_close_fails(self) -> None:
         client = FailingStartClient(close_error=OSError("close failed"))
-        controller = Tekmar482Controller(client)
+        controller = TekmarTn4Controller(client)
 
         with self.assertRaisesRegex(OSError, "discovery failed"):
             await controller.start()
@@ -1550,8 +1550,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1593,8 +1593,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             mode_refresh_burst_window=5,
         )
         temperatures: list[int | None] = []
@@ -1657,8 +1657,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 *interleaved,
             ],
         )
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client, mode_refresh_burst_window=5)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client, mode_refresh_burst_window=5)
         async with controller:
             for message in burst:
                 controller.handle_message(message)
@@ -1693,8 +1693,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 for step in start_steps_with_setback_enabled()
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             setback_enable=True,
             poll_timeout=0.01,
         )
@@ -1713,7 +1713,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport))
+        controller = TekmarTn4Controller(TekmarTn4Client(transport))
         async with controller:
             seen: list[AvailableInfo] = []
             controller.add_listener(seen.append)
@@ -1738,8 +1738,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                         update_step(method, state=0),
                     ],
                 )
-                client = Tekmar482Client(transport)
-                controller = Tekmar482Controller(client, reconnect_interval=0)
+                client = TekmarTn4Client(transport)
+                controller = TekmarTn4Controller(client, reconnect_interval=0)
                 seen: asyncio.Queue[AvailableInfo] = asyncio.Queue()
                 errors: asyncio.Queue[BaseException] = asyncio.Queue()
                 controller.add_listener(seen.put_nowait)
@@ -1766,8 +1766,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
     async def test_reporting_dip_is_not_a_loss_of_push(self) -> None:
         method = TrpcMethod.REPORTING_STATE
         transport = TraceReplayTransport([*start_steps(), update_step(method, state=0)])
-        client = Tekmar482Client(transport)
-        controller = Tekmar482Controller(client, reconnect_interval=0)
+        client = TekmarTn4Client(transport)
+        controller = TekmarTn4Controller(client, reconnect_interval=0)
         async with controller, asyncio.timeout(2):
             generation = client.session.connection_generation
             seen: asyncio.Queue[AvailableInfo] = asyncio.Queue()
@@ -1802,7 +1802,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport), poll_timeout=0.03)
+        controller = TekmarTn4Controller(TekmarTn4Client(transport), poll_timeout=0.03)
         async with controller:
             await controller.rediscover()
             runtime = controller.device(1201).runtime
@@ -1859,7 +1859,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 off,
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport), poll_timeout=0.03)
+        controller = TekmarTn4Controller(TekmarTn4Client(transport), poll_timeout=0.03)
         async with controller:
             await controller.rediscover()
             runtime = controller.device(1201).runtime
@@ -1890,7 +1890,7 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(Tekmar482Client(transport))
+        controller = TekmarTn4Controller(TekmarTn4Client(transport))
         async with controller:
             initial = controller.discovery
             controller.discovery_timeout = 0.05
@@ -1914,8 +1914,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,
@@ -1943,8 +1943,8 @@ class ControllerTest(unittest.IsolatedAsyncioTestCase):
                 update_step(TrpcMethod.REPORTING_STATE, state=0),
             ],
         )
-        controller = Tekmar482Controller(
-            Tekmar482Client(transport),
+        controller = TekmarTn4Controller(
+            TekmarTn4Client(transport),
             discovery_timeout=1,
             poll_timeout=1,
             reconnect_interval=0.01,

@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     ConnectionClosedError,
     FailureReason,
@@ -26,7 +26,7 @@ from tekmar_482 import (
     TxResult,
     TxStatus,
 )
-from tekmar_482.raw import BaseRawDispatcher, RawDispatcher
+from tekmar_tn4.raw import BaseRawDispatcher, RawDispatcher
 
 _BODY = bytes.fromhex("12300000")
 

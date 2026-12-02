@@ -1,4 +1,4 @@
-"""Command line interface for tekmar-482."""
+"""Command line interface for tekmar-tn4."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ from .cli_status import (
     water_system_fields,
 )
 from .cli_trace import add_trace_command, trace_record
-from .client import Tekmar482Client
+from .client import TekmarTn4Client
 from .constants import DEFAULT_BAUDRATE, DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
 from .decoding import (
     decode_degh,
@@ -127,7 +127,7 @@ class CliError(Exception):
     """Raised for user-facing CLI errors."""
 
 
-ClientFactory = Callable[[argparse.Namespace], Tekmar482Client]
+ClientFactory = Callable[[argparse.Namespace], TekmarTn4Client]
 _MAX_TCP_PORT = 65535
 _WATCH_COMMANDS = frozenset({"watch-native", "watch-climate"})
 _OBSERVED_READS = _WATCH_COMMANDS | {"read-water"}
@@ -151,8 +151,8 @@ _BLOCK_EDITS = frozenset(
 def build_parser() -> argparse.ArgumentParser:
     """Build the command line parser."""
     parser = argparse.ArgumentParser(
-        prog="tekmar-482",
-        description="Inspect and communicate with a tekmar 482 gateway.",
+        prog="tekmar-tn4",
+        description="Inspect and communicate with a tekmar tN4 gateway.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     parser.add_argument(
@@ -637,7 +637,7 @@ def _common_parent(
     transport.add_argument(
         "--serial",
         metavar="URL",
-        help="serialx URL or serial path; requires tekmar-482[serial]",
+        help="serialx URL or serial path; requires tekmar-tn4[serial]",
     )
     parent.add_argument(
         "--baudrate",
@@ -1701,13 +1701,13 @@ def _probe_subnet(value: str) -> tuple[int, int]:
     raise argparse.ArgumentTypeError(msg)
 
 
-def client_from_args(args: argparse.Namespace) -> Tekmar482Client:
+def client_from_args(args: argparse.Namespace) -> TekmarTn4Client:
     """Create a client from parsed CLI transport arguments."""
     if args.tcp is not None:
         host, port = parse_host_port(args.tcp)
-        return Tekmar482Client.tcp(host, port)
+        return TekmarTn4Client.tcp(host, port)
     if args.serial is not None:
-        return Tekmar482Client.serial(args.serial, baudrate=args.baudrate)
+        return TekmarTn4Client.serial(args.serial, baudrate=args.baudrate)
 
     msg = "one transport is required"
     raise CliError(msg)
@@ -1773,7 +1773,7 @@ def parse_method(value: str) -> TrpcMethodId:
 
 
 async def _gateway_info(
-    client: Tekmar482Client,
+    client: TekmarTn4Client,
     args: argparse.Namespace,
     stdout: TextIO,
 ) -> None:
@@ -1786,7 +1786,7 @@ async def _gateway_info(
 
 
 async def _discover(
-    client: Tekmar482Client,
+    client: TekmarTn4Client,
     args: argparse.Namespace,
     stdout: TextIO,
 ) -> None:
@@ -1819,7 +1819,7 @@ async def _discover(
 
 
 async def _dump(
-    client: Tekmar482Client,
+    client: TekmarTn4Client,
     args: argparse.Namespace,
     stdout: TextIO,
 ) -> None:
@@ -1921,7 +1921,7 @@ async def _normal_trace(
 
 
 async def _monitor(
-    client: Tekmar482Client,
+    client: TekmarTn4Client,
     args: argparse.Namespace,
     stdout: TextIO,
 ) -> None:
@@ -1954,7 +1954,7 @@ async def _monitor(
 
 
 async def _request_payload(
-    client: Tekmar482Client,
+    client: TekmarTn4Client,
     args: argparse.Namespace,
 ) -> dict[str, Any]:
     fields = parse_fields(args.fields)
@@ -1998,7 +1998,7 @@ async def _request_payload(
 
 
 async def _request(
-    client: Tekmar482Client,
+    client: TekmarTn4Client,
     args: argparse.Namespace,
     stdout: TextIO,
 ) -> None:

@@ -3,7 +3,7 @@ import json
 import unittest
 from io import StringIO
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     FailureReason,
     NativeAddress,
     NativeFrame,
@@ -23,9 +23,9 @@ from tekmar_482 import (
     TxStatus,
     write_scene_response,
 )
-from tekmar_482.cli import CliError, build_parser, run
-from tekmar_482.raw import RawDispatcher
-from tekmar_482.tpck import serialize
+from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.raw import RawDispatcher
+from tekmar_tn4.tpck import serialize
 
 from .test_bridge import RAW_CAPABILITIES, listen, management
 

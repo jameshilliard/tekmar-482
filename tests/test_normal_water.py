@@ -7,7 +7,7 @@ from io import StringIO
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     FailureReason,
@@ -15,17 +15,17 @@ from tekmar_482 import (
     NativePath,
     NormalPeerCapture,
     Packet,
-    Tekmar482Client,
+    TekmarTn4Client,
     read_water,
 )
-from tekmar_482.cli import CliError, build_parser, run
+from tekmar_tn4.cli import CliError, build_parser, run
 
 from .native_fixtures import TEST_PATH, block, frame, identity
 from .test_normal_block import Wire
 from .test_peer_capture import restore, start, trace
 
 if TYPE_CHECKING:
-    from tekmar_482 import WaterRead
+    from tekmar_tn4 import WaterRead
 
 _CAP = "0101f04b54"
 _FEATURES = "0401f04b54070005bf3e"
@@ -91,7 +91,7 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
             # The old operation on port 3 never completes within this scan.
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([2, 3]) as link:
                 result = await read_water(link, [2, 3], duration=0.15)
@@ -118,7 +118,7 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
             wire.queue_packet(peer(frame(0x3CF, _WATER)))
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 result = await read_water(link, [3], duration=0.18)
@@ -147,7 +147,7 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(case=case):
                 wire = Wire()
                 async with (
-                    Tekmar482Client(wire) as client,
+                    TekmarTn4Client(wire) as client,
                     asyncio.TaskGroup() as tasks,
                 ):
                     task = tasks.create_task(scan(BridgeManagement(client)))
@@ -226,10 +226,10 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
             wire.queue_packet(peer(frame(0x3CF, _WATER)))
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 for option in ("--ack-port", "--source-node"):
                     with self.assertRaisesRegex(CliError, "--raw"):
@@ -281,13 +281,13 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
                 )
                 output, wire = StringIO(), Wire()
                 async with (
-                    Tekmar482Client(wire) as client,
+                    TekmarTn4Client(wire) as client,
                     asyncio.TaskGroup() as tasks,
                 ):
                     bridge = MagicMock(spec=BridgeClient)
                     bridge.normal.return_value.__aenter__.return_value = client
                     tasks.create_task(gateway(wire))
-                    with patch("tekmar_482.cli.open_gateway") as opened:
+                    with patch("tekmar_tn4.cli.open_gateway") as opened:
                         opened.return_value.__aenter__.return_value = bridge
                         assert await run(args, stdout=output) == 0
 

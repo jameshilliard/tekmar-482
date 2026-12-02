@@ -1,6 +1,6 @@
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     SETBACK_2_EVENT_SETBACKS,
     SETBACK_4_EVENT_SETBACKS,
     AddressRevisions,
@@ -17,7 +17,7 @@ from tekmar_482 import (
     GatewayRuntime,
     GatewaySnapshot,
     SetpointValues,
-    Tekmar482State,
+    TekmarTn4State,
     ThaSetback,
     ThermostatRuntime,
     TrpcCommand,
@@ -31,7 +31,7 @@ from tekmar_482 import (
 )
 
 
-def _state() -> Tekmar482State:
+def _state() -> TekmarTn4State:
     device = DiscoveredDevice(
         address=1201,
         type_code=107201,
@@ -61,7 +61,7 @@ def _state() -> Tekmar482State:
             ),
         ),
     )
-    return Tekmar482State(discovery, data)
+    return TekmarTn4State(discovery, data)
 
 
 class StateTest(unittest.TestCase):
@@ -94,7 +94,7 @@ class StateTest(unittest.TestCase):
     ) -> None:
         device = DiscoveredDevice(1)
         discovery = DiscoveryResult(GatewayInfo(), (device,))
-        state = Tekmar482State(
+        state = TekmarTn4State(
             discovery,
             AvailableInfo(
                 GatewaySnapshot(info=discovery.gateway),
@@ -420,7 +420,7 @@ class StateTest(unittest.TestCase):
             gateway=GatewayInfo(firmware_revision=154, protocol_version=3),
             devices=(device,),
         )
-        state = Tekmar482State(
+        state = TekmarTn4State(
             discovery,
             AvailableInfo(
                 gateway=GatewaySnapshot(info=discovery.gateway),

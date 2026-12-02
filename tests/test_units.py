@@ -1,6 +1,6 @@
 import unittest
 
-from tekmar_482.units import (
+from tekmar_tn4.units import (
     celsius_to_dege,
     celsius_to_degh,
     dege_to_celsius,

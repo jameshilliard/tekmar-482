@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     NativeAddress,
     NativeBlockBatch,
@@ -20,10 +20,10 @@ from tekmar_482 import (
     StoredSetpointTarget,
     watch_native,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_native_watch import setpoint_fields, watch_all_from_args
-from tekmar_482.native_write import NativeWriteStatus
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_native_watch import setpoint_fields, watch_all_from_args
+from tekmar_tn4.native_write import NativeWriteStatus
+from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 

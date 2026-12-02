@@ -2,7 +2,7 @@ import unittest
 from calendar import Day
 from datetime import UTC, datetime, time
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     NATIVE_MESSAGE_NAMES,
     ModeSyncMessage,
     NativeAddress,

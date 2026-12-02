@@ -3,7 +3,7 @@ import json
 import unittest
 from io import StringIO
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     ConnectionClosedError,
@@ -14,12 +14,12 @@ from tekmar_482 import (
     NativeFrame,
     Packet,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxResult,
     TxStatus,
 )
-from tekmar_482.cli import build_parser, run
-from tekmar_482.tpck import serialize
+from tekmar_tn4.cli import build_parser, run
+from tekmar_tn4.tpck import serialize
 
 from .test_bridge import listen, management
 from .test_management import Script
@@ -57,7 +57,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
                 caps,
                 _STOP,
             )
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 errors = ErrorReporting(client)
                 assert await errors.sources() == {ErrorSource.PORT_2}
                 assert await errors.counter(
@@ -101,7 +101,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
             ("010cf04b540583", report + _BREAK + " 040cf04b54" + _BREAK),
             _RESTORE,
         )
-        async with Tekmar482Client(script) as client, asyncio.timeout(2):
+        async with TekmarTn4Client(script) as client, asyncio.timeout(2):
             errors = BridgeManagement(client).error_reporting
             async with errors.watch(
                 [ErrorSource.PORT_1, ErrorSource.GATEWAY],
@@ -124,7 +124,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         start = (_NORMAL, _STATUS, ("000cf04b5401", "030cf04b5401"))
         script = Script(*start, _RESTORE, *start)
-        async with Tekmar482Client(script) as client, asyncio.timeout(2):
+        async with TekmarTn4Client(script) as client, asyncio.timeout(2):
             errors = ErrorReporting(client)
             ready = asyncio.Event()
 
@@ -157,7 +157,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
             ("010cf04b540102", "040cf04b54" + _BREAK),
             _RESTORE,
         )
-        async with Tekmar482Client(script) as client, asyncio.timeout(2):
+        async with TekmarTn4Client(script) as client, asyncio.timeout(2):
             errors = ErrorReporting(client)
             async with errors.watch([ErrorSource.PORT_1]) as reports:
                 with self.assertRaisesRegex(
@@ -175,7 +175,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
     async def test_firmware_without_the_feature_receives_only_a_probe(self) -> None:
         for reply in ("0400000000", "0401f04b5407010507"):
             script = Script(("0101f04b54", reply))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaisesRegex(ProtocolError, "does not advertise"):
                     async with ErrorReporting(client).watch():
                         self.fail("unsupported subscription")

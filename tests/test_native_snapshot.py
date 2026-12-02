@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     NativeAddress,
     NativeDevice,
     NativeFrame,
@@ -16,8 +16,8 @@ from tekmar_482 import (
     read_native_devices,
     read_native_snapshot,
 )
-from tekmar_482._native_payloads import BLOCK_SELECTORS
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4._native_payloads import BLOCK_SELECTORS
+from tekmar_tn4.raw import RawDispatcher
 
 
 class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):

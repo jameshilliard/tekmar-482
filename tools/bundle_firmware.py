@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "firmware"
-PACKAGE = ROOT / "src" / "tekmar_482"
+PACKAGE = ROOT / "src" / "tekmar_tn4"
 # Independent release contract: a filename alone must never select a board.
 PACKAGED_TARGETS = {"482-early": (482, 1), "482-late": (482, 2)}
 

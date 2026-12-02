@@ -3,7 +3,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     IoDirectory,
     IoDirectoryRead,
@@ -28,10 +28,10 @@ from tekmar_482 import (
     read_native_snapshot,
     watch_native,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_native_watch import io_fields, watch_all_from_args
-from tekmar_482.native_status import StatusCollector
-from tekmar_482.raw import CaptureRecord, RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_native_watch import io_fields, watch_all_from_args
+from tekmar_tn4.native_status import StatusCollector
+from tekmar_tn4.raw import CaptureRecord, RawDispatcher
 from tests.native_fixtures import TEST_PATH as PATH
 from tests.native_fixtures import block, extended_rx, frame, identity
 
@@ -790,7 +790,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         statuses: list[NativeStatusBatch] = []
         # Supply the identity pass; run both status exchanges on the wire.
         with patch(
-            "tekmar_482.native_snapshot.read_native_devices",
+            "tekmar_tn4.native_snapshot.read_native_devices",
             return_value=(info,),
         ):
             task = asyncio.create_task(
@@ -834,7 +834,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
                     (report,) if report is not None else (),
                 )
                 with patch(
-                    "tekmar_482.native_snapshot.read_native_devices",
+                    "tekmar_tn4.native_snapshot.read_native_devices",
                     return_value=(info,),
                 ):
                     snapshot = await read_native_snapshot(self.stream, inv.devices)

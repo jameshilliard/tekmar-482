@@ -1,4 +1,4 @@
-"""Async Python client for the tekmar 482 gateway."""
+"""Async Python client for the tekmar tN4 gateway."""
 
 from ._bridge_diagnostics import ErrorReason, ErrorSource
 from ._capture import GatewayTraceGap
@@ -113,7 +113,7 @@ from ._native_payloads.water import (
 from ._native_payloads.writes import NativeField, WritableBlock
 from ._wire import GatewayEndpoint
 from .bridge import BridgeClient, PanelState
-from .client import Tekmar482Client
+from .client import TekmarTn4Client
 from .constants import (
     DEFAULT_BAUDRATE,
     DEVICE_FEATURES,
@@ -136,7 +136,7 @@ from .constants import (
     ThaValue,
     schedule_setbacks_for_events,
 )
-from .controller import Tekmar482Controller, Tekmar482DeviceHandle
+from .controller import TekmarTn4Controller, TekmarTn4DeviceHandle
 from .decoding import (
     DecodedNamedValue,
     DecodedNetworkError,
@@ -359,7 +359,7 @@ from .raw import (
     TxResult,
     TxStatus,
 )
-from .session import ReportSubscription, Tekmar482Session
+from .session import ReportSubscription, TekmarTn4Session
 from .simulator import TraceReplayTransport, TraceStep, dump_trace, load_trace
 from .state import (
     DEVICE_VALUE_METHODS,
@@ -368,7 +368,7 @@ from .state import (
     SETPOINT_METHODS,
     AddressRevisions,
     MessageApplyResult,
-    Tekmar482State,
+    TekmarTn4State,
     apply_message,
     device_supports_method,
     is_runtime_message,
@@ -727,12 +727,12 @@ __all__ = [
     "TankStatus",
     "TargetSlot",
     "TargetTable",
-    "Tekmar482Client",
-    "Tekmar482Controller",
-    "Tekmar482DeviceHandle",
-    "Tekmar482Session",
-    "Tekmar482State",
     "TekmarError",
+    "TekmarTn4Client",
+    "TekmarTn4Controller",
+    "TekmarTn4DeviceHandle",
+    "TekmarTn4Session",
+    "TekmarTn4State",
     "ThaSetback",
     "ThaValue",
     "ThermostatAdjustments",

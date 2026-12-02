@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     NativeAddress,
@@ -13,12 +13,12 @@ from tekmar_482 import (
     NativeTransmitError,
     NullTransport,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
 )
-from tekmar_482.cli import CliError, build_parser, run
-from tekmar_482.native_discovery import NativeDevice
-from tekmar_482.native_snapshot import read_native_snapshot
-from tekmar_482.packet import TYPE_TRPC, Packet
+from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.native_discovery import NativeDevice
+from tekmar_tn4.native_snapshot import read_native_snapshot
+from tekmar_tn4.packet import TYPE_TRPC, Packet
 
 from .test_management import Script
 
@@ -75,10 +75,10 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
         ]
         stdout = io.StringIO()
         parser = build_parser()
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 with self.assertRaisesRegex(CliError, "require read-block --raw"):
                     await run(parser.parse_args([*args, "--ack"]), stdout=stdout)
@@ -100,7 +100,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
                 " ".join((_EVENT + "0201", _ADMIT + _KEY, _EVENT + "0101", reply)),
             ),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             frame = await BridgeManagement(client).read_block(2, _QUERY)
             assert (frame.port, frame.timestamp_ms, frame.node) == (2, 0x1234, 33)
             assert frame.body == bytes.fromhex(_PEER)
@@ -142,10 +142,10 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         out = io.StringIO()
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 assert await run(args, stdout=out) == 1
             bridge.normal.assert_called_once_with(select_mode=False)
@@ -171,16 +171,16 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
                     (_CAP, _SUPPORT),
                     (_READ + _KEY, _ADMIT + _KEY + " " + _EVENT + "02" + tail),
                 )
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     with self.assertRaises(exc):
                         await BridgeManagement(client).read_block(2, _QUERY)
                     assert not client.session.report_subscription_count
         for caps in ("0400000000", "0401f04b540700053f01", "0401f04b540701053f04"):
             script = Script((_CAP, caps))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaisesRegex(ProtocolError, "does not support"):
                     await BridgeManagement(client).read_block(2, _QUERY)
-        async with Tekmar482Client(Script()) as client:
+        async with TekmarTn4Client(Script()) as client:
             with self.assertRaises(ValueError):
                 await BridgeManagement(client).read_block(
                     2,
@@ -199,7 +199,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client:
+        async with TekmarTn4Client(wire) as client:
             manager = BridgeManagement(client)
             a = asyncio.create_task(manager.read_block(2, _QUERY))
             await wire.until_read()
@@ -220,7 +220,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancelled_admission_drains_before_same_query_reuse(self) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client:
+        async with TekmarTn4Client(wire) as client:
             manager = BridgeManagement(client)
             a = asyncio.create_task(manager.read_block(2, _QUERY))
             await wire.until_read()
@@ -259,7 +259,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
                         " ".join((_ADMIT + key, part, _EVENT + "02" + terminal)),
                     ),
                 )
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     batch = await BridgeManagement(client).read_block_group(2, query)
                     assert batch.missing_nodes == missing
                     assert [f.node for f in batch.reports] == nodes
@@ -282,7 +282,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
                     (_CAP, _SUPPORT),
                     (_READ + key, " ".join((_ADMIT + key, *events))),
                 )
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     with self.assertRaises(ProtocolError):
                         await BridgeManagement(client).read_block_group(2, query)
                     assert (
@@ -296,7 +296,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
             (_CAP, _SUPPORT),
             (_READ + _KEY, _ADMIT + _KEY),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             with self.assertRaisesRegex(ProtocolError, "busy"):
                 await manager.read_block(2, _QUERY)
@@ -330,7 +330,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
                 reported_blocks=frozenset({0x1234}),
             ),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             with self.assertRaisesRegex(ValueError, "gateway source"):
                 await manager.read_block_group(2, _QUERY, source=NativeAddress(0, 1))

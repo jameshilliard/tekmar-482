@@ -1,4 +1,4 @@
-"""Runtime state reducer for tekmar 482 report messages."""
+"""Runtime state reducer for tekmar tN4 report messages."""
 
 from __future__ import annotations
 
@@ -207,8 +207,8 @@ def require_device_support(device: DiscoveredDevice, method: TrpcMethod) -> None
     raise ProtocolError(msg)
 
 
-class Tekmar482State:
-    """Mutable runtime state for a discovered tekmar 482 topology."""
+class TekmarTn4State:
+    """Mutable runtime state for a discovered tekmar tN4 topology."""
 
     def __init__(self, discovery: DiscoveryResult, data: AvailableInfo) -> None:
         self.data = data

@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482._mode import ModeReads
+from tekmar_tn4._mode import ModeReads
 
 
 class ModeReadsTest(unittest.IsolatedAsyncioTestCase):

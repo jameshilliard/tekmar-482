@@ -4,7 +4,7 @@ import unittest
 from datetime import UTC, datetime, timedelta, tzinfo
 from io import StringIO
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BroadcastIssue,
     DeviceGroupBinding,
     FailureReason,
@@ -19,9 +19,9 @@ from tekmar_482 import (
     ZoneSyncAdjustment,
     ZoneTargetMode,
 )
-from tekmar_482.cli import CliError, build_parser, run
-from tekmar_482.raw import RawDispatcher
-from tekmar_482.tpck import serialize
+from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.raw import RawDispatcher
+from tekmar_tn4.tpck import serialize
 
 from .test_bridge import RAW_CAPABILITIES, listen, management
 

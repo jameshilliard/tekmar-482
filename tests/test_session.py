@@ -1,14 +1,14 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     ConnectionClosedError,
     NullTransport,
     Packet,
     ReportOverflowError,
     ResponseMatch,
-    Tekmar482Client,
-    Tekmar482Session,
+    TekmarTn4Client,
+    TekmarTn4Session,
     TrpcCommand,
     TrpcMethod,
     TrpcMethodId,
@@ -46,7 +46,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         wire = BlockingWriteTransport()
         seen: list[Packet] = []
-        async with Tekmar482Client(wire) as client, asyncio.timeout(2):
+        async with TekmarTn4Client(wire) as client, asyncio.timeout(2):
             with client.session.observe_received_packets(seen.append):
                 pending = asyncio.create_task(
                     client.request_response(TrpcMethod.PROTOCOL_VERSION),
@@ -67,7 +67,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
     async def test_outdoor_source_is_not_an_echo_of_the_host_temperature(self) -> None:
         transport = BlockingWriteTransport()
         method = TrpcMethod.OUTDOOR_TEMP
-        async with Tekmar482Client(transport) as client, asyncio.timeout(2):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(2):
             for invalid in (-1, 0xBEA, 0xFFFF):
                 with self.assertRaises(ValueError):
                     await client.set_outdoor_temperature(invalid)
@@ -104,7 +104,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         query = TrpcCommand.request(method, {"address": 1})
         marker = TrpcCommand.request(TrpcMethod.PROTOCOL_VERSION)
         async with (
-            Tekmar482Session(
+            TekmarTn4Session(
                 transport,
                 readback_methods=frozenset({method}),
             ) as session,
@@ -134,7 +134,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         query = TrpcCommand.request(TrpcMethod.PROTOCOL_VERSION)
         packet = query.to_message().to_packet()
         short = Packet(packet.type, packet.data[:-2])  # Header-only gateway request.
-        async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+        async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
             transport.release_write()
             await session.write_packet(short)
             assert await transport.next_write() == short
@@ -164,7 +164,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
                 old = response(method, **target, **{value: 1})
                 fresh = response(method, **target, **{value: 0})
                 async with (
-                    Tekmar482Session(transport) as session,
+                    TekmarTn4Session(transport) as session,
                     session.reports() as reports,
                     asyncio.timeout(2),
                 ):
@@ -211,7 +211,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         )
         ack = update_response(method, **cmd.fields)
         async with (
-            Tekmar482Session(transport) as session,
+            TekmarTn4Session(transport) as session,
             session.reports() as reports,
             asyncio.timeout(1),
         ):
@@ -239,7 +239,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         )
         ack = update_response(TrpcMethod.MODE_SETTING, **command.fields)
         frame = ack.to_packet()
-        async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+        async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
             pending = asyncio.create_task(session.update_response(command))
             await transport.next_write()
             transport.release_write()
@@ -254,7 +254,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
     async def test_overlapping_unconfirmed_echoes_never_infer_active_slot(self) -> None:
         transport = NullTransport()
         method = TrpcMethod.HEAT_SETPOINT
-        async with Tekmar482Session(transport) as session, session.reports() as reports:
+        async with TekmarTn4Session(transport) as session, session.reports() as reports:
             for slot in (7, 6):
                 await session.send(
                     TrpcCommand.update(
@@ -270,7 +270,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
     async def test_no_wait_readbacks_do_not_guess_which_value_was_sent(self) -> None:
         transport = NullTransport()
         method = TrpcMethod.MODE_SETTING
-        session = Tekmar482Session(transport, readback_methods=frozenset({method}))
+        session = TekmarTn4Session(transport, readback_methods=frozenset({method}))
         async with session, session.reports() as reports, asyncio.timeout(2):
             for mode in (1, 0):
                 await session.send(
@@ -288,7 +288,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         for wait in (True, False):
             with self.subTest(wait=wait):
                 transport = BlockingWriteTransport()
-                async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+                async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
                     transport.release_write()
                     if wait:
                         assert await session.update_response(off, timeout=0.01) is None
@@ -330,7 +330,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         for initial, enabled in ((None, None), (0, 0), (1, 1), (1, 0), (0, 1)):
             with self.subTest(initial=initial, enabled=enabled):
                 transport = BlockingWriteTransport()
-                async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+                async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
                     if initial is not None:
                         setting = response(TrpcMethod.SETBACK_ENABLE, enable=initial)
                         transport.queue_packet(setting.to_packet())
@@ -399,7 +399,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         for coalesced_first in (True, False):
             with self.subTest(coalesced_first=coalesced_first):
                 transport = BlockingWriteTransport()
-                async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+                async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
                     transport.release_write()
                     if coalesced_first:
                         with self.assertRaises(TimeoutError):
@@ -456,7 +456,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         ack = update_response(method, **fields)
         transport = BlockingWriteTransport()
         async with (
-            Tekmar482Session(transport) as session,
+            TekmarTn4Session(transport) as session,
             session.reports() as reports,
             asyncio.timeout(2),
         ):
@@ -488,7 +488,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         current = TrpcCommand.update(method, {**fields, "setback": 7})
         later = TrpcCommand.update(method, {**fields, "setpoint": 44})
         transport = BlockingWriteTransport()
-        async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+        async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
             transport.release_write()
             assert await session.update_response(old, timeout=0.01) is None
             assert await transport.next_write() == old.to_message().to_packet()
@@ -522,7 +522,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         fields = {"address": 2101, "setback": 6, "setpoint": 34}
         method = TrpcMethod.HEAT_SETPOINT
         transport = NullTransport()
-        async with Tekmar482Session(transport) as session, asyncio.timeout(1):
+        async with TekmarTn4Session(transport) as session, asyncio.timeout(1):
             assert (
                 await session.update_response(
                     TrpcCommand.update(method, fields),
@@ -547,7 +547,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(cancel=cancel):
                 transport = BlockingWriteTransport()
                 async with (
-                    Tekmar482Session(transport) as session,
+                    TekmarTn4Session(transport) as session,
                     session.reports() as reports,
                     asyncio.timeout(2),
                 ):
@@ -597,7 +597,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         current = TrpcCommand.request(method, {"address": 1201, "setback": 7})
         away = TrpcCommand.request(method, {"address": 1201, "setback": 6})
         transport = BlockingWriteTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
         async with session, asyncio.timeout(2):
             transport.release_write()
             assert await session.request_response(current, timeout=0.01) is None
@@ -619,7 +619,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_waiting_commands_fail_across_reopen(self) -> None:
         transport = NullTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
         read = TrpcCommand.request(TrpcMethod.PROTOCOL_VERSION)
         write = TrpcCommand.update(
             TrpcMethod.HEAT_SETPOINT,
@@ -649,7 +649,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_invalid_setpoint_cannot_replace_a_queued_write(self) -> None:
         transport = BlockingWriteTransport()
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             read = asyncio.create_task(
                 client.request_response(TrpcMethod.PROTOCOL_VERSION),
             )
@@ -678,7 +678,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_confirmed_write_matches_resolved_slot(self) -> None:
         transport = BlockingWriteTransport()
-        async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
             for slot, expected_slot in ((7, 4), (5, 5)):
                 with self.subTest(slot=slot):
                     task = asyncio.create_task(
@@ -717,7 +717,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         for cancel in (False, True):
             with self.subTest(cancel=cancel):
                 transport = BlockingWriteTransport()
-                async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+                async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
                     read = asyncio.create_task(
                         client.request_response(TrpcMethod.PROTOCOL_VERSION),
                     )
@@ -750,7 +750,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
                     ] == [None, 42]
 
     async def test_unacknowledged_confirmed_write_raises_timeout(self) -> None:
-        async with Tekmar482Client(NullTransport()) as client:
+        async with TekmarTn4Client(NullTransport()) as client:
             with self.assertRaises(TimeoutError):
                 await client.set_latest_heat_setpoint(
                     2101,
@@ -763,7 +763,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         for confirm in (True, False):
             with self.subTest(confirm=confirm):
                 transport = BlockingWriteTransport()
-                async with Tekmar482Client(transport) as client, asyncio.timeout(1):
+                async with TekmarTn4Client(transport) as client, asyncio.timeout(1):
                     write = asyncio.create_task(
                         client.set_latest_heat_setpoint(
                             2101,
@@ -800,7 +800,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         transport.queue_packet(
             response(TrpcMethod.PROTOCOL_VERSION, version=3).to_packet(),
         )
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session:
             for _ in range(10):
@@ -824,7 +824,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_session_consumes_matched_response(self) -> None:
         transport = NullTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session:
             task = asyncio.create_task(
@@ -857,7 +857,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         transport.queue_packet(
             response(TrpcMethod.REPORTING_STATE, state=1).to_packet(),
         )
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session:
             message = await session.request_response(
@@ -881,7 +881,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         transport.queue_packet(
             update_response(TrpcMethod.REPORTING_STATE, state=1).to_packet(),
         )
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session:
             message = await session.update_response(
@@ -899,7 +899,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_session_publishes_unmatched_reports(self) -> None:
         transport = NullTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session, session.reports() as reports:
             transport.queue_packet(
@@ -916,7 +916,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         assert message.body == {"address": 1201, "temp": 1550}
 
     async def test_reports_raise_reader_error(self) -> None:
-        session = Tekmar482Session(FailingReadTransport())
+        session = TekmarTn4Session(FailingReadTransport())
 
         async with session, session.reports() as reports:
             with self.assertRaisesRegex(ConnectionClosedError, "reader failed"):
@@ -927,7 +927,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         transport = NullTransport()
-        async with Tekmar482Session(transport) as session, asyncio.timeout(2):
+        async with TekmarTn4Session(transport) as session, asyncio.timeout(2):
             async with (
                 session.reports(max_queue_size=1) as slow,
                 session.reports() as fast,
@@ -951,7 +951,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
                 assert await replay.next_event() is None
 
     async def test_subscription_eof_wakes_all_readers_and_persists(self) -> None:
-        async with Tekmar482Session(NullTransport()) as session, asyncio.timeout(1):
+        async with TekmarTn4Session(NullTransport()) as session, asyncio.timeout(1):
             reports = session.reports(max_queue_size=1)
             readers = [asyncio.create_task(reports.next_event()) for _ in range(2)]
             await asyncio.sleep(0)
@@ -964,7 +964,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_coalesced_update_replaces_unsent_command(self) -> None:
         transport = BlockingWriteTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session:
             first = asyncio.create_task(
@@ -1019,7 +1019,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         transport = NullTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session, session.reports() as reports:
             task = asyncio.create_task(
@@ -1060,7 +1060,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         transport = NullTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session, session.reports() as reports:
             task = asyncio.create_task(
@@ -1098,7 +1098,7 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_canceled_coalesced_update_is_removed_before_write(self) -> None:
         transport = NullTransport()
-        session = Tekmar482Session(transport)
+        session = TekmarTn4Session(transport)
 
         async with session:
             pending = asyncio.create_task(

@@ -41,7 +41,7 @@ def main() -> None:
         check(paths)
         for slug in PACKAGED_TARGETS:
             (binary,) = (
-                p for p in paths if p.endswith(f"/tekmar_482/_images/{slug}.bin")
+                p for p in paths if p.endswith(f"/tekmar_tn4/_images/{slug}.bin")
             )
             stream = source.extractfile(binary)
             expected = SOURCE / "target/images" / f"{slug}.bin"

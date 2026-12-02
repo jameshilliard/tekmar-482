@@ -4,7 +4,7 @@ import unittest
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     ConnectionClosedError,
@@ -14,10 +14,10 @@ from tekmar_482 import (
     NativePortBusyError,
     PanelState,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     discover_native,
 )
-from tekmar_482.cli import CliError, build_parser, run
+from tekmar_tn4.cli import CliError, build_parser, run
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -52,7 +52,7 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             wire.queue_packet(trace("00 02 03000000 " + _ID + " 01"))
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([2]) as native:
                 result = await discover_native(native, duration=0.15)
@@ -67,7 +67,7 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as group:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as group:
             manager = BridgeManagement(client)
 
             async def scan() -> None:
@@ -132,7 +132,7 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             (_CAP, _SUPPORT),
             (_ASK + key, _ACCEPT + key + " " + _END + "03ff"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             for port, subnet in ((3, -1), (5, 0), (0, 256)):
                 with self.assertRaises(ValueError):
@@ -163,12 +163,12 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             wire.feed("020ff04b54 020100")  # No answering identity.
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             bridge = MagicMock(spec=BridgeClient)
             bridge.panel.return_value = PanelState(0, 0, 0, 0, 0, 0, testing=False)
             bridge.firmware_info.return_value = FirmwareInfo(482, 2, None)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 args = ["dump", "--tcp", "localhost:4321", "--json"]
                 with self.assertRaisesRegex(CliError, "link ACKs require"):

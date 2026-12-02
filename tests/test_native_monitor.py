@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from typing import TYPE_CHECKING
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     ConnectionClosedError,
     GatewayEndpoint,
     NativeMonitor,
@@ -12,12 +12,12 @@ from tekmar_482 import (
     Packet,
     ProtocolError,
 )
-from tekmar_482.tpck import serialize
+from tekmar_tn4.tpck import serialize
 
 from .native_fixtures import TEST_PATH, frame, identity
 
 if TYPE_CHECKING:
-    from tekmar_482 import NativeFrame
+    from tekmar_tn4 import NativeFrame
 
 _CAP = "0101f04b54"
 _SUPPORT = "0401f04b54070005bf2e"  # Only the targeted reads used by these scripts.

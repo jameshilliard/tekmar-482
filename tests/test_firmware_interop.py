@@ -14,7 +14,7 @@ from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     AddressFields,
     AvailableInfo,
     BridgeClient,
@@ -70,7 +70,7 @@ from tekmar_482 import (
     StageSelection,
     StatusRequest,
     TargetSlot,
-    Tekmar482Controller,
+    TekmarTn4Controller,
     ThermostatMode,
     ThermostatSensorMonitor,
     ThermostatTarget,
@@ -87,13 +87,13 @@ from tekmar_482 import (
     read_weekly_schedule,
     watch_native,
 )
-from tekmar_482.native_scene import scene_response_fields
-from tekmar_482.wire_trace import observe_bridge_packets
+from tekmar_tn4.native_scene import scene_response_fields
+from tekmar_tn4.wire_trace import observe_bridge_packets
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
-    from tekmar_482 import NormalPeerCapture, Packet, Tekmar482Client
+    from tekmar_tn4 import NormalPeerCapture, Packet, TekmarTn4Client
 
 type ScheduledReply = str | tuple[int, str]
 type Exchange = tuple[int, str, tuple[ScheduledReply, ...]]
@@ -207,7 +207,7 @@ async def _emulated_bridge(script: Sequence[Exchange]) -> AsyncIterator[BridgeCl
 
 
 @asynccontextmanager
-async def _gateway_client(script: Sequence[Exchange]) -> AsyncIterator[Tekmar482Client]:
+async def _gateway_client(script: Sequence[Exchange]) -> AsyncIterator[TekmarTn4Client]:
     async with (
         _emulated_bridge(script) as bridge,
         bridge.normal(select_mode=False) as client,
@@ -251,7 +251,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_controller_reopens_endpoint_and_reseeds(self) -> None:
         async with _emulated_endpoint(()) as endpoint:
-            controller = Tekmar482Controller(endpoint, reconnect_interval=0)
+            controller = TekmarTn4Controller(endpoint, reconnect_interval=0)
             snapshots: asyncio.Queue[AvailableInfo] = asyncio.Queue()
             controller.add_listener(snapshots.put_nowait)
             failures: asyncio.Queue[BaseException] = asyncio.Queue()
@@ -267,7 +267,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_borrowed_controller_stops_on_disconnect(self) -> None:
         async with _gateway_client(()) as client:
-            controller = Tekmar482Controller(client, reconnect_interval=0)
+            controller = TekmarTn4Controller(client, reconnect_interval=0)
             lost = asyncio.Event()
             controller.add_error_listener(lambda _err: lost.set())
             async with controller, asyncio.timeout(5):

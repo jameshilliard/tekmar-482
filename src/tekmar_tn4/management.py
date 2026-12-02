@@ -70,7 +70,7 @@ if TYPE_CHECKING:
     from ._native_payloads.snowmelt import SnowmeltApplication
     from ._native_payloads.water import StageSelection
     from ._native_payloads.writes import NativeField
-    from .client import Tekmar482Client
+    from .client import TekmarTn4Client
     from .native import NativeBlockQuery, NativeFrame, NativeMessage
     from .native_identity import NativeIdentity
     from .native_schedule import ScheduleChange, ScheduleConfiguration, ScheduleTarget
@@ -292,9 +292,9 @@ class _ManagementMatch(ResponseMatch):
 
 
 class _Management:
-    """Use with an open Tekmar482Client. Does not open or replace its transport."""
+    """Use with an open TekmarTn4Client. Does not open or replace its transport."""
 
-    def __init__(self, client: Tekmar482Client) -> None:
+    def __init__(self, client: TekmarTn4Client) -> None:
         self._session = client.session
 
     async def _exchange(self, command: TrpcCommand) -> TrpcPacket:
@@ -438,7 +438,7 @@ class ErrorReporting(_Management):
 class BridgeManagement(_Management):
     """Management extensions on an open session; none implicitly switch modes."""
 
-    def __init__(self, client: Tekmar482Client) -> None:
+    def __init__(self, client: TekmarTn4Client) -> None:
         super().__init__(client)
         self.error_reporting = ErrorReporting(client)
         self.traffic = TrafficCounters(self._traffic_request)

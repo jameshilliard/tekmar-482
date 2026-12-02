@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     GatewayTraceGap,
     LocalScheduleOverride,
@@ -15,9 +15,9 @@ from tekmar_482 import (
     ScheduleEvent,
     watch_native,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_native_watch import watch_all_from_args
-from tekmar_482.raw import CaptureRecord, RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_native_watch import watch_all_from_args
+from tekmar_tn4.raw import CaptureRecord, RawDispatcher
 
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 

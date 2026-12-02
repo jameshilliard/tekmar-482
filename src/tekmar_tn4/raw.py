@@ -792,7 +792,7 @@ class RawDispatcher(RawDeviceOperations):
                 self.fail(err)
 
         with self.active():
-            reader = asyncio.create_task(pump(), name="tekmar 482 raw reader")
+            reader = asyncio.create_task(pump(), name="tekmar tN4 raw reader")
             try:
                 yield
             finally:

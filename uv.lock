@@ -360,7 +360,7 @@ wheels = [
 ]
 
 [[package]]
-name = "tekmar-482"
+name = "tekmar-tn4"
 version = "0.1.0"
 source = { editable = "." }
 

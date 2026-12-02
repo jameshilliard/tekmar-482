@@ -1,7 +1,7 @@
 import unittest
 
-from tekmar_482 import ProtocolError
-from tekmar_482.packet import TYPE_TRPC, Packet
+from tekmar_tn4 import ProtocolError
+from tekmar_tn4.packet import TYPE_TRPC, Packet
 
 
 class PacketTest(unittest.TestCase):

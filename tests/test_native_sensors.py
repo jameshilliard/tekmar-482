@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     GatewayTraceGap,
     NativeAddress,
@@ -16,9 +16,9 @@ from tekmar_482 import (
     ThermostatSensorMonitor,
     read_thermostat_sensors,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_status import sensor_fields
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_status import sensor_fields
+from tekmar_tn4.raw import RawDispatcher
 
 _PEER = NativeAddress(0x23, 5)
 _LOCKED = NativeAddress(_PEER.subnet, _PEER.node | 32)

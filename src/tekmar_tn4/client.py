@@ -1,4 +1,4 @@
-"""High-level asyncio client for the tekmar 482 gateway."""
+"""High-level asyncio client for the tekmar tN4 gateway."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from .models import (
     GatewayInfo,
     GatewaySnapshot,
 )
-from .session import DEFAULT_REPORT_BACKLOG, Tekmar482Session
+from .session import DEFAULT_REPORT_BACKLOG, TekmarTn4Session
 from .transport import (
     RawTcpTpckTransport,
     SerialxTpckTransport,
@@ -92,7 +92,7 @@ def _require_reply(reply: TrpcPacket | None, operation: str) -> TrpcPacket:
     return reply
 
 
-class Tekmar482Client:
+class TekmarTn4Client:
     """Async client for tRPC messages carried by tekmar packets."""
 
     def __init__(
@@ -106,7 +106,7 @@ class Tekmar482Client:
         self.transport = transport
         self.reports_configured_mode = reports_configured_mode
         self.can_reconnect = can_reconnect
-        self.session = Tekmar482Session(transport, readback_methods=readback_methods)
+        self.session = TekmarTn4Session(transport, readback_methods=readback_methods)
 
     @classmethod
     def serial(

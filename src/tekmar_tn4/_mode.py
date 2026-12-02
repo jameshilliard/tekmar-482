@@ -76,7 +76,7 @@ class ModeReads:
             return
         state.task = asyncio.create_task(
             self._read(address, state),
-            name=f"tekmar 482 mode refresh {address}",
+            name=f"tekmar tN4 mode refresh {address}",
         )
 
     async def _read(self, address: int, state: _Address) -> None:
@@ -95,7 +95,7 @@ class ModeReads:
                     if state.deadline is None:
                         await self._request(address)
         except (OSError, TekmarError) as err:
-            LOGGER.debug("Failed refreshing tekmar 482 mode for %s: %s", address, err)
+            LOGGER.debug("Failed refreshing tekmar tN4 mode for %s: %s", address, err)
         finally:
             if state.task is asyncio.current_task():
                 state.task = None

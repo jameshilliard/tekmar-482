@@ -2,10 +2,10 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from tekmar_482 import GatewayTraceGap, NativePath, NativeState, Packet
-from tekmar_482.cli import CliError, build_parser, run
-from tekmar_482.cli_native_watch import watch_all_from_args
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4 import GatewayTraceGap, NativePath, NativeState, Packet
+from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.cli_native_watch import watch_all_from_args
+from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, frame, identity
 
@@ -111,7 +111,7 @@ class RouteWatchTests(unittest.IsolatedAsyncioTestCase):
                 "localhost:1234",
             ],
         )
-        with patch("tekmar_482.cli.open_gateway") as opened:
+        with patch("tekmar_tn4.cli.open_gateway") as opened:
             with self.assertRaisesRegex(CliError, "requires explicitly selected"):
                 await run(args)
             opened.assert_not_called()

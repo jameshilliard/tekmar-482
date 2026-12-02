@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     ConnectionClosedError,
@@ -26,15 +26,15 @@ from tekmar_482 import (
     ProtocolError,
     RxFlag,
     StockFirmwareError,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxResult,
     TxStatus,
     install_firmware,
     open_gateway,
 )
-from tekmar_482.cli import build_parser, run
-from tekmar_482.tpck import serialize
-from tekmar_482.wire_trace import observe_bridge_packets
+from tekmar_tn4.cli import build_parser, run
+from tekmar_tn4.tpck import serialize
+from tekmar_tn4.wire_trace import observe_bridge_packets
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -317,7 +317,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         image[0x100:0x134] = build_record("1" * 40, profile=1)
         image[4096:] = b"E" * (len(image) - 4096)
         (resources / "_images/482-early.bin").write_bytes(image)
-        self.enterContext(patch("tekmar_482.firmware.files", return_value=resources))
+        self.enterContext(patch("tekmar_tn4.firmware.files", return_value=resources))
 
     async def page_data(
         self,
@@ -933,7 +933,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             listen(app) as endpoint,
             open_gateway(endpoint, vendor=True) as client,
         ):
-            assert isinstance(client, Tekmar482Client)
+            assert isinstance(client, TekmarTn4Client)
 
     async def test_native_dump_requests_catalog_blocks_only_when_active(self) -> None:
         prefix = bytes.fromhex("00030a000000")

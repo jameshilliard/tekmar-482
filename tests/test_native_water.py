@@ -2,7 +2,7 @@ import asyncio
 import json
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     CaptureGap,
     GatewayTraceGap,
     LoopKind,
@@ -14,9 +14,9 @@ from tekmar_482 import (
     WaterMonitor,
     read_water,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_status import water_fields, water_system_fields
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_status import water_fields, water_system_fields
+from tekmar_tn4.raw import RawDispatcher
 
 _LOCAL = NativeAddress(0x25, 31)
 _OTHER = NativeAddress(0x36, 31)

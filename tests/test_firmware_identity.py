@@ -3,9 +3,9 @@ import unittest
 from hashlib import sha256
 from unittest.mock import AsyncMock, patch
 
-from tekmar_482 import FirmwareInfo, FirmwareTarget, ProtocolError
-from tekmar_482._isp_identity import identify_rom_target, read_flash
-from tekmar_482._wire import Wire
+from tekmar_tn4 import FirmwareInfo, FirmwareTarget, ProtocolError
+from tekmar_tn4._isp_identity import identify_rom_target, read_flash
+from tekmar_tn4._wire import Wire
 
 from .test_bridge import build_record
 
@@ -35,7 +35,7 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         wire = AsyncMock(spec=Wire)
         expected = FirmwareTarget.LATE_482
-        with patch("tekmar_482._isp_identity.read_flash", return_value=b"\xff" * 52):
+        with patch("tekmar_tn4._isp_identity.read_flash", return_value=b"\xff" * 52):
             with self.assertRaisesRegex(ProtocolError, "unidentified"):
                 await identify_rom_target(wire)
             for target in FirmwareTarget:
@@ -49,7 +49,7 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
             build_record()[:-1],
         ):
             with (
-                patch("tekmar_482._isp_identity.read_flash", return_value=record),
+                patch("tekmar_tn4._isp_identity.read_flash", return_value=record),
                 self.assertRaises(ProtocolError),
             ):
                 await identify_rom_target(wire, confirmed=expected)
@@ -67,9 +67,9 @@ class FirmwareIdentityTests(unittest.IsolatedAsyncioTestCase):
                 ),
             }
             with (
-                patch.dict("tekmar_482._isp_identity._STOCK_482", known, clear=True),
+                patch.dict("tekmar_tn4._isp_identity._STOCK_482", known, clear=True),
                 patch(
-                    "tekmar_482._isp_identity.read_flash",
+                    "tekmar_tn4._isp_identity.read_flash",
                     side_effect=(sample, app, sample, bytes(len(app)), sample),
                 ) as read,
             ):

@@ -4,7 +4,7 @@ import unittest
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BoilerChillerOutput,
     CaptureGap,
     EquipmentBank,
@@ -28,15 +28,15 @@ from tekmar_482 import (
     read_water,
     watch_native,
 )
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_native_watch import watch_all_from_args
-from tekmar_482.cli_status import plant_register_fields, water_fields
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_native_watch import watch_all_from_args
+from tekmar_tn4.cli_status import plant_register_fields, water_fields
+from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 
 if TYPE_CHECKING:
-    from tekmar_482.raw import CaptureRecord
+    from tekmar_tn4.raw import CaptureRecord
 
 _STAGED = bytes.fromhex("00 04 c2 65 34 56 f3")
 _MODULATING = bytes.fromhex("00 06 82 19 0a 64 56 67 e3")

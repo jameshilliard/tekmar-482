@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     FailureReason,
     NativeAddress,
     NativeBlockQuery,
@@ -17,7 +17,7 @@ from tekmar_482 import (
     TxStatus,
     read_snowmelt_status,
 )
-from tekmar_482.raw import RawDispatcher
+from tekmar_tn4.raw import RawDispatcher
 
 _HOST = NativeAddress(0, 0)
 _PEER = NativeAddress(0x23, 6)

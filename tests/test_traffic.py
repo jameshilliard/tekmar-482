@@ -2,7 +2,7 @@ import struct
 import unittest
 from unittest.mock import AsyncMock
 
-from tekmar_482 import FrameCounts, NativePath, ProtocolError, TrafficCounters
+from tekmar_tn4 import FrameCounts, NativePath, ProtocolError, TrafficCounters
 
 
 class TrafficTests(unittest.IsolatedAsyncioTestCase):

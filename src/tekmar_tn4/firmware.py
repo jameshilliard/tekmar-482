@@ -53,7 +53,7 @@ class FirmwareBundle:
     def load(cls, target: FirmwareTarget) -> FirmwareBundle:
         try:
             image = (
-                files("tekmar_482")
+                files("tekmar_tn4")
                 .joinpath("_images", f"{target.slug}.bin")
                 .read_bytes()
             )

@@ -6,10 +6,10 @@ from contextlib import redirect_stderr
 from io import StringIO
 from typing import TYPE_CHECKING
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     NullTransport,
     PacketTransport,
-    Tekmar482Client,
+    TekmarTn4Client,
     TraceReplayTransport,
     TraceStep,
     TrpcMethodId,
@@ -18,7 +18,7 @@ from tekmar_482 import (
     WritableBlock,
     method_from_name,
 )
-from tekmar_482.cli import (
+from tekmar_tn4.cli import (
     CliError,
     build_parser,
     main,
@@ -58,10 +58,10 @@ def request_step(
 
 def client_factory(
     transport: PacketTransport,
-) -> Callable[[Namespace], Tekmar482Client]:
-    def factory(args: Namespace) -> Tekmar482Client:
+) -> Callable[[Namespace], TekmarTn4Client]:
+    def factory(args: Namespace) -> TekmarTn4Client:
         del args
-        return Tekmar482Client(transport)
+        return TekmarTn4Client(transport)
 
     return factory
 

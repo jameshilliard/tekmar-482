@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stderr
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     FailureReason,
@@ -15,10 +15,10 @@ from tekmar_482 import (
     ProtocolError,
     SnowmeltRole,
     StatusRequest,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxStatus,
 )
-from tekmar_482.cli import CliError, _status_fields, build_parser, run
+from tekmar_tn4.cli import CliError, _status_fields, build_parser, run
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -71,7 +71,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         script = Script(*steps)
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             answer = await BridgeManagement(client).read_snowmelt_status(
                 1,
                 NativeAddress(0x14, 3),
@@ -102,7 +102,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             result = await BridgeManagement(client).read_status(
                 2,
                 _SNOW_QUERY,
@@ -134,7 +134,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             batch = await BridgeManagement(client).read_status(
                 2,
                 NativeStatusQuery.snowmelt_scan(1),
@@ -152,7 +152,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
             (_CAP, _SUPPORT),
             (_READ + key, " ".join((_ADMIT + key, _REPORT + "020200"))),
         )
-        async with Tekmar482Client(silent) as client:
+        async with TekmarTn4Client(silent) as client:
             batch = await BridgeManagement(client).read_status(
                 2,
                 NativeStatusQuery.snowmelt_scan(1),
@@ -173,7 +173,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
                 (_CAP, _SUPPORT),
                 (_READ + _SNOW, " ".join([_ADMIT + _SNOW, *events])),
             )
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 batch = await BridgeManagement(client).read_status(
                     2,
                     _SNOW_QUERY,
@@ -184,7 +184,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_host_waits_between_parts_not_just_from_admission(self) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client, asyncio.timeout(4):
+        async with TekmarTn4Client(wire) as client, asyncio.timeout(4):
             job = asyncio.create_task(
                 BridgeManagement(client).read_status(
                     2,
@@ -220,7 +220,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
                 (_CAP, _SUPPORT),
                 (_READ + _SNOW, " ".join((_ADMIT + _SNOW, event))),
             )
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaises(ProtocolError):
                     await BridgeManagement(client).read_status(
                         2,
@@ -233,7 +233,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client:
+        async with TekmarTn4Client(wire) as client:
             m = BridgeManagement(client)
             job = asyncio.create_task(m.read_status(2, _SNOW_QUERY, peer=_PEER))
             await wire.expect(_CAP)
@@ -278,10 +278,10 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
         )
         parser = build_parser()
         out = io.StringIO()
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 with self.assertRaisesRegex(CliError, "require read-status --raw"):
                     await run(parser.parse_args([*args, "--ack"]), stdout=out)
@@ -309,7 +309,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
         assert parser.parse_args(argv).all_keys
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parser.parse_args([*argv, "--keys", "19"])
-        with patch("tekmar_482.cli.open_gateway") as opened:
+        with patch("tekmar_tn4.cli.open_gateway") as opened:
             with self.assertRaisesRegex(CliError, "requires --ack"):
                 await run(parser.parse_args([*argv, "--raw"]), stdout=io.StringIO())
             opened.assert_not_called()
@@ -317,11 +317,11 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_unsupported_silent_host_and_invalid_peer(self) -> None:
         query = NativeStatusQuery(StatusRequest.MASTER)
         for caps in ("0401f04b540700057f", "0401f04b54070105ff", "0400000000"):
-            async with Tekmar482Client(Script((_CAP, caps))) as client:
+            async with TekmarTn4Client(Script((_CAP, caps))) as client:
                 with self.assertRaisesRegex(ProtocolError, "does not support"):
                     await BridgeManagement(client).read_status(0, query)
         script = Script((_CAP, _SUPPORT), (_READ + _SNOW, _ADMIT + _SNOW))
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             with self.assertRaises(ValueError):
                 await BridgeManagement(client).read_status(
                     2,

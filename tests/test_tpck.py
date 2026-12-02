@@ -1,7 +1,7 @@
 import unittest
 
-from tekmar_482.packet import TYPE_TRPC, Packet
-from tekmar_482.tpck import EOF, ESC, SOF, TpckParser, serialize
+from tekmar_tn4.packet import TYPE_TRPC, Packet
+from tekmar_tn4.tpck import EOF, ESC, SOF, TpckParser, serialize
 
 
 class TpckTest(unittest.TestCase):

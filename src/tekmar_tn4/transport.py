@@ -21,7 +21,7 @@ _NULL_TRANSPORT_CLOSED = "null transport closed"
 
 
 class PacketTransport(Protocol):
-    """Transport interface used by Tekmar482Client."""
+    """Transport interface used by TekmarTn4Client."""
 
     @property
     def is_open(self) -> bool:
@@ -217,7 +217,7 @@ class SerialxTpckTransport:
         except ImportError as err:
             msg = (
                 "serial support requires the optional serial extra; install "
-                "with `tekmar-482[serial]`"
+                "with `tekmar-tn4[serial]`"
             )
             raise TransportError(msg) from err
 

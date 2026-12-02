@@ -3,7 +3,7 @@ import json
 import unittest
 from io import StringIO
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeManagement,
     BroadcastIssue,
     DeviceGroupBinding,
@@ -14,10 +14,10 @@ from tekmar_482 import (
     ProtocolError,
     SnowmeltGroupStatus,
     SnowmeltOperation,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxResult,
 )
-from tekmar_482.cli import CliError, build_parser, run
+from tekmar_tn4.cli import CliError, build_parser, run
 
 from .test_bridge import listen, management
 from .test_management import Script
@@ -104,7 +104,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
             (_ADMIT + _GROUP, BroadcastIssue.DEADLINE),
         ):
             script = Script((_CAP, _CAPS), (_UPDATE + _GROUP, reply))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 (result,) = await cmd.send(BridgeManagement(client), timeout=0.1)
                 assert (
                     not client.session.report_subscription_count
@@ -120,7 +120,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancellation_cannot_assign_old_result_to_next_send(self) -> None:
         wire = Wire()
         cmd = LineBroadcast.group((3,), 4, enabled=True)
-        async with Tekmar482Client(wire) as client:
+        async with TekmarTn4Client(wire) as client:
             manager = BridgeManagement(client)
             first = asyncio.create_task(manager.send_announcement(3, cmd.message))
             await wire.expect(_CAP)
@@ -146,7 +146,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
         cmd = LineBroadcast.network_init((2,))
         for caps in ("0401f04b54070005bf01", "0401f04b54070105bf03", "0400000000"):
             script = Script((_CAP, caps))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 manager = BridgeManagement(client)
                 for wrong in (
                     NativeMessage(0x2DF, _PEER, b""),
@@ -163,7 +163,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
                 (_CAP, _CAPS),
                 (_UPDATE + key, _ADMIT + key + " " + _END + end),
             )
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaises(ProtocolError):
                     await cmd.send(BridgeManagement(client))
 
@@ -176,7 +176,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
             (_CAP, _CAPS),
             (_UPDATE + _GROUP, _ADMIT + _GROUP + " " + _END + "0300"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             binding = await DeviceGroupBinding.read(manager, 3, _PEER)
             with self.assertRaisesRegex(ValueError, "expected remote-enable group"):
@@ -236,7 +236,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
                     ((_CAP, _CAPS), status("11011b", "19011b0002", "0100")),
                 )
             script = Script(*rows)
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 result = await BridgeManagement(client).set_snowmelt_group(
                     3,
                     _PEER,

@@ -1,8 +1,11 @@
-# tekmar-482
+# tekmar-tn4
 
-`tekmar-482` is an asyncio Python client for the tekmar 482 tN4 gateway.
+`tekmar-tn4` is an asyncio Python client for tekmar tN4 gateways. It decodes
+native tN4 traffic and supports the 482 host protocol. The bundled bridge
+images target the early and late 482 boards; the experimental 485 management
+firmware is not a bus bridge or an automatic update target.
 
-The default protocol is the [custom native tN4 bridge](https://github.com/jameshilliard/tekmar-482-firmware).
+The default protocol is the [custom native tN4 bridge](https://github.com/jameshilliard/tekmar-tn4-firmware).
 For the original vendor firmware, explicitly select `--vendor` in the CLI or
 `vendor=True` in `open_gateway()`. The library does not silently try the other
 protocol or install an image when identification fails. Both protocols support:
@@ -15,13 +18,13 @@ protocol or install an image when identification fails. Both protocols support:
 ## Install
 
 ```bash
-uv add tekmar-482
+uv add tekmar-tn4
 ```
 
 Direct serial support is optional:
 
 ```bash
-uv add "tekmar-482[serial]"
+uv add "tekmar-tn4[serial]"
 ```
 
 For local development:
@@ -34,7 +37,7 @@ uv run pre-commit install
 ## Native bridge
 
 ```python
-from tekmar_482 import BridgeClient, GatewayEndpoint, NativeFrame, open_gateway
+from tekmar_tn4 import BridgeClient, GatewayEndpoint, NativeFrame, open_gateway
 
 async def read_frame() -> None:
     endpoint = GatewayEndpoint.tcp("192.0.2.10", 3001)
@@ -56,8 +59,8 @@ request per observed port/subnet to identify all answering nodes, including
 quiet thermostats and plant masters. `dump` then reads the cataloged and
 previously observed blocks for those receive paths and prints the panel
 state, native frames and receiver summaries. See the firmware's
-[frame catalog](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tn4-frames.md)
-and [binary UART protocol](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tpck-bridge.md).
+[frame catalog](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tn4-frames.md)
+and [binary UART protocol](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tpck-bridge.md).
 
 `SnowmeltMessage` and `ModeSyncMessage` are native header ID enums.
 `NATIVE_MESSAGE_NAMES` includes name-only entries; their payload is retained
@@ -94,7 +97,7 @@ modules, timers, zone modules, power managers and switches. Recognizing
 the model does not create tHA temperature, mode or fan controls.
 
 ```bash
-tekmar-482 discover --tcp 192.0.2.10:3001 --duration 45 --json
+tekmar-tn4 discover --tcp 192.0.2.10:3001 --duration 45 --json
 ```
 
 Use `--probe-subnet PORT:SUBNET` to include a known silent subnet, or
@@ -113,7 +116,7 @@ By default the gateway does not ACK incoming Raw frames. Use a longer
 window if devices have not yet answered. Scanning does not change setpoints.
 
 ```python
-from tekmar_482 import BridgeManagement, discover_native
+from tekmar_tn4 import BridgeManagement, discover_native
 
 async with bridge.normal(select_mode=False) as client:
     async with BridgeManagement(client).native_session() as native:
@@ -141,7 +144,7 @@ For a model-aware read of one device, use its physical port, native subnet
 and node from discovery, for example:
 
 ```bash
-tekmar-482 read-device 2 0x12 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-device 2 0x12 3 --tcp 192.0.2.10:3001 --json
 ```
 
 `read-device`, `read-sensors` and `read-schedule` default to Normal mode;
@@ -174,7 +177,7 @@ async with bridge.normal() as client:
 Normal and Raw sessions take exclusive turns on the link. The Normal client
 is valid only inside its context. A cold gateway needs time to hear devices;
 its inventory is not the same as the list of all native frame sources. See
-[Normal method coverage](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/normal-mode.md)
+[Normal method coverage](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/normal-mode.md)
 before using other vendor client methods on custom firmware.
 
 Use `bridge.stream()` for extended Raw: it provides the low-level `RawLink`
@@ -200,13 +203,13 @@ just because its ACK was missing. Normal mode drives a six-bit error flag
 on a bad frame or a missing ACK for its own send. Raw mode never emits that
 flag, even on ports selected for receive ACKs. For fault handling and
 remaining differences from stock, see the
-[bus compatibility notes](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/normal-mode.md#bus-compatibility).
+[bus compatibility notes](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/normal-mode.md#bus-compatibility).
 
 The CLI `request` command uses Normal mode on custom firmware by default.
 For example, with a previously discovered tHA address:
 
 ```bash
-tekmar-482 request CurrentTemperature address=1001 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 request CurrentTemperature address=1001 --tcp 192.0.2.10:3001 --json
 ```
 
 Use `client.reports()` inside `bridge.normal()` for unsolicited temperature
@@ -216,8 +219,8 @@ and demand updates; enable them with `await client.set_reporting_state(enabled=T
 directions of one tN4 port while the ordinary gateway keeps running:
 
 ```bash
-tekmar-482 trace-normal --port 1 --duration 60 --tcp 192.0.2.10:3001 --json
-tekmar-482 request HeatSetpoint address=1001 setback=7 --trace-port 1 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 trace-normal --port 1 --duration 60 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 request HeatSetpoint address=1001 setback=7 --trace-port 1 --tcp 192.0.2.10:3001 --json
 ```
 
 Check the air-group status (`0x36F` member or `0x377` master) for the new
@@ -245,12 +248,12 @@ Use `trace-normal --status` to inspect the gateway's mask and lifetime
 drop counts, or `trace-normal --stop` to clear a trace after a disconnect.
 
 For instrumentation, wrap custom connection creation in
-`tekmar_482.wire_trace.observe_bridge_packets(callback)`. For each received
+`tekmar_tn4.wire_trace.observe_bridge_packets(callback)`. For each received
 or submitted application packet, the synchronous callback gets
 `(packet, outbound, literal_header)`. The second argument is true for host
 TX, and the third is true when the length and type bytes are literal.
 Observation does not enable tracing or capture ROM ISP bytes.
-`tekmar_482.raw.decode_raw_packet(packet)` decodes a gateway-to-host Raw
+`tekmar_tn4.raw.decode_raw_packet(packet)` decodes a gateway-to-host Raw
 record without taking ownership of the stream.
 
 If the gateway advertises `BridgeFeature.NORMAL_IDENTITY`, use
@@ -263,7 +266,7 @@ a model, and a node without a response remains unidentified.
 Base Raw uses the 485 serial format: TPCK length and type bytes are
 literal, and type `0x01` service `0x00` carries a port, four timestamp
 bytes, and the native body. A host send puts zero in the timestamp field.
-`BridgeClient.stream()` opts into 482 transmit results and diagnostic
+`BridgeClient.stream()` opts into extended transmit results and diagnostic
 records. Its RX and invalid-frame payloads match Normal trace, including
 the RX flags after the native body (`NativeFrame.rx_flags`). Extended Raw
 marks the gateway's own transmissions with `RxFlag.LOCAL_ECHO`. They remain
@@ -274,7 +277,7 @@ stock TPCK framing and uses type `0xD0` for its gateway-to-host traces.
 **Gateway traffic counters.** With `BridgeFeature.TRAFFIC_COUNTS`, use
 `BridgeManagement(client).traffic` in Normal mode or `stream.traffic` in
 Raw mode. Await `traffic.port(port)` or `traffic.device(NativePath(...))`,
-or enumerate `async for device in traffic.devices()`. These read the 482's
+or enumerate `async for device in traffic.devices()`. These read the gateway's
 saturating 64-bit counters since boot, including time without a host. RX
 excludes local echoes; invalid RX and unaddressed TX remain port totals.
 TX ACK measures a link outcome, not application acceptance.
@@ -284,8 +287,8 @@ host is listening. `errors` subscribes to changed counters without changing
 the current Normal/Raw mode, trace, thermostat reporting or link ACKs.
 
 ```console
-tekmar-482 errors --source 1 --source gateway --duration 60 --tcp 192.0.2.10:3001 --json
-tekmar-482 errors --source 1 --read crc --tcp 192.0.2.10:3001
+tekmar-tn4 errors --source 1 --source gateway --duration 60 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 errors --source 1 --read crc --tcp 192.0.2.10:3001
 ```
 
 Each report identifies the port or gateway, reason, last-seen gateway uptime
@@ -293,10 +296,10 @@ in milliseconds and lifetime count. Repeats can share one notification.
 Counts saturate at 64 bits and reset at boot. This is not a frame capture or
 a device's network alarm word. Use `errors --status` to see enabled sources
 or `errors --stop` after a host disconnect. A clean watch exit restores the
-previous selection. [Wire format and reason codes](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tpck-bridge.md#error-reporting).
+previous selection. [Wire format and reason codes](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tpck-bridge.md#error-reporting).
 
 ```python
-from tekmar_482 import ErrorReason, ErrorReporting, ErrorSource
+from tekmar_tn4 import ErrorReason, ErrorReporting, ErrorSource
 
 # On an open tRPC client; use stream.error_reporting inside bridge.stream().
 errors = ErrorReporting(client)
@@ -359,7 +362,7 @@ from a frame observed on that line. These are not tRPC decimal addresses:
 ```python
 import asyncio
 
-from tekmar_482 import NativeAddress, NativeBlockQuery
+from tekmar_tn4 import NativeAddress, NativeBlockQuery
 
 source = NativeAddress(0, 0)  # Host-supplied gateway address.
 query = NativeBlockQuery(frame.message.source, 0x10)
@@ -389,7 +392,7 @@ the 483 SW 11 reference. For example, on a 402,
 `NativeBlockQuery(peer, 0x44, selector=129)` reads the DHW pump's
 `pump_hours`; selector 0 reads the primary pump. Check that the field
 is present before using it: an unsupported byte is not zero hours.
-The firmware's [addressed block catalog](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tn4-blocks.md)
+The firmware's [addressed block catalog](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tn4-blocks.md)
 lists the plant, thermostat, heat pump, schedule and snowmelt layouts.
 
 For an addressed edit use `write_block()`. It reads the selected peer,
@@ -398,7 +401,7 @@ requests a fresh report. For example, to change only the wake heating
 setpoint on a thermostat:
 
 ```python
-from tekmar_482 import NativeField, NativeWriteStatus, WritableBlock, celsius_to_dege
+from tekmar_tn4 import NativeField, NativeWriteStatus, WritableBlock, celsius_to_dege
 
 query = NativeBlockQuery(peer, WritableBlock.HEATING_SETPOINTS)
 result = await stream.write_block(
@@ -409,7 +412,7 @@ if result.status is NativeWriteStatus.DIFFERENT and result.readback is not None:
 ```
 
 Values are native wire units, not universally degrees or percentages.
-Use `tekmar-482 write-fields` offline to list the known block and field
+Use `tekmar-tn4 write-fields` offline to list the known block and field
 names; the catalog is not a device capability advertisement. A missing
 support bit or incomplete positional source prevents a write. An unchanged
 value never sends an update. Only the requested fields are compared on
@@ -438,8 +441,8 @@ ACK alone cannot. Use `--raw` explicitly for a Raw edit without this
 gateway-side comparison. Neither path automatically repeats the update.
 
 ```bash
-tekmar-482 write-fields 0x05
-tekmar-482 write-block 2 0x12 3 0x05 wake=40 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 write-fields 0x05
+tekmar-tn4 write-block 2 0x12 3 0x05 wake=40 --tcp 192.0.2.10:3001 --json
 ```
 
 For a thermostat, use `set-thermostat-target` or
@@ -447,7 +450,7 @@ For a thermostat, use `set-thermostat-target` or
 to edit a stored slot in physical units. Both default to preview. For example:
 
 ```bash
-tekmar-482 set-thermostat-target 2 0x12 3 heat wake 21.5 --tcp 192.0.2.10:3001
+tekmar-tn4 set-thermostat-target 2 0x12 3 heat wake 21.5 --tcp 192.0.2.10:3001
 ```
 
 `ThermostatTargetChange(ThermostatTarget.HEAT, TargetSlot.WAKE, 21.5)`
@@ -463,9 +466,9 @@ To read a single block without interrupting Normal operation (addresses
 below are examples):
 
 ```bash
-tekmar-482 read-block 2 0x12 3 0x71 --tcp 192.0.2.10:3001 --json
-tekmar-482 read-block 2 0x12 3 0x38 --selector 3 --tcp 192.0.2.10:3001 --json
-tekmar-482 read-block 2 0x12 3 0x00 --also-node 5 7 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-block 2 0x12 3 0x71 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-block 2 0x12 3 0x38 --selector 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-block 2 0x12 3 0x00 --also-node 5 7 --tcp 192.0.2.10:3001 --json
 ```
 
 `await BridgeManagement(client).read_block(port, query)` returns the peer's
@@ -520,8 +523,8 @@ returned by native discovery. The first command only reads; the second previews
 a mode change. One capture reader can watch multiple thermostats.
 
 ```bash
-tekmar-482 watch-climate --device 2 0x12 3 --device 2 0x12 4 --duration 60 --tcp 192.0.2.10:3001
-tekmar-482 set-climate-mode 2 0x12 3 heat --tcp 192.0.2.10:3001
+tekmar-tn4 watch-climate --device 2 0x12 3 --device 2 0x12 4 --duration 60 --tcp 192.0.2.10:3001
+tekmar-tn4 set-climate-mode 2 0x12 3 heat --tcp 192.0.2.10:3001
 ```
 
 `watch_climate(stream, paths, on_change=callback)` runs until cancellation or
@@ -603,7 +606,7 @@ use the separate `state.line_report(path, LineReportKind.WWSD)` for that.
 ### Thermostat sensors
 
 ```bash
-tekmar-482 read-sensors 2 0x12 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-sensors 2 0x12 3 --tcp 192.0.2.10:3001 --json
 ```
 
 This read-only command identifies the thermostat before querying its room
@@ -638,7 +641,7 @@ observations or setup needed by other features.
 ### Boiler, mixing and tank status
 
 ```bash
-tekmar-482 read-water 0 3 --duration 60 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-water 0 3 --duration 60 --tcp 192.0.2.10:3001 --json
 ```
 
 `read-water` stays in Normal mode by default. It asks each
@@ -686,7 +689,7 @@ A staged boiler reports separate available and operating stage masks; a heat
 pump reports counts, and a modulating boiler reports actual modulation.
 The advertised count is not a physical inventory. Mixing capability reports
 are separate from measurements, and a mixing command is not a measurement.
-See the [plant output layouts](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tn4-frames.md#plant-output-subtypes)
+See the [plant output layouts](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tn4-frames.md#plant-output-subtypes)
 for definitions and the fields that remain raw.
 
 `state.plant_registers(path)` and `read_water(...).plant_configurations`
@@ -718,7 +721,7 @@ nodes 1 through 24, a stage bit and a raw output level (0 through 127,
 not a percentage):
 
 ```bash
-tekmar-482 stage-command start-purge 3 0xab --nodes 1 16 24 --stage 1 --output-level 117 --json
+tekmar-tn4 stage-command start-purge 3 0xab --nodes 1 16 24 --stage 1 --output-level 117 --json
 ```
 
 This preview does not connect. Add `--confirm` and a transport for an
@@ -730,7 +733,7 @@ observe actual plant telemetry separately. A link ACK does not confirm
 that any selected device acted.
 
 ```python
-from tekmar_482 import StageCommand, StageSelection
+from tekmar_tn4 import StageCommand, StageSelection
 
 selection = StageSelection.from_nodes(0xAB, (1, 16, 24), stage=1, output_level=117)
 tx = await manager.send_stage_command(3, StageCommand.START_PURGE, selection)
@@ -749,7 +752,7 @@ Build an exact frame with the corresponding `NativeMessage` constructor,
 supplying the native source and priority. For example, this **encodes only**:
 
 ```python
-from tekmar_482 import NativeAddress, NativeMessage
+from tekmar_tn4 import NativeAddress, NativeMessage
 
 frame = NativeMessage.cycle_length_request(
     3, 0x20, source=NativeAddress(0x43, 7), priority=2,
@@ -779,10 +782,10 @@ to its master, not its members. The 033 timer can own up to four
 separate system schedules. For example:
 
 ```bash
-tekmar-482 read-schedule 2 0x12 3 --tcp 192.0.2.10:3001 --json
-tekmar-482 read-schedule 2 0x12 3 --channel cool --tcp 192.0.2.10:3001
-tekmar-482 read-schedule 1 0x14 5 --system 2 --tcp 192.0.2.10:3001
-tekmar-482 write-schedule 2 0x12 3 occupied monday 07:30 --tcp 192.0.2.10:3001
+tekmar-tn4 read-schedule 2 0x12 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-schedule 2 0x12 3 --channel cool --tcp 192.0.2.10:3001
+tekmar-tn4 read-schedule 1 0x14 5 --system 2 --tcp 192.0.2.10:3001
+tekmar-tn4 write-schedule 2 0x12 3 occupied monday 07:30 --tcp 192.0.2.10:3001
 ```
 
 `write-schedule` previews by default. Use the **displayed** event name;
@@ -798,7 +801,7 @@ thermostat's mode as a side effect.
 from calendar import Day
 from datetime import time
 
-from tekmar_482 import ScheduleChange, ScheduleEvent, ScheduleTarget, read_weekly_schedule
+from tekmar_tn4 import ScheduleChange, ScheduleEvent, ScheduleTarget, read_weekly_schedule
 
 target = ScheduleTarget(peer)
 week = await read_weekly_schedule(stream, port, target, source=source)
@@ -832,14 +835,14 @@ Named weekday edits through `write-block` also identify their target first.
 Use setup block `0x0f` to assign a capable device its own zone schedule
 (`heating_schedule_id=1`) or a shared role. These changes are separate from
 editing event times; the client refuses setup rewrites that could silently
-demote a master. See the [native schedule reference](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tn4-frames.md#weekly-schedules).
+demote a master. See the [native schedule reference](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tn4-frames.md#weekly-schedules).
 
 Use `configure-schedule` to change an assignment or format, optionally with
 one or more event times in the resulting format. For example, preview
 starting a local two-event schedule on an identified device:
 
 ```bash
-tekmar-482 configure-schedule 2 0x12 3 --binding zone --cycle seven_day \
+tekmar-tn4 configure-schedule 2 0x12 3 --binding zone --cycle seven_day \
   --events 2 --time occupied monday 07:30 --time unoccupied monday 22:00 \
   --tcp 192.0.2.10:3001 --json
 ```
@@ -874,7 +877,7 @@ unsent blocks. The client does not roll back or replay an edit.
 Select the application and the exact stored field to edit a 161 or 162:
 
 ```bash
-tekmar-482 set-setpoint-target 1 0x31 7 dhw wake_occupied 55 --tcp 192.0.2.10:3001
+tekmar-tn4 set-setpoint-target 1 0x31 7 dhw wake_occupied 55 --tcp 192.0.2.10:3001
 ```
 
 The five fields are `wake_occupied`, `unoccupied_sleep`, `away`, `wake`, and
@@ -894,7 +897,7 @@ other applications are not established. This edit does not send a group
 enable, change the application, or activate a schedule.
 
 ```python
-from tekmar_482 import SetpointApplication, SetpointSlot, SetpointTargetChange
+from tekmar_tn4 import SetpointApplication, SetpointSlot, SetpointTargetChange
 
 change = SetpointTargetChange(SetpointApplication.DHW, SetpointSlot.WAKE_OCCUPIED, 55)
 preview = await manager.write_setpoint_target(port, address, change)
@@ -915,7 +918,7 @@ configuration, including melt/storm group IDs, runtimes and slab targets.
 A complete target report can construct a native setpoint update:
 
 ```python
-from tekmar_482 import SnowmeltBlock, SnowmeltSetpoint
+from tekmar_tn4 import SnowmeltBlock, SnowmeltSetpoint
 
 query = NativeBlockQuery(peer, SnowmeltBlock.IDLE_SETPOINT)
 async with asyncio.timeout(20):
@@ -952,10 +955,10 @@ Both `read-device` and active `dump` use the configuration they already
 read from an identified snowmelt controller to request live telemetry.
 
 ```bash
-tekmar-482 read-status snowmelt 2 0x12 3 --keys 19221b --tcp 192.0.2.10:3001 --json
-tekmar-482 read-status snowmelt 2 0x12 3 --all-keys --tcp 192.0.2.10:3001 --json
-tekmar-482 read-status clock 2 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
-tekmar-482 read-status master 2 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-status snowmelt 2 0x12 3 --keys 19221b --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-status snowmelt 2 0x12 3 --all-keys --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-status clock 2 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-status master 2 --tcp 192.0.2.10:3001 --json
 ```
 
 Other services are `outdoor`, `wwsd`, `zone-sync`, `io-discovery`,
@@ -1005,9 +1008,9 @@ unsolicited changes are separate from block reads. For example, with
 reporter `0x12:3` on port 2 and I/O payload address `0x43:0xa5`:
 
 ```bash
-tekmar-482 read-status io-discovery 2 0x43 0xa5 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
-tekmar-482 read-status io-channel 2 0x43 0xa5 7 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
-tekmar-482 read-device 2 0x12 3 --io-endpoint 0x43 0xa5 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-status io-discovery 2 0x43 0xa5 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-status io-channel 2 0x43 0xa5 7 --peer 0x12 3 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 read-device 2 0x12 3 --io-endpoint 0x43 0xa5 --tcp 192.0.2.10:3001 --json
 ```
 
 Keep both I/O address bytes exactly as reported; do not convert the node
@@ -1023,7 +1026,7 @@ an observed or explicit I/O endpoint.
 Start a live watch of a known endpoint without waiting for an I/O change:
 
 ```bash
-tekmar-482 watch-native --io-endpoint 2 0x12 3 0x43 0xa5 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 watch-native --io-endpoint 2 0x12 3 0x43 0xa5 --tcp 192.0.2.10:3001 --json
 ```
 
 The first three fields are the reporting path, not the payload endpoint.
@@ -1106,8 +1109,8 @@ no retries. There is no timer poll. The final summary shows unanswered
 blocks, link outcomes and which keys the latest status requests received.
 
 ```bash
-tekmar-482 watch-native --port 0 --port 2 --duration 60 --tcp 192.0.2.10:3001 --json
-tekmar-482 watch-native --device 0 0x14 6 --device 2 0x12 3 --duration 60 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 watch-native --port 0 --port 2 --duration 60 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 watch-native --device 0 0x14 6 --device 2 0x12 3 --duration 60 --tcp 192.0.2.10:3001 --json
 ```
 
 Schedule-capable devices read their local assignment first. A 033 timer
@@ -1182,7 +1185,7 @@ can wait on its coalesced revisions:
 ```python
 import asyncio
 
-from tekmar_482 import GatewayEndpoint, NativeMonitor
+from tekmar_tn4 import GatewayEndpoint, NativeMonitor
 
 monitor = NativeMonitor(GatewayEndpoint.tcp("192.0.2.10", 3001))
 async with asyncio.TaskGroup() as tasks:
@@ -1275,7 +1278,7 @@ specifies a setpoint-group enable, not a write to an individual zone's
 operating state. Preview the actual group and frame first:
 
 ```bash
-tekmar-482 set-snowmelt-group 0 0x14 6 melt on --tcp 192.0.2.10:3001 --json
+tekmar-tn4 set-snowmelt-group 0 0x14 6 melt on --tcp 192.0.2.10:3001 --json
 ```
 
 The command reads the product, application and configured zone. It requests
@@ -1352,10 +1355,10 @@ These commands preview the exact native frame offline. Sending requires
 `--confirm`, a transport and an explicit list of physical ports:
 
 ```bash
-tekmar-482 network-init --ports 2 --json
-tekmar-482 set-clock 2030-07-15T00:30 --dst --ports 0 2 --json
-tekmar-482 set-group 4 on --ports 1 --json
-tekmar-482 set-zone-sync --cycle 0 --purge on --target outdoor-reset --ports 2 --json
+tekmar-tn4 network-init --ports 2 --json
+tekmar-tn4 set-clock 2030-07-15T00:30 --dst --ports 0 2 --json
+tekmar-tn4 set-group 4 on --ports 1 --json
+tekmar-tn4 set-zone-sync --cycle 0 --purge on --target outdoor-reset --ports 2 --json
 ```
 
 `LineBroadcast.clock(...)`, `.group(...)`, `.zone_sync(...)` and `.scene(...)`
@@ -1391,7 +1394,7 @@ edit. Use the numbers **1 through 8** printed on user switches. Preview the
 exact frame and the physical lines it would reach without opening a connection:
 
 ```bash
-tekmar-482 select-scene 6 --ports 0 2 --json
+tekmar-tn4 select-scene 6 --ports 0 2 --json
 ```
 
 To transmit, add an endpoint and `--confirm`. There is one attempt per
@@ -1400,7 +1403,7 @@ port was not link-acknowledged. An ACK does **not** mean every device on a
 line acted. The Python equivalent in an active Normal session is:
 
 ```python
-from tekmar_482 import BridgeManagement, NativeAddress, NativeScene, SceneSelection
+from tekmar_tn4 import BridgeManagement, NativeAddress, NativeScene, SceneSelection
 
 selection = SceneSelection(NativeScene.TEMPORARY_OCCUPIED, (0, 2), NativeAddress(0, 0))
 results = await selection.send(BridgeManagement(client))
@@ -1417,11 +1420,11 @@ To inspect one device's participation and response settings, read block
 Only supported slots are reported. To preview a change to one such slot:
 
 ```bash
-tekmar-482 scene-response 2 0x12 3 4 schedule --tcp 192.0.2.10:3001 --json
+tekmar-tn4 scene-response 2 0x12 3 4 schedule --tcp 192.0.2.10:3001 --json
 ```
 
 Adding `--confirm` edits the device and reads the field back. It does not
-activate the scene. See the [wire IDs, durations and response table](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/tn4-frames.md#system-scenes).
+activate the scene. See the [wire IDs, durations and response table](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tn4-frames.md#system-scenes).
 
 ### Installation and updates
 
@@ -1439,7 +1442,7 @@ same archive writer for compatibility with older uv installers. The build
 stages the image only while creating the archive.
 Use the flash installer for development hardware and persistent deployment.
 To test a local revision, run the bundled CLI directly from the sdist:
-`uvx --from 'dist/tekmar_482-0.1.0.tar.gz[serial]' tekmar-482 update --serial "$PORT"`.
+`uvx --from 'dist/tekmar_tn4-0.1.0.tar.gz[serial]' tekmar-tn4 update --serial "$PORT"`.
 An already-current custom build is not rewritten.
 For an older custom protocol without target identity, enter ROM ISP with
 the matching tool or the hardware Test button. Confirm the hardware lot
@@ -1447,15 +1450,15 @@ before choosing an image.
 
 ```bash
 # A custom dev image is running. This may replace an unversioned build.
-tekmar-482 install --confirm --serial /dev/ttyUSB0
+tekmar-tn4 install --confirm --serial /dev/ttyUSB0
 # For initial conversion from stock, enter ROM ISP with the hardware Test
 # button first; only use this on the supported LPC2146 board.
-tekmar-482 install --confirm --from-rom --serial /dev/ttyUSB0
+tekmar-tn4 install --confirm --from-rom --serial /dev/ttyUSB0
 # Only for unidentified flash: verify the lot and select its physical board.
 # For early lots use --target 482-early instead.
-tekmar-482 install --confirm --from-rom --target 482-late --serial /dev/ttyUSB0
+tekmar-tn4 install --confirm --from-rom --target 482-late --serial /dev/ttyUSB0
 # Install the bundled build unless the running custom build matches it.
-tekmar-482 update --serial /dev/ttyUSB0
+tekmar-tn4 update --serial /dev/ttyUSB0
 ```
 
 Use `auto_update=True` or `--auto-update` to check on connection. If an
@@ -1470,7 +1473,7 @@ The sdist includes both flash binaries at the same pinned firmware revision;
 no download or Rust build is needed to install from it. A matching current
 image is started without erasing.
 Unidentified flash requires explicit target confirmation and a known mismatch
-cannot be overridden. The separate [485 MCU management image](https://github.com/jameshilliard/tekmar-482-firmware/blob/master/docs/485-uart.md)
+cannot be overridden. The separate [485 MCU management image](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/485-uart.md)
 is a bench build: it is neither bundled nor an automatic installation target. Images identify their
 intended hardware; the shared LPC2146 part ID does not identify the PCB.
 `--vendor` never probes or programs ROM. Flashing verifies the ROM part ID, page checksums,
@@ -1489,16 +1492,16 @@ read-only capabilities probe is repeated, never an unacknowledged write.
 ## Vendor client
 
 The following tRPC API and push controller are for stock firmware, not the
-native frame stream. `Tekmar482Client` is the low-level vendor-only client.
+native frame stream. `TekmarTn4Client` is the low-level vendor-only client.
 
 ```python
 import asyncio
 
-from tekmar_482 import Tekmar482Client
+from tekmar_tn4 import TekmarTn4Client
 
 
 async def main() -> None:
-    async with Tekmar482Client.serial("/dev/serial/by-id/usb-adapter") as client:
+    async with TekmarTn4Client.serial("/dev/serial/by-id/usb-adapter") as client:
         await client.request_firmware_revision()
         message = await client.read_message(timeout=5)
         print(message)
@@ -1510,7 +1513,7 @@ asyncio.run(main())
 For a raw TCP serial bridge:
 
 ```python
-async with Tekmar482Client.tcp("192.0.2.10", 3001) as client:
+async with TekmarTn4Client.tcp("192.0.2.10", 3001) as client:
     addresses = await client.get_inventory_addresses(timeout=10)
 ```
 
@@ -1537,7 +1540,7 @@ after the disable was sent, restoration can take up to another five seconds
 For a serialx socket URL:
 
 ```python
-async with Tekmar482Client.serial_url("socket://192.0.2.10:3001") as client:
+async with TekmarTn4Client.serial_url("socket://192.0.2.10:3001") as client:
     await client.request_protocol_version()
 ```
 
@@ -1573,19 +1576,19 @@ write. Those need their own reply, terminator, or a fresh session on a known
 quiescent gateway. A timed-out write may already have been applied; the
 library does not retry it automatically.
 
-`Tekmar482Client` uses a `Tekmar482Session` internally. The session owns the
+`TekmarTn4Client` uses a `TekmarTn4Session` internally. The session owns the
 single packet reader for the serial/TCP stream, matches request/response calls,
 and keeps unsolicited tRPC messages available for monitors or report consumers:
 
 ```python
-async with Tekmar482Client.tcp("192.0.2.10", 3001) as client:
+async with TekmarTn4Client.tcp("192.0.2.10", 3001) as client:
     async with client.reports() as reports:
         await client.set_reporting_state(enabled=True)
         async for message in reports:
             print(message)
 ```
 
-The lower-level `Tekmar482Session` can also be used directly with any
+The lower-level `TekmarTn4Session` can also be used directly with any
 `PacketTransport` implementation when building integrations that need custom
 lifecycle or reconnect handling.
 
@@ -1670,7 +1673,7 @@ Humidity measurement and minimum/maximum humidity setpoints use independent
 device attribute bits. When attributes are unavailable, a humidity-capable model
 can indicate measurement support, but does not establish either setpoint.
 
-`Tekmar482Controller` owns the Home Assistant-style lifecycle: connect, disable
+`TekmarTn4Controller` owns the Home Assistant-style lifecycle: connect, disable
 reporting during discovery, seed an initial runtime snapshot, enable reports,
 apply live reports to state, and reconnect if the stream drops. On reconnect
 it repeats discovery, reapplies the configured setback setting (if any), and
@@ -1724,11 +1727,11 @@ controller clears other slots that may have changed.
 ```python
 import asyncio
 
-from tekmar_482 import GatewayEndpoint, Tekmar482Controller
+from tekmar_tn4 import GatewayEndpoint, TekmarTn4Controller
 
 
 async def main() -> None:
-    controller = Tekmar482Controller(GatewayEndpoint.tcp("192.0.2.10", 3001))
+    controller = TekmarTn4Controller(GatewayEndpoint.tcp("192.0.2.10", 3001))
 
     def updated(data):
         runtime = data.device_runtime(1201)
@@ -1771,8 +1774,8 @@ setpoint devices, and snowmelt controllers.
 Tests and offline tools can replay scripted protocol traces without hardware:
 
 ```python
-from tekmar_482 import (
-    Tekmar482Client,
+from tekmar_tn4 import (
+    TekmarTn4Client,
     TraceReplayTransport,
     TraceStep,
     TrpcMethod,
@@ -1793,7 +1796,7 @@ transport = TraceReplayTransport(
     ]
 )
 
-async with Tekmar482Client(transport) as client:
+async with TekmarTn4Client(transport) as client:
     print(await client.request_response(TrpcMethod.PROTOCOL_VERSION))
 ```
 
@@ -1810,12 +1813,12 @@ device actions on the same connection. Cancel the monitor task when unloading
 the entry. The monitor does not flash the gateway or change its bridge mode.
 
 For explicitly selected stock firmware, create a
-`Tekmar482Controller` during config-entry setup and use its callbacks to feed a
+`TekmarTn4Controller` during config-entry setup and use its callbacks to feed a
 push-only `DataUpdateCoordinator`:
 
 ```python
-client = Tekmar482Client.tcp("192.0.2.10", 3001)
-controller = Tekmar482Controller(client)
+client = TekmarTn4Client.tcp("192.0.2.10", 3001)
+controller = TekmarTn4Controller(client)
 controller.add_listener(coordinator.async_set_updated_data)
 snapshot = await controller.start()
 ```
@@ -1824,23 +1827,23 @@ For setup validation and one-shot inspection, integrations can still perform a
 direct discovery/runtime poll:
 
 ```python
-async with Tekmar482Client.tcp("192.0.2.10", 3001) as client:
+async with TekmarTn4Client.tcp("192.0.2.10", 3001) as client:
     discovery = await client.discover()
     snapshot = await client.poll_runtime(discovery)
 ```
 
 ## CLI
 
-The package installs a `tekmar-482` command:
+The package installs a `tekmar-tn4` command:
 
 ```bash
-tekmar-482 gateway-info --tcp 192.0.2.10:3001
-tekmar-482 timing --tcp 192.0.2.10:3001 --json
-tekmar-482 discover --tcp 192.0.2.10:3001 --json
-tekmar-482 dump --tcp 192.0.2.10:3001 --json
-tekmar-482 dump --serial /dev/serial/by-id/usb-adapter
-tekmar-482 monitor --tcp 192.0.2.10:3001
-tekmar-482 --vendor request DeviceType address=1001 --tcp 192.0.2.10:3001 --json
+tekmar-tn4 gateway-info --tcp 192.0.2.10:3001
+tekmar-tn4 timing --tcp 192.0.2.10:3001 --json
+tekmar-tn4 discover --tcp 192.0.2.10:3001 --json
+tekmar-tn4 dump --tcp 192.0.2.10:3001 --json
+tekmar-tn4 dump --serial /dev/serial/by-id/usb-adapter
+tekmar-tn4 monitor --tcp 192.0.2.10:3001
+tekmar-tn4 --vendor request DeviceType address=1001 --tcp 192.0.2.10:3001 --json
 ```
 
 On custom firmware advertising `LINK_TIMING`, `timing` reports the
@@ -1859,7 +1862,7 @@ be answered with the active slot.
 Direct serial usage requires the optional serial extra:
 
 ```bash
-tekmar-482 gateway-info --serial /dev/serial/by-id/usb-adapter
+tekmar-tn4 gateway-info --serial /dev/serial/by-id/usb-adapter
 ```
 
 ## Development checks

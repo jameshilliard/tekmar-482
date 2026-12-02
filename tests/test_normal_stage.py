@@ -3,17 +3,17 @@ import json
 import unittest
 from io import StringIO
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeManagement,
     FailureReason,
     ProtocolError,
     StageCommand,
     StageSelection,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxResult,
     TxStatus,
 )
-from tekmar_482.cli import CliError, build_parser, run
+from tekmar_tn4.cli import CliError, build_parser, run
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -68,7 +68,7 @@ class NormalStageTests(unittest.IsolatedAsyncioTestCase):
         for caps in ("0401f04b54070005bf7e", "0401f04b54070105bffe"):
             with self.subTest(caps=caps):
                 script = Script((_CAP, caps))
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     manager = BridgeManagement(client)
                     with self.assertRaisesRegex(ValueError, "requires a physical port"):
                         await manager.send_stage_command(
@@ -98,7 +98,7 @@ class NormalStageTests(unittest.IsolatedAsyncioTestCase):
                     (_CAP, _SUPPORT),
                     (_UPDATE + _KEY, f"{_ADMIT}{_KEY} {_END}03{end}"),
                 )
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     result = await BridgeManagement(client).send_stage_command(
                         3,
                         StageCommand.START_PURGE,
@@ -110,7 +110,7 @@ class NormalStageTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client, asyncio.timeout(5):
+        async with TekmarTn4Client(wire) as client, asyncio.timeout(5):
             manager = BridgeManagement(client)
             first = asyncio.create_task(
                 manager.send_stage_command(3, StageCommand.START_PURGE, _NODES),

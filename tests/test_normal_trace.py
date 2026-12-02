@@ -4,7 +4,7 @@ import struct
 import unittest
 from io import StringIO
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeManagement,
     ConnectionClosedError,
     GatewayTraceGap,
@@ -13,23 +13,23 @@ from tekmar_482 import (
     NormalTraceState,
     ProtocolError,
     RxFlag,
-    Tekmar482Client,
+    TekmarTn4Client,
     TraceOrigin,
     TracePacket,
     TraceRx,
     TraceTx,
     TrpcPacket,
 )
-from tekmar_482.cli import build_parser, run
-from tekmar_482.packet import Packet
-from tekmar_482.raw import (
+from tekmar_tn4.cli import build_parser, run
+from tekmar_tn4.packet import Packet
+from tekmar_tn4.raw import (
     CaptureGap,
     FailureReason,
     InvalidCapture,
     InvalidReason,
     decode_raw_packet,
 )
-from tekmar_482.tpck import serialize
+from tekmar_tn4.tpck import serialize
 
 from .test_bridge import listen, management
 from .test_management import Script
@@ -115,7 +115,7 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
             ("0401f04b5401000507", "unsupported custom bridge wire version"),
         ):
             script = Script(("0101f04b54", caps))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaisesRegex(ProtocolError, reason):
                     async with BridgeManagement(client).trace():
                         self.fail("unexpected trace")
@@ -131,7 +131,7 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
             ("010bf04b54", state),
         )
         ready = asyncio.Event()
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             management = BridgeManagement(client)
 
             async def debugger() -> None:
@@ -163,7 +163,7 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
             ("000bf04b5400", "030bf04b5400"),
             ("010bf04b54", "040bf04b5400" + counters),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             assert await manager.trace_state() == NormalTraceState(
                 17,
@@ -188,7 +188,7 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
                     "040bf04b5400" + struct.pack("<5Q", last, 0, 0, 0, 0).hex(),
                 ),
             )
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 manager = BridgeManagement(client)
                 if last < high:
                     with self.assertRaisesRegex(ProtocolError, "decreased"):
@@ -205,7 +205,7 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
             ("0101f04b54", "0401f04b5407000507"),
             ("010bf04b54", "040bf04b54" + "00" * 21),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             with self.assertRaisesRegex(ProtocolError, "diagnostic length"):
                 await BridgeManagement(client).trace_state()
 
@@ -215,7 +215,7 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
             ("010bf04b54", "040bf04b54" + "00" * 41),
             ("000bf04b5401", "030bf04b5401"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             with self.assertRaises(ConnectionClosedError):
                 async with BridgeManagement(client).trace([0]):
                     await client.close()

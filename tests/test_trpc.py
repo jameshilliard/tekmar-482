@@ -1,8 +1,8 @@
 import unittest
 
-from tekmar_482.exceptions import ProtocolError
-from tekmar_482.packet import TYPE_TRPC, Packet
-from tekmar_482.trpc import (
+from tekmar_tn4.exceptions import ProtocolError
+from tekmar_tn4.packet import TYPE_TRPC, Packet
+from tekmar_tn4.trpc import (
     METHOD_SPECS,
     ResponseMatch,
     SetbackSetpointFields,

@@ -6,7 +6,7 @@ from calendar import Day
 from datetime import time
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     FailureReason,
@@ -20,10 +20,10 @@ from tekmar_482 import (
     ScheduleChange,
     ScheduleEvent,
     ScheduleTarget,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxStatus,
 )
-from tekmar_482.cli import build_parser, run
+from tekmar_tn4.cli import build_parser, run
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -79,7 +79,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
             _CAP,
             read(0x13, bytes.fromhex("603030")),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             result = await BridgeManagement(client).write_schedule_time(
                 1,
                 ScheduleTarget(target),
@@ -104,7 +104,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(code=code, report=report):
                 script = Script(_CAP, peer(_OLD), _CAP, edit(code), _CAP, report)
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     result = await BridgeManagement(client).write_block(
                         2,
                         _QUERY,
@@ -135,7 +135,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
             ("000002", NativeWriteStatus.LINK_FAILED, TxStatus.FAILED),
         ):
             script = Script(_CAP, peer(_OLD), _CAP, edit(code))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 result = await BridgeManagement(client).write_block(
                     2,
                     _QUERY,
@@ -154,7 +154,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
             (_NEW, False, NativeWriteStatus.UNCHANGED),
         ):
             script = Script(_CAP, peer(frame))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 result = await BridgeManagement(client).write_block(
                     2,
                     _QUERY,
@@ -175,7 +175,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
             "0503ff",
         ):
             script = Script(_CAP, peer(_OLD), _CAP, edit(invalid))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaises(ProtocolError):
                     await BridgeManagement(client).write_block(
                         2,
@@ -185,7 +185,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
                     )
             assert not script.rows
         for caps in ("0401f04b54070005ff", "0401f04b54070105bf01", "0400000000"):
-            async with Tekmar482Client(Script((_CAP[0], caps))) as client:
+            async with TekmarTn4Client(Script((_CAP[0], caps))) as client:
                 with self.assertRaisesRegex(ProtocolError, "does not support"):
                     await BridgeManagement(client).write_block(
                         2,
@@ -198,7 +198,7 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client:
+        async with TekmarTn4Client(wire) as client:
             first, second = BridgeManagement(client), BridgeManagement(client)
             task = asyncio.create_task(
                 first.write_block(2, _QUERY, _CHANGES, preview=False),
@@ -240,11 +240,11 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         script = Script(_CAP, peer(_OLD))
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             gateway = MagicMock(spec=BridgeClient)
             gateway.normal.return_value.__aenter__.return_value = client
             out = io.StringIO()
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = gateway
                 assert await run(args, stdout=out) == 0
             assert json.loads(out.getvalue())["status"] == "preview"

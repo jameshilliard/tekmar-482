@@ -2,7 +2,7 @@ import unittest
 from collections import deque
 from unittest.mock import patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeCapabilities,
     BridgeFeature,
     BridgeManagement,
@@ -12,10 +12,10 @@ from tekmar_482 import (
     NullTransport,
     PortTransmitTiming,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     TransmitTimingMiss,
 )
-from tekmar_482.packet import TYPE_TRPC, Packet
+from tekmar_tn4.packet import TYPE_TRPC, Packet
 
 
 class Script(NullTransport):
@@ -46,7 +46,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
                         "0414f04b540440000000000000000000000000000000",
                     ),
                 )
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     manager = BridgeManagement(client)
                     assert await manager.capabilities() == BridgeCapabilities(
                         7,
@@ -79,7 +79,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
             ("0114f04b5401", "0414f04b540000000000000000000000000000000000"),
             ("0114f04b5401", "0414f04b540101000000000000000000000001000000"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             with self.assertRaisesRegex(ValueError, "invalid tN4 port"):
                 await manager.port_transmit_timing(5)
@@ -106,7 +106,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
             (request, "0406f04b540df04b5401"),
             (request, "040df04b5402421e"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             with self.assertRaises(ValueError):
                 await manager.request_identity(NativePath(2, 0x42, 0))
@@ -118,7 +118,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
         assert not script.rows
 
     async def test_timeout_is_not_stock_identification(self) -> None:
-        async with Tekmar482Client(Script()) as client:
+        async with TekmarTn4Client(Script()) as client:
             with patch.object(client.session, "request_response", return_value=None):
                 with self.assertRaises(TimeoutError):
                     await BridgeManagement(client).enter_update_mode()
@@ -135,7 +135,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
             caps,
             ("0005f04b54", "0305f04b54"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             management = BridgeManagement(client)
             assert await management.capabilities() == BridgeCapabilities(
                 7,
@@ -155,7 +155,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
             "0401f04b5407000500",
         ):
             script = Script(("0101f04b54", response))
-            async with Tekmar482Client(script) as client:
+            async with TekmarTn4Client(script) as client:
                 with self.assertRaises(ProtocolError):
                     await BridgeManagement(client).enter_update_mode()
             assert not script.rows
@@ -166,7 +166,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
             ("0101f04b54", "0300000000 0401f04b5407000502"),
             ("0005f04b54", "0306f04b5404f04b5401 0306f04b5405f04b5401"),
         )
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             management = BridgeManagement(client)
             assert await management.capabilities() is None
             with self.assertRaisesRegex(ProtocolError, "busy"):

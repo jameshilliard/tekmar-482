@@ -41,7 +41,7 @@ class GatewayEndpoint:
             try:
                 from serialx import open_serial_connection  # noqa: PLC0415
             except ImportError as err:
-                msg = "direct serial requires tekmar-482[serial]"
+                msg = "direct serial requires tekmar-tn4[serial]"
                 raise TransportError(msg) from err
             reader, writer = await open_serial_connection(
                 self.address,

@@ -128,7 +128,7 @@ class DeviceAttributes:
 
 @dataclass(frozen=True, slots=True)
 class GatewayInfo:
-    """Static tekmar 482 gateway metadata."""
+    """Static tekmar tN4 gateway metadata."""
 
     firmware_revision: int | None = None
     protocol_version: int | None = None
@@ -139,7 +139,7 @@ _MODEL_FEATURES = {feature.model: feature for feature in DEVICE_FEATURES.values(
 
 @dataclass(frozen=True, slots=True)
 class DiscoveredDevice:
-    """Device discovered behind a tekmar 482 gateway."""
+    """Device discovered behind a tekmar tN4 gateway."""
 
     address: int
     type_code: int | None = None

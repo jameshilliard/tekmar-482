@@ -1,8 +1,8 @@
-"""Exceptions raised by tekmar_482."""
+"""Exceptions raised by tekmar_tn4."""
 
 
 class TekmarError(Exception):
-    """Base class for tekmar_482 errors."""
+    """Base class for tekmar_tn4 errors."""
 
 
 class ProtocolError(TekmarError):

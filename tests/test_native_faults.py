@@ -2,16 +2,16 @@ import asyncio
 import unittest
 from typing import TYPE_CHECKING
 
-from tekmar_482 import NativePath, NativeState, NetworkFault, SensorCircuit
-from tekmar_482.cli import build_parser
-from tekmar_482.cli_native_watch import watch_all_from_args
-from tekmar_482.decoding import decode_network_error, decoded_to_dict
-from tekmar_482.raw import CaptureGap, InvalidCapture, RawDispatcher
+from tekmar_tn4 import NativePath, NativeState, NetworkFault, SensorCircuit
+from tekmar_tn4.cli import build_parser
+from tekmar_tn4.cli_native_watch import watch_all_from_args
+from tekmar_tn4.decoding import decode_network_error, decoded_to_dict
+from tekmar_tn4.raw import CaptureGap, InvalidCapture, RawDispatcher
 
 from .native_fixtures import TEST_PATH, extended_rx, frame, identity
 
 if TYPE_CHECKING:
-    from tekmar_482.packet import Packet
+    from tekmar_tn4.packet import Packet
 
 _MASTER = NativePath(0, TEST_PATH.subnet, 0)
 

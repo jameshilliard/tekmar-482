@@ -1,4 +1,4 @@
-"""Push-oriented controller for a tekmar 482 gateway."""
+"""Push-oriented controller for a tekmar tN4 gateway."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from .state import (
     DEVICE_METADATA_FIELDS,
     AddressRevisions,
     MessageApplyResult,
-    Tekmar482State,
+    TekmarTn4State,
     is_runtime_message,
     is_topology_message,
 )
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import TracebackType
 
-    from .client import Tekmar482Client
+    from .client import TekmarTn4Client
     from .session import ReportSubscription
 
 StateCallback = Callable[[AvailableInfo], None]
@@ -83,15 +83,15 @@ def _notify_listeners[T](listeners: set[Callable[[T], None]], value: T) -> None:
         try:
             listener(value)
         except Exception:
-            LOGGER.exception("tekmar 482 listener %r failed", listener)
+            LOGGER.exception("tekmar tN4 listener %r failed", listener)
 
 
-class Tekmar482Controller:
+class TekmarTn4Controller:
     """Manage discovery, reporting, reconnects, and live state updates."""
 
     def __init__(
         self,
-        client: Tekmar482Client | GatewayEndpoint,
+        client: TekmarTn4Client | GatewayEndpoint,
         *,
         discovery_timeout: float | None = 30,
         poll_timeout: float | None = 2,
@@ -117,7 +117,7 @@ class Tekmar482Controller:
         self.include_setpoint_groups = include_setpoint_groups
         self.setback_enable = setback_enable
         self.mode_refresh_burst_window = max(0.0, mode_refresh_burst_window)
-        self.state: Tekmar482State | None = None
+        self.state: TekmarTn4State | None = None
         self.last_error: BaseException | None = None
         self._state_callbacks: set[StateCallback] = set()
         self._topology_callbacks: set[TopologyCallback] = set()
@@ -196,11 +196,11 @@ class Tekmar482Controller:
 
         return remove
 
-    def device(self, address: int) -> Tekmar482DeviceHandle:
+    def device(self, address: int) -> TekmarTn4DeviceHandle:
         """Return a capability-aware handle for one discovered device."""
-        return Tekmar482DeviceHandle(self, address)
+        return TekmarTn4DeviceHandle(self, address)
 
-    def require_ready_state(self, *, address: int | None = None) -> Tekmar482State:
+    def require_ready_state(self, *, address: int | None = None) -> TekmarTn4State:
         """Return state confirmed on the open connection, never the offline cache."""
         session = self.client.session
         if (
@@ -210,11 +210,11 @@ class Tekmar482Controller:
             or session.reader_error is not None
         ):
             msg = (
-                "tekmar 482 controller has no confirmed state on the current connection"
+                "tekmar tN4 controller has no confirmed state on the current connection"
             )
             raise ConnectionClosedError(msg)
         if not self._inventory_confirmed:
-            msg = "tekmar 482 inventory is being revalidated"
+            msg = "tekmar tN4 inventory is being revalidated"
             raise ConnectionClosedError(msg)
         if (
             address is not None
@@ -259,12 +259,12 @@ class Tekmar482Controller:
             self._running = True
             self._report_task = asyncio.create_task(
                 self._report_loop(),
-                name="tekmar 482 controller report loop",
+                name="tekmar tN4 controller report loop",
             )
             self._notify_state()
             return state.data
 
-    async def _connect(self) -> Tekmar482State:
+    async def _connect(self) -> TekmarTn4State:
         async with self._refresh_lock:
             await self.client.open()
             generation = self.client.session.connection_generation
@@ -343,7 +343,7 @@ class Tekmar482Controller:
         discovery: DiscoveryResult | None,
         *,
         resume_reporting: bool = False,
-    ) -> Tekmar482State:
+    ) -> TekmarTn4State:
         revision = (
             self._topology.revision if discovery is None else self._inventory_revision
         )
@@ -387,7 +387,7 @@ class Tekmar482Controller:
             for message, command in reports.drain_events():
                 self._handle_message(message, command)
         data = poll.reduce(observations, previous)
-        state = Tekmar482State(discovery, data)
+        state = TekmarTn4State(discovery, data)
         # A refresh is not identification; a move during an inventory needs
         # another inventory. Neither may resurrect the old occupant's samples.
         state.invalidate_devices(self._topology.changed_since(revision))
@@ -498,7 +498,7 @@ class Tekmar482Controller:
                         self._handle_message(*event)
                 if self.last_error is not None:
                     raise self.last_error
-                msg = "tekmar 482 report stream ended"
+                msg = "tekmar tN4 report stream ended"
                 raise ConnectionClosedError(msg)
             except asyncio.CancelledError:
                 raise
@@ -553,13 +553,13 @@ class Tekmar482Controller:
         command: TrpcCommand | None = None,
     ) -> None:
         if is_topology_message(message):
-            LOGGER.debug("Received tekmar 482 topology report %s", message)
+            LOGGER.debug("Received tekmar tN4 topology report %s", message)
             _notify_listeners(self._topology_callbacks, message)
             return
 
         if self.state is None:
             LOGGER.debug(
-                "Ignoring tekmar 482 report before state is initialized: %s",
+                "Ignoring tekmar tN4 report before state is initialized: %s",
                 message,
             )
             return
@@ -597,11 +597,11 @@ class Tekmar482Controller:
             self._reporting_disabled()
         result = self.state.apply_message_result(message, command)
         if result is MessageApplyResult.CHANGED:
-            LOGGER.debug("Applied tekmar 482 report %s", message)
+            LOGGER.debug("Applied tekmar tN4 report %s", message)
             self._notify_state()
         elif result is MessageApplyResult.UNSUPPORTED:
             LOGGER.debug(
-                "Ignored unsupported tekmar 482 report %s",
+                "Ignored unsupported tekmar tN4 report %s",
                 message,
             )
 
@@ -649,7 +649,7 @@ class Tekmar482Controller:
         if group not in self._group_tasks:
             self._group_tasks[group] = asyncio.create_task(
                 self._watch_group(group),
-                name=f"tekmar 482 group {group} expiry",
+                name=f"tekmar tN4 group {group} expiry",
             )
 
     async def _stop_observing(self) -> None:
@@ -717,15 +717,15 @@ class Tekmar482Controller:
                 timeout=self.poll_timeout,
             )
         if response is None:
-            msg = f"Timed out refreshing tekmar 482 mode for {address}"
+            msg = f"Timed out refreshing tekmar tN4 mode for {address}"
             raise TimeoutError(msg)
 
 
 @dataclass(frozen=True, slots=True)
-class Tekmar482DeviceHandle:
+class TekmarTn4DeviceHandle:
     """High-level operations for one discovered tekmar device."""
 
-    controller: Tekmar482Controller
+    controller: TekmarTn4Controller
     address: int
 
     @property
@@ -733,7 +733,7 @@ class Tekmar482DeviceHandle:
         """Return static discovery metadata for this device."""
         discovery = self.controller.discovery
         if discovery is None:
-            msg = "tekmar 482 controller has not discovered devices"
+            msg = "tekmar tN4 controller has not discovered devices"
             raise ProtocolError(msg)
         for device in discovery.devices:
             if device.address == self.address:

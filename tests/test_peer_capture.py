@@ -4,7 +4,7 @@ import unittest
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     ConnectionClosedError,
@@ -15,12 +15,12 @@ from tekmar_482 import (
     NativeState,
     NormalPeerCapture,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     discover_native,
     watch_native,
 )
-from tekmar_482.cli import CliError, build_parser, run
-from tekmar_482.packet import Packet
+from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.packet import Packet
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -74,7 +74,7 @@ class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
                 wire.queue_packet(trace(row))
             await restore(wire, tail=True)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as group:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as group:
             group.create_task(gateway())
             async with BridgeManagement(client).peer_capture(
                 [2, 4],
@@ -101,7 +101,7 @@ class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
         for disconnect in (False, True):
             wire = Wire()
             entered = asyncio.Event()
-            async with Tekmar482Client(wire) as client:
+            async with TekmarTn4Client(wire) as client:
 
                 async def listen(ready: asyncio.Event) -> None:
                     async with BridgeManagement(client).peer_capture([4]) as peers:
@@ -125,7 +125,7 @@ class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_firmware_refused_before_touching_mask(self) -> None:
         script = Script(("0101f04b54", "0401f04b54070005bf06"))
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             with self.assertRaisesRegex(ProtocolError, "Normal trace requires"):
                 async with BridgeManagement(client).peer_capture():
                     self.fail("accepted unordered trace")
@@ -207,10 +207,10 @@ class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
 
         parser = build_parser()
         output = StringIO()
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 endpoint = ["--tcp", "localhost:4321", "--json"]
                 with self.assertRaisesRegex(CliError, "link ACKs require"):

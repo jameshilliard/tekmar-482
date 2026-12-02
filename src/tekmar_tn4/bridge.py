@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._bridge_diagnostics import CAPTURE_COUNTERS, PANEL, PORT_DROPS
-from .client import Tekmar482Client
+from .client import TekmarTn4Client
 from .constants import TN4_PORTS
 from .exceptions import (
     ConnectionClosedError,
@@ -57,8 +57,8 @@ def _normal_client(
     transport: PacketTransport,
     *,
     can_reconnect: bool,
-) -> Tekmar482Client:
-    return Tekmar482Client(
+) -> TekmarTn4Client:
+    return TekmarTn4Client(
         transport,
         can_reconnect=can_reconnect,
         reports_configured_mode=True,
@@ -343,7 +343,7 @@ class BridgeClient:
         self,
         *,
         select_mode: bool = True,
-    ) -> AsyncIterator[Tekmar482Client]:
+    ) -> AsyncIterator[TekmarTn4Client]:
         """Borrow the current physical connection for tRPC; it cannot be reopened."""
         async with (
             self._normal_transport(select_mode=select_mode) as transport,
@@ -352,7 +352,7 @@ class BridgeClient:
             yield client
 
     @classmethod
-    def reconnecting_normal(cls, endpoint: GatewayEndpoint) -> Tekmar482Client:
+    def reconnecting_normal(cls, endpoint: GatewayEndpoint) -> TekmarTn4Client:
         """Reopen the running Normal application without provisioning firmware."""
 
         @asynccontextmanager
@@ -403,7 +403,7 @@ class BridgeClient:
         self,
         feed: Callable[[Packet], None],
         fail: Callable[[Exception], None],
-    ) -> Tekmar482Client:
+    ) -> TekmarTn4Client:
         async def receive_control() -> Packet:
             # The tRPC session owns the only physical reader in both modes.
             try:
@@ -414,7 +414,7 @@ class BridgeClient:
                 raise
             return packet
 
-        return Tekmar482Client(
+        return TekmarTn4Client(
             _SessionTransport(receive_control, self._write_packet, self._wire),
             can_reconnect=False,
         )

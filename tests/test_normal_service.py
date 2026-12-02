@@ -1,13 +1,13 @@
 import unittest
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeManagement,
     FailureReason,
     NativeAddress,
     NativeFrame,
     NativeMessage,
     ProtocolError,
-    Tekmar482Client,
+    TekmarTn4Client,
     TxResult,
     TxStatus,
 )
@@ -109,7 +109,7 @@ class NormalServiceTests(unittest.IsolatedAsyncioTestCase):
         assert extended.to_bytes() == tail
         assert NativeFrame(3, 0, tail).decoded["extension_hex"] == "9a"
         script = Script()
-        async with Tekmar482Client(script) as client:
+        async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             for port, msg in (
                 (5, NativeMessage.from_bytes(bytes.fromhex(_MODE))),
@@ -129,7 +129,7 @@ class NormalServiceTests(unittest.IsolatedAsyncioTestCase):
         for caps in ("0401f04b54070005bffe", "0401f04b54070105bffe01"):
             with self.subTest(caps=caps):
                 script = Script((_CAP, caps))
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     with self.assertRaisesRegex(ProtocolError, "does not support"):
                         await BridgeManagement(client).send_service_frame(
                             3,
@@ -152,7 +152,7 @@ class NormalServiceTests(unittest.IsolatedAsyncioTestCase):
                     (_CAP, _SUPPORT),
                     (f"0016f04b54{key}", f"0316f04b54{key} 0216f04b5403{terminal}"),
                 )
-                async with Tekmar482Client(script) as client:
+                async with TekmarTn4Client(script) as client:
                     frame = NativeMessage.cycle_length_request(
                         3,
                         0x20,

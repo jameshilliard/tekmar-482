@@ -8,7 +8,7 @@ from io import StringIO
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
-from tekmar_482 import (
+from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     CaptureGap,
@@ -24,19 +24,19 @@ from tekmar_482 import (
     ProtocolError,
     SnowmeltGroups,
     StatusRequest,
-    Tekmar482Client,
+    TekmarTn4Client,
     ThermostatMode,
     watch_climate,
     watch_native,
 )
-from tekmar_482.cli import CliError, build_parser, run
+from tekmar_tn4.cli import CliError, build_parser, run
 
 from .native_fixtures import TEST_PATH, block, frame, identity
 from .test_normal_block import Wire
 from .test_peer_capture import restore, start, trace
 
 if TYPE_CHECKING:
-    from tekmar_482 import NativeState
+    from tekmar_tn4 import NativeState
 
 _CAP = "0101f04b54"
 _SUPPORT = "0401f04b54070005bf2e"  # Ordered active reads without subnet discovery.
@@ -120,7 +120,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             wire.feed("0210f04b54 030100")
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 result = await watch_native(
@@ -165,7 +165,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             wire.feed("0210f04b54 030100")
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 result = await watch_native(
@@ -215,7 +215,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             wire.queue_packet(record(block(0x17, bytes.fromhex("0703ab05"))))
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 answer = await watch_native(
@@ -266,7 +266,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             plant_report(wire, identity(product, path=moved))
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([1, 2, 3]) as link:
                 result = await watch_native(link, ports=[2, 3], duration=0.23)
@@ -315,7 +315,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_background_block_read_waits_its_turn_on_the_same_port(self) -> None:
         wire = Wire()
-        async with Tekmar482Client(wire) as client:
+        async with TekmarTn4Client(wire) as client:
             manager = BridgeManagement(client)
             async with client.session.normal_edit_locks[3]:
                 waiting = asyncio.create_task(
@@ -389,7 +389,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             await admit_read(wire, remaining)
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session(paths) as link:
                 result = await watch_native(
@@ -441,7 +441,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
                 wire.feed("020ff04b54 0301ff")
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 result = await watch_climate(link, [TEST_PATH], duration=0.15)
@@ -467,7 +467,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             wire.feed("0401f04b54070005bf1e")
             await restore(wire)
 
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 with self.assertRaisesRegex(ValueError, "gateway source"):
@@ -505,10 +505,10 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             "--tcp",
             "localhost:4567",
         ]
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 with self.assertRaisesRegex(CliError, "custom source addresses"):
                     await run(parser.parse_args([*args, "--source-node", "3"]))
@@ -540,10 +540,10 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             "--json",
         ]
         output = StringIO()
-        async with Tekmar482Client(wire) as client, asyncio.TaskGroup() as tasks:
+        async with TekmarTn4Client(wire) as client, asyncio.TaskGroup() as tasks:
             bridge = MagicMock(spec=BridgeClient)
             bridge.normal.return_value.__aenter__.return_value = client
-            with patch("tekmar_482.cli.open_gateway") as opened:
+            with patch("tekmar_tn4.cli.open_gateway") as opened:
                 opened.return_value.__aenter__.return_value = bridge
                 with self.assertRaisesRegex(CliError, "--stale-after"):
                     await run(parser.parse_args([*args, "--stale-after", "nan"]))

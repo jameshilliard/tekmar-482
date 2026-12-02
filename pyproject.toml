@@ -8,9 +8,9 @@ source-exclude = ["/firmware", "/.gitmodules"]
 source-include = ["tools/__init__.py", "tools/sdist_backend.py", "tools/bundle_firmware.py"]
 
 [project]
-name = "tekmar-482"
+name = "tekmar-tn4"
 version = "0.1.0"
-description = "Async Python client for the tekmar 482 tN4 gateway"
+description = "Async Python client for tekmar tN4 gateway and bus protocols"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -37,11 +37,11 @@ serial = [
 ]
 
 [project.scripts]
-tekmar-482 = "tekmar_482.cli:main"
+tekmar-tn4 = "tekmar_tn4.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/jameshilliard/tekmar-482"
-Issues = "https://github.com/jameshilliard/tekmar-482/issues"
+Homepage = "https://github.com/jameshilliard/tekmar-tn4"
+Issues = "https://github.com/jameshilliard/tekmar-tn4/issues"
 
 [dependency-groups]
 dev = [
@@ -91,4 +91,4 @@ python_version = "3.14"
 strict = true
 warn_unreachable = true
 mypy_path = "src"
-packages = ["tekmar_482"]
+packages = ["tekmar_tn4"]
