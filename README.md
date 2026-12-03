@@ -181,6 +181,14 @@ its inventory is not the same as the list of all native frame sources. See
 [Normal method coverage](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/normal-mode.md)
 before using other vendor client methods on custom firmware.
 
+On a 485, `await BridgeManagement(client).read_alert_inputs()` reads all
+three local alert inputs in Normal mode. Each `AlertInputReading` contains
+the zero-based channel and the effective alert after its Make/Break switch
+(`True`, `False` or `None` for unknown). The gateway reports changes and
+refreshes all three about once a minute, independently of tN4 traffic.
+Use `AlertInputReading.from_message(packet)` for those reports. The 482
+has no such inputs; Raw mode does not stream these reports.
+
 Use `bridge.stream()` for extended Raw: it provides the low-level `RawLink`
 interface and typed device operations. Use `bridge.base_stream()` only when
 you need the 485 base format. Its `read()` returns native captures without

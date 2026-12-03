@@ -112,6 +112,7 @@ from ._native_payloads.water import (
 )
 from ._native_payloads.writes import NativeField, WritableBlock
 from ._wire import GatewayEndpoint
+from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
 from .bridge import BridgeClient, PanelState
 from .client import TekmarTn4Client
 from .constants import (
@@ -435,6 +436,7 @@ from .units import (
 from .water_topology import WaterLoop, WaterSystem
 
 __all__ = [
+    "ALERT_INPUT_METHOD",
     "DEFAULT_BAUDRATE",
     "DEVICE_FEATURES",
     "DEVICE_VALUE_METHODS",
@@ -473,6 +475,8 @@ __all__ = [
     "AirReading",
     "AirStatus",
     "AirTarget",
+    "AlertInput",
+    "AlertInputReading",
     "AvailableInfo",
     "AvailableRuntime",
     "BaseRawStream",

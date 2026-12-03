@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from tekmar_tn4 import (
+    AlertInput,
+    AlertInputReading,
     BridgeClient,
     BridgeManagement,
     ConnectionClosedError,
@@ -28,6 +30,7 @@ from tekmar_tn4 import (
     RxFlag,
     StockFirmwareError,
     TekmarTn4Client,
+    TrpcPacket,
     TxResult,
     TxStatus,
     install_firmware,
@@ -104,6 +107,64 @@ def raw_wire(data: bytes) -> bytes:
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    def test_485_alert_reports(self) -> None:
+        for data, expected in (
+            ("02 00100000 0000", AlertInputReading(AlertInput.INPUT_1, active=False)),
+            ("02 00100000 0101", AlertInputReading(AlertInput.INPUT_2, active=True)),
+            ("04 00100000 02ff", AlertInputReading(AlertInput.INPUT_3, None)),
+            ("03 00100000 0001", None),
+            ("01 00100000 00", None),
+            ("02 01100000 0001", None),
+            ("02 00100000 0002", None),
+            ("02 00100000 0301", None),
+            ("02 00100000 00", None),
+            ("02 00100000 000100", None),
+        ):
+            with self.subTest(data=data):
+                packet = TrpcPacket.from_bytes(bytes.fromhex(data))
+                assert AlertInputReading.from_message(packet) == expected
+
+    async def test_485_reads_local_contacts_only_on_the_matching_board(self) -> None:
+        for model, wrong_echo in ((482, False), (485, True), (485, False)):
+            with self.subTest(model=model, wrong_echo=wrong_echo):
+                await self.check_alert_reads(model, wrong_echo=wrong_echo)
+
+    async def check_alert_reads(self, model: int, *, wrong_echo: bool) -> None:
+        async def app(
+            reader: asyncio.StreamReader,
+            writer: asyncio.StreamWriter,
+        ) -> None:
+            probe = management(4, 1)
+            assert await reader.readexactly(len(probe)) == probe
+            writer.write(management(4, 4, build_record(model=model, profile=1)))
+            if model == 485:
+                for channel, value in enumerate((0, 0xFF, 1)):
+                    query = serialize(
+                        Packet(6, bytes.fromhex("0100100000") + bytes([channel])),
+                    )
+                    assert await reader.readexactly(len(query)) == query
+                    body = bytes((channel + int(wrong_echo), value))
+                    writer.write(
+                        serialize(Packet(6, bytes.fromhex("0400100000") + body)),
+                    )
+                    if wrong_echo:
+                        break
+            assert not await reader.read()
+
+        async with listen(app) as endpoint, asyncio.timeout(3):
+            assert endpoint.port is not None
+            async with TekmarTn4Client.tcp(endpoint.address, endpoint.port) as client:
+                manager = BridgeManagement(client)
+                if model != 485 or wrong_echo:
+                    with self.assertRaises(ProtocolError):
+                        await manager.read_alert_inputs()
+                else:
+                    assert await manager.read_alert_inputs() == (
+                        AlertInputReading(AlertInput.INPUT_1, active=False),
+                        AlertInputReading(AlertInput.INPUT_2, None),
+                        AlertInputReading(AlertInput.INPUT_3, active=True),
+                    )
+
     async def test_plain_capabilities_retries_at_either_rate(self) -> None:
         for rate in (9600, 187500):
             with self.subTest(rate=rate):

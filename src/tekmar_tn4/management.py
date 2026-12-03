@@ -38,6 +38,7 @@ from ._normal_block import (
     tx_outcome,
 )
 from ._normal_status import status_key, status_read_terminal, status_result
+from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
 from .error_reports import ALL_SOURCES, ErrorReports, GatewayErrorCounter, source_mask
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
@@ -523,6 +524,28 @@ class BridgeManagement(_Management):
     async def firmware_info(self) -> FirmwareInfo:
         reply = await self._exchange(TrpcCommand.request(BridgeMethod.BUILD))
         return decode_firmware_info(reply.extra)
+
+    async def read_alert_inputs(self) -> tuple[AlertInputReading, ...]:
+        """Read the three local 485 inputs in Normal mode without driving tN4."""
+        with self._session.connection_scope():
+            if (await self.firmware_info()).target != FirmwareTarget.GATEWAY_485.value:
+                msg = "local alert inputs require a 485 gateway"
+                raise ProtocolError(msg)
+            readings = []
+            for channel in AlertInput:
+                reply = await self._exchange(
+                    _ExtensionCommand(
+                        TrpcService.REQUEST,
+                        ALERT_INPUT_METHOD,
+                        payload=bytes([channel]),
+                    ),
+                )
+                reading = AlertInputReading.from_message(reply)
+                if reading is None or reading.channel != channel:
+                    msg = f"invalid reply for 485 alert input {channel.name}"
+                    raise ProtocolError(msg)
+                readings.append(reading)
+        return tuple(readings)
 
     async def build_revision(self) -> str:
         return (await self.firmware_info()).revision or "unversioned"
