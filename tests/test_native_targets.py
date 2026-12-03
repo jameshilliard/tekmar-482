@@ -4,6 +4,7 @@ import unittest
 from tekmar_tn4 import (
     CaptureGap,
     FanDuctStatus,
+    FloorLimit,
     HeatingStageSetup,
     HeatPumpSetup,
     NativeAddress,
@@ -208,6 +209,20 @@ class AdjustmentTests(unittest.TestCase):
         assert tuple(limit.raw(slot) for slot in _S) == (40, None, None, 37, None)
         assert RoomLimit.MINIMUM_ROOM_HEAT not in settings.missing_blocks
 
+    def test_floor_limit_reports_are_independent_of_room_limits(self) -> None:
+        state = NativeState()
+        state.observe(identity(_MODERN))
+        assert set(FloorLimit) <= set(state.thermostats[0].adjustments.missing_blocks)
+        state.observe(_report(0x56, "11 00 28"))
+        state.observe(_report(0x57, "00"))
+        settings = state.thermostats[0].adjustments
+        minimum, maximum = settings.limits
+        assert minimum.limit is FloorLimit.MINIMUM_FLOOR
+        assert minimum.slots == (0, None, None, None, 40)
+        assert maximum.limit is FloorLimit.MAXIMUM_FLOOR
+        assert maximum.slots == (None,) * 5
+        assert not set(FloorLimit).intersection(settings.missing_blocks)
+
     def test_operating_reports_never_become_stored_settings(self) -> None:
         state = NativeState()
         state.observe(identity(_MODERN))
@@ -364,12 +379,14 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
             (5, "01 25"),
             (0x0D, "00"),
             (0x53, "00"),
+            (0x56, "00"),
+            (0x57, "00"),
             (0x58, "01 01"),
         ):
             await self.query(b)
             self.rx(_report(b, data))
         result = await watch
-        assert self.tx.empty() and result.reads == 7
+        assert self.tx.empty() and result.reads == 9
         (climate,) = result.state.thermostats
         assert not climate.adjustments.missing_blocks
         assert climate.setup.stage_setup is not None

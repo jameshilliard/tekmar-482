@@ -36,6 +36,9 @@ class Reader:
     def word(self) -> int:
         return int.from_bytes(self.take(2), "little")
 
+    def dword(self) -> int:
+        return int.from_bytes(self.take(4), "little")
+
     @property
     def remaining(self) -> bytes:
         return self.data[self.pos:]

@@ -4,6 +4,7 @@ from ._bridge_diagnostics import ErrorReason, ErrorSource
 from ._capture import GatewayTraceGap
 from ._firmware_info import FirmwareInfo, FirmwareTarget
 from ._native_payloads import SnowmeltBlock
+from ._native_payloads.catalog import FcMessage, SyncMode
 from ._native_payloads.climate import (
     AirGroupConfiguration,
     AirReading,
@@ -18,7 +19,7 @@ from ._native_payloads.climate import (
 )
 from ._native_payloads.faults import NetworkFault, SensorCircuit
 from ._native_payloads.io import IoEndpoint, IoReport, IoType, io_terminal
-from ._native_payloads.layouts import OperatingPolicyBlock, RoomLimit
+from ._native_payloads.layouts import FloorLimit, OperatingPolicyBlock, RoomLimit
 from ._native_payloads.line import (
     ClockReport,
     GatewayAccess,
@@ -304,6 +305,7 @@ from .native_target_edit import ThermostatTargetChange
 from .native_targets import (
     OutputSample,
     RoomLimitTable,
+    TemperatureLimitTable,
     ThermostatAdjustments,
 )
 from .native_thermostat_equipment import (
@@ -528,11 +530,13 @@ __all__ = [
     "FailureReason",
     "FanDuctStatus",
     "FanSetup",
+    "FcMessage",
     "FieldSpec",
     "FirmwareBundle",
     "FirmwareImageUnavailableError",
     "FirmwareInfo",
     "FirmwareTarget",
+    "FloorLimit",
     "FrameCounts",
     "GatewayAccess",
     "GatewayEndpoint",
@@ -730,6 +734,7 @@ __all__ = [
     "Stock485Record",
     "StockFirmwareError",
     "StoredSetpointTarget",
+    "SyncMode",
     "SystemSchedule",
     "TankStatus",
     "TargetSlot",
@@ -740,6 +745,7 @@ __all__ = [
     "TekmarTn4DeviceHandle",
     "TekmarTn4Session",
     "TekmarTn4State",
+    "TemperatureLimitTable",
     "ThaSetback",
     "ThaValue",
     "ThermostatAdjustments",

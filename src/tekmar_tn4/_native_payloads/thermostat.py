@@ -79,6 +79,13 @@ class SlabStatus:
                 temp("target", self.target_raw, deg_e=True) | temp("current", self.current_raw))
 
 
+def humidity_query(r: Reader) -> Fields:
+    fields: Fields = {"target_subnet": r.byte(), "node_selector": r.dword()}
+    if len(r.remaining) >= 4:
+        fields["direct_node_selector"] = r.dword()
+    return fields
+
+
 @dataclass(frozen=True, slots=True)
 class HumidityStatus:
     flags: int

@@ -2,12 +2,14 @@
 
 from collections.abc import Callable
 
+from .catalog import FcMessage, fc_master, fc_member, fc_member_request, mode_enable, mode_report, snow_sequence
 from .climate import AIR_GROUP_CONFIG, AIR_MASTER, AIR_MEMBER, AirGroupConfiguration, AirStatus, ThermostatMode
 from .codec import Fields, Reader, ShortPayload, temp
 from .faults import NETWORK_ERROR, NetworkFault
 from .io import IO_CHANGE, IO_DISCOVER, IO_DISCOVERY, IO_REPLY, IO_REQUEST, IoReport
 from .layouts import (
     BLOCK_SELECTORS as BLOCK_SELECTORS,
+    COMPACT_SELECTOR_WIDTH,
     FIXED_BLOCKS,
     H_UNAVAILABLE as H_UNAVAILABLE,
     LOCAL_SCHEDULE_OVERRIDE,
@@ -15,6 +17,7 @@ from .layouts import (
     SETPOINT_FIELDS,
     SNOW_SLAB_TARGETS as SNOW_SLAB_TARGETS,
     FixedLayout,
+    FloorLimit,
     SnowmeltBlock as SnowmeltBlock,
 )
 from .line import GROUP_UPDATE, LINE_MESSAGES, NETWORK_INIT_REQUEST, LineValue, ModeSyncMessage
@@ -25,7 +28,7 @@ from .schedules import DAY_NAMES, SCHEDULE_STATUS, SINGLE_WEEK, DailyEvents, Loc
 from .service import CALIBRATION_MODE, CYCLE_LENGTH_REQUEST, NETWORK_TEST_MODE, NETWORK_TEST_TIME
 from .setpoint import SETPOINT_STATUS, SetpointStatus
 from .snowmelt import SNOW_BROADCAST_DESTINATION, SNOW_REPORT, SNOW_REQUEST, SnowmeltApplication, SnowmeltMessage, SnowmeltReport
-from .thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS, FanDuctStatus, HumidityStatus, SlabStatus
+from .thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS, FanDuctStatus, HumidityStatus, SlabStatus, humidity_query
 from .water import (
     BOILER_MAXIMUM, DHW_STATUS, GENERAL_DEMAND, MASTER_PRESENT, MASTER_STATUS, PLANT_LOOP_STATUS,
     RELAY_HEARTBEAT, STAGE_DEMAND, TANK_STATUS, WATER_CYCLE, BoilerMaximum, DhwStatus, GeneralDemand,
@@ -39,14 +42,21 @@ def _line_fields(read: Callable[[Reader], LineValue]) -> Callable[[Reader], Fiel
 
 def block_request(r: Reader) -> Fields:
     block, destination = r.word(), r.byte()
-    mask = int.from_bytes(r.take(4), "little")
+    mask = r.dword()
     fields: Fields = {"block_id": block, "target_subnet": destination,
                       "target_nodes_mask": f"0x{mask:08x}"}
-    if len(r.remaining) >= 4:  # Optional arguments in the 483 layout, absent in the 482 request.
-        argument = int.from_bytes(r.take(4), "little")
+    width = len(r.remaining)
+    if width >= 4:  # 483 argument word, optionally followed by an unknown extension.
+        argument = r.dword()
         fields["arguments"] = argument
         if (selector := BLOCK_SELECTORS.get(block)) is not None:
             fields[selector[0]] = argument
+    elif COMPACT_SELECTOR_WIDTH.get(block) == width:
+        fields[BLOCK_SELECTORS[block][0]] = r.byte()
+        if width == 2:
+            fields["request_reserved_raw"] = r.byte()
+    elif block not in BLOCK_SELECTORS and r.remaining == b"\x00":
+        fields["request_reserved_raw"] = r.byte()
     return fields
 
 
@@ -76,7 +86,10 @@ def fixed_value(block: int, name: str, value: int) -> Fields:
             fields[name] = "off"
         return fields
     fields = {name: value}
-    if name in _PACKED_OCTETS:
+    if block in FloorLimit and value:
+        # Catalog format 9 converts nonzero u8 values via 1170 + 9 * raw in degH.
+        fields[name.removesuffix("_raw") + "_f"] = (320 + 9 * value) / 10
+    elif name in _PACKED_OCTETS:
         fields.update(bits(value, *_PACKED_OCTETS[name]))
     elif name in ("pump_flags", "stage1_pump_flags", "stage2_pump_flags"):
         pump = name.removesuffix("_flags")
@@ -283,18 +296,22 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields]]] = {
     0x011: ("ZoneSynchQuery", octets()),
     TANK_STATUS: ("TankStatus", lambda r: TankStatus.read(r).fields()),
     SNOW_REQUEST: ("SnowmeltZoneStatusRequest", snow_request),
+    SnowmeltMessage.SEQUENCE_TYPE: ("SnowSeqType", snow_sequence),
     IO_REPLY: ("IORequestResponse", lambda r: IoReport.read_value(r).fields()),
     IO_REQUEST: ("IORequest", octets("subnet_id", "node_id", "channel_id")),
     IO_DISCOVERY: ("IODiscoverReport", lambda r: IoReport.read_discovery(r).fields()),
     IO_DISCOVER: ("IODiscoverRequest", octets("subnet_id", "node_id")),
     GROUP_UPDATE: ("SetpointRemoteEnable", octets("group_id", "enable")),
+    0x1f7: ("FactorySelfTestProbe", octets()),
     FAN_STATUS: ("FanDuctStatus", lambda r: FanDuctStatus.read(r).fields()),
     SLAB_STATUS: ("SlabStatus", lambda r: SlabStatus.read(r).fields()),
     CALIBRATION_MODE: ("CalibrationMode", octets("mode")),
     SCHEDULE_STATUS: ("ScheduleStatus", lambda r: ScheduleStatus.read(r).fields()),
+    ModeSyncMessage.REPORT: ("ModeSyncReport", mode_report),
+    ModeSyncMessage.ENABLE: ("ModeSyncEnable", mode_enable),
     0x307: ("WWSDRequest", octets()),
     0x317: ("RealTimeClockRequest", octets()),
-    0x322: ("RHQuery", lambda r: {"target_subnet": r.byte(), "node_selector": int.from_bytes(r.take(4), "little")}),
+    0x322: ("RHQuery", humidity_query),
     HUMIDITY_STATUS: ("RHReport", lambda r: HumidityStatus.read(r).fields()),
     0x327: ("OutdoorTemperatureRequest", octets()),
     MIXING_PRESENT: ("MixingModulePresent", lambda r: MixingPresent.read(r).fields()),
@@ -308,6 +325,9 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields]]] = {
     WATER_CYCLE: ("WaterCycleStart", lambda r: WaterCycle(r.byte()).fields()),
     NETWORK_TEST_TIME: ("NetworkTestTime", lambda r: {"additional_time": r.word()}),
     NETWORK_TEST_MODE: ("NetworkTestMode", lambda r: {"test_mode": r.byte(), "expected_duration": r.word()}),
+    FcMessage.MEMBER_REQUEST: ("FCMemberRequest", fc_member_request),
+    FcMessage.MEMBER: ("FCMemberStatus", fc_member),
+    FcMessage.MASTER: ("FCMasterStatus", fc_master),
     PLANT_LOOP_STATUS: ("PlantLoopStatus", lambda r: LoopStatus.read(r, master=False).fields()),
     0x3e7: ("TakingAddress", lambda r: {"previous_subnet": r.byte()} | bits(
         r.byte(), ("previous_node", 0, 31), ("locked", 5, 1))),
@@ -340,14 +360,11 @@ MESSAGE_NAMES: dict[int, str] = {
     SnowmeltMessage.HEAT_DEMAND: "SnowHeatDemand",
     SnowmeltMessage.CYCLE_START: "SnowCycleStart",
     SnowmeltMessage.MASTER_PRESENT: "SnowMasterPres",
-    SnowmeltMessage.SEQUENCE_TYPE: "SnowSeqType",
     SnowmeltMessage.PRIORITY: "SnowPriority",
     SnowmeltMessage.SENSOR_STATUS: "SnowSensorStatus",
     SnowmeltMessage.SENSOR_REQUEST: "SnowSensorReq",
     SnowmeltMessage.ZONE_LOG: "SnowZoneLog",
     ModeSyncMessage.REQUEST: "ModeSyncRequest",
-    ModeSyncMessage.REPORT: "ModeSyncReport",
-    ModeSyncMessage.ENABLE: "ModeSyncEnable",
     **{mid: name for mid, (name, _) in DECODERS.items()},
 }
 

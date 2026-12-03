@@ -100,6 +100,21 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         )
         assert await self.stream.read() == stale
 
+    async def test_dual_selector_humidity_read_still_requires_the_exact_peer(
+        self,
+    ) -> None:
+        query = NativeStatusQuery.humidity_for_node(_PEER.subnet, _PEER.node)
+        task = asyncio.create_task(
+            self.stream.read_status(2, query, source=_HOST, peer=_PEER),
+        )
+        assert (await self.sent()).to_bytes() == bytes.fromhex(
+            "32200009 23 00000400 40000000",
+        )
+        self.result(TxStatus.ACK)
+        self.capture(0x323, "00002a001020", peer=NativeAddress(_PEER.subnet, 5))
+        report = self.capture(0x323, "00002a001020")
+        assert (await task).reports == (report,)
+
     async def test_snowmelt_scan_preserves_unknown_keys_without_claiming_exhaustion(
         self,
     ) -> None:

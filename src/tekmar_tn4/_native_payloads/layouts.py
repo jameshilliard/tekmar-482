@@ -26,6 +26,14 @@ class RoomLimit(IntEnum):
     MAXIMUM_ROOM_COOL = 0x55
 
 
+class FloorLimit(IntEnum):
+    MINIMUM_FLOOR = 0x56
+    MAXIMUM_FLOOR = 0x57
+
+
+TEMPERATURE_LIMITS = (*RoomLimit, *FloorLimit)
+
+
 class OperatingPolicyBlock(IntEnum):
     """Addressed weather, heat-pump and humidity settings."""
 
@@ -175,7 +183,7 @@ FIXED_BLOCKS: dict[int, FixedLayout] = {
     0x4e: (("outdoor_low", 2),),
     0x4f: (("outdoor_high", 2),),
     0x50: _octets("available_mix_pumps", "enabled_mix_pumps"),
-    **{limit: _setbacks(limit.name.lower()) for limit in RoomLimit},
+    **{limit: _setbacks(limit.name.lower()) for limit in TEMPERATURE_LIMITS},
     0x58: _octets("floor_cooling_enable"),
     0x5a: (("tank_id", 1), ("tank_pump_hours", 2)),
     0x5b: _octets("available_tank_pumps", "enabled_tank_pumps"),
@@ -256,3 +264,7 @@ BLOCK_SELECTORS: dict[int, tuple[str, int]] = {
        for b in (0x3c, 0x3d, *range(0x43, 0x4a), 0x4d, 0x5a, 0x7a, 0x7b,
                  *range(0x8b, 0x93), 0x98, *range(0xc5, 0xd0), 0xd1, 0xd2)},
 }
+
+# 486 indexed poll construction: selector at offset 7; 43/44 also carry
+# a trailing zero. Other indexed blocks only have a verified u32 form.
+COMPACT_SELECTOR_WIDTH = {0x43: 2, 0x44: 2, 0x98: 1, **dict.fromkeys(range(0x8b, 0x93), 1)}

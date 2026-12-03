@@ -58,7 +58,10 @@ class SetpointStateTests(unittest.TestCase):
             state.observe(frame(0x22F, _STATUS, p))
             raw = _view(state, p)
             assert raw.status and raw.status.demand and raw.status.cooling
-            assert raw.status.temp2_raw == 0xC000 and raw.status.extension == b"\xe4"
+            assert (
+                raw.status.temp2_raw == 0xC000 and raw.status.variable_percent == 0xE4
+            )
+            assert not raw.status.extension
             assert raw.readings is None and not state.climate(p)
             state.observe(block(0x26, bytes([0x41, app, 8]), p))
             state.observe(identity(_162, path=p))

@@ -1066,6 +1066,19 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             assert sample.value.humidify_target_raw == 45
             assert sample.value.dehumidify_target_raw == 57
 
+    async def test_dual_selector_humidity_read(self) -> None:
+        script = ((3, "32200009 23 00000800 20000000", ("32323146 00002b341255",)),)
+        async with _gateway(script) as manager:
+            direct = await manager.read_status(
+                3,
+                NativeStatusQuery.humidity_for_node(
+                    _THERMOSTAT.subnet,
+                    _THERMOSTAT.node,
+                ),
+                peer=_THERMOSTAT,
+            )
+            assert direct.answered and direct.reports[0].decoded["control"] == 43
+
     async def test_thermostat_mode_target_and_weekend_schedule(self) -> None:
         def read(block: str, reply: str) -> Exchange:
             return _block(3, "23 10000000", block, reply)

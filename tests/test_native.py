@@ -31,17 +31,14 @@ class NativeTests(unittest.TestCase):
             "SnowHeatDemand",
             "SnowCycleStart",
             "SnowMasterPres",
-            "SnowSeqType",
             "SnowPriority",
             "SnowSensorStatus",
             "SnowSensorReq",
             "SnowZoneLog",
             "ModeSyncRequest",
-            "ModeSyncReport",
-            "ModeSyncEnable",
         )
         for mid, name in zip(
-            (*range(0x174, 0x17E), 0x301, 0x303, 0x305),
+            (*range(0x174, 0x179), *range(0x17A, 0x17E), 0x301),
             names,
             strict=True,
         ):
@@ -51,6 +48,24 @@ class NativeTests(unittest.TestCase):
                     assert message.name == name
                     assert message.decoded == {"opaque_hex": payload.hex()}
                     assert NativeMessage.from_bytes(message.to_bytes()) == message
+
+    def test_486_compact_block_requests_keep_selector_widths(self) -> None:
+        host, target = NativeAddress(0, 0), NativeAddress(0x12, 3)
+        for block, selector, body in (
+            (0x56, None, "56001204000000 00"),
+            (0x43, 12, "43001204000000 0c00"),
+            (0x44, 129, "44001204000000 8100"),
+            (0x8B, 1, "8b001204000000 01"),
+            (0x98, 0, "98001204000000 00"),
+        ):
+            query = NativeBlockQuery(target, block, selector)
+            message = query.request_compact(host)
+            assert message.payload == bytes.fromhex(body)
+            assert message.destination_nodes == (target,)
+            assert "extension_hex" not in message.decoded
+            assert len(query.request(host).payload) == 11
+        with self.assertRaisesRegex(ValueError, "compact selector"):
+            NativeBlockQuery(target, 0x38, 0).request_compact(host)
 
     def test_stage_controls_round_trip_without_implying_a_device_response(self) -> None:
         source = NativeAddress(0x12, 27)

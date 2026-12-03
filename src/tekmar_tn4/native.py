@@ -20,6 +20,7 @@ from ._native_payloads.climate import AIR_GROUP_CONFIG, AirGroupConfiguration
 from ._native_payloads.codec import Reader, ShortPayload
 from ._native_payloads.faults import NETWORK_ERROR, NetworkFault
 from ._native_payloads.io import IO_CHANGE, IO_DISCOVERY, IO_REPLY, IoReport
+from ._native_payloads.layouts import COMPACT_SELECTOR_WIDTH
 from ._native_payloads.line import (
     CLOCK_REPORT,
     GROUP_REPORT,
@@ -601,6 +602,22 @@ class NativeBlockQuery:
             target=self.target,
             argument=self.selector or 0,
         )
+
+    def request_compact(self, source: NativeAddress) -> NativeMessage:
+        """Build a 486-style poll; only verified short selector layouts are allowed."""
+        if self.selector is None:
+            tail = b"\x00"
+        elif (width := COMPACT_SELECTOR_WIDTH.get(self.block_id)) is not None:
+            tail = self.selector.to_bytes(width, "little")
+        else:
+            msg = f"no verified compact selector for block {self.block_id:#x}"
+            raise ValueError(msg)
+        prefix = NativeMessage.request_block(
+            self.block_id,
+            source=source,
+            target=self.target,
+        )
+        return replace(prefix, payload=prefix.payload + tail)
 
     def matches(self, message: NativeMessage) -> bool:
         """Match the reporting node and payload; the stream checks the physical port."""

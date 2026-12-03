@@ -34,7 +34,7 @@ _REPLIES = {
     StatusRequest.MASTER: 0x3ff,
     StatusRequest.GATEWAY_ACCESS: ACCESS_STATUS,
 }
-_WIDTHS = {StatusRequest.IO_CHANNEL: 3, StatusRequest.IO_DISCOVERY: 2, StatusRequest.HUMIDITY: 5}
+_WIDTHS = {StatusRequest.IO_CHANNEL: (3,), StatusRequest.IO_DISCOVERY: (2,), StatusRequest.HUMIDITY: (5, 9)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +45,7 @@ class ReplyPart:
 
 @dataclass(frozen=True, slots=True)
 class NativeStatusQuery:
-    """One 483-style query. The request payload never includes the native header."""
+    """One native query. The request payload never includes the native header."""
 
     kind: StatusRequest
     payload: bytes = b""
@@ -66,7 +66,7 @@ class NativeStatusQuery:
         elif self.kind is StatusRequest.GATEWAY_ACCESS:
             if self.payload != b"\x01":
                 raise ValueError("gateway access query must request status only")
-        elif len(self.payload) != _WIDTHS.get(self.kind, 0):
+        elif len(self.payload) not in _WIDTHS.get(self.kind, (0,)):
             raise ValueError(f"wrong payload width for {self.kind.name.lower()} request")
 
     @classmethod
@@ -98,10 +98,18 @@ class NativeStatusQuery:
         return cls(StatusRequest.IO_CHANNEL, bytes([subnet, node, channel]))
 
     @classmethod
-    def humidity(cls, subnet: int, selector: int) -> "NativeStatusQuery":
-        if not 0 <= selector < 1 << 32:
-            raise ValueError("RHQuery needs an unsigned 32-bit selector")
-        return cls(StatusRequest.HUMIDITY, bytes([subnet]) + selector.to_bytes(4, "little"))
+    def humidity(cls, subnet: int, selector: int, *, direct_selector: int | None = None) -> "NativeStatusQuery":
+        masks = (selector,) if direct_selector is None else (selector, direct_selector)
+        if not all(0 <= mask < 1 << 32 for mask in masks):
+            raise ValueError("RHQuery selectors must be unsigned 32-bit integers")
+        return cls(StatusRequest.HUMIDITY, bytes([subnet]) + b"".join(mask.to_bytes(4, "little") for mask in masks))
+
+    @classmethod
+    def humidity_for_node(cls, subnet: int, node: int) -> "NativeStatusQuery":
+        """The 486 selects a thermostat in both address numbering schemes."""
+        if not 1 <= node <= 24:
+            raise ValueError("expected a thermostat node in 1..24")
+        return cls.humidity(subnet, 1 << (24 - node), direct_selector=1 << node)
 
     @property
     def keys(self) -> bytes:

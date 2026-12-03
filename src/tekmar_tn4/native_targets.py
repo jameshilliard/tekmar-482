@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING
 
 from ._native_payloads.climate import EXTRA_CLIMATE_SETUP
 from ._native_payloads.codec import integer_field
-from ._native_payloads.layouts import ONBOARD_HUMIDITY_SETUP, SETPOINT_FIELDS, RoomLimit
+from ._native_payloads.layouts import (
+    ONBOARD_HUMIDITY_SETUP,
+    SETPOINT_FIELDS,
+    TEMPERATURE_LIMITS,
+    FloorLimit,
+    RoomLimit,
+)
 from ._native_payloads.sensors import (
     ROOM_STATS,
     SensorRole,
@@ -51,27 +57,30 @@ _LEGACY_FLOOR = frozenset(("528", "538"))
 
 
 ADJUSTMENT_BLOCKS = frozenset(
-    (*ThermostatTarget, *RoomLimit, *_SOURCE_GATES, *EXTRA_CLIMATE_SETUP),
+    (*ThermostatTarget, *TEMPERATURE_LIMITS, *_SOURCE_GATES, *EXTRA_CLIMATE_SETUP),
 )
 
 
 @dataclass(frozen=True, slots=True)
-class RoomLimitTable:
-    limit: RoomLimit
+class TemperatureLimitTable:
+    limit: RoomLimit | FloorLimit
     slots: tuple[int | None, ...]
 
     @classmethod
     def from_report(
         cls,
-        limit: RoomLimit,
+        limit: RoomLimit | FloorLimit,
         fields: Mapping[str, object],
-    ) -> RoomLimitTable:
+    ) -> TemperatureLimitTable:
         values = (fields.get(f"{s}_{limit.name.lower()}_raw") for s in SETPOINT_FIELDS)
         return cls(limit, tuple(v if isinstance(v, int) else None for v in values))
 
     def raw(self, slot: TargetSlot) -> int | None:
         require_enum(slot, TargetSlot)
         return self.slots[slot]
+
+
+RoomLimitTable = TemperatureLimitTable
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +92,7 @@ class OutputSample[T]:
 @dataclass(frozen=True, slots=True)
 class ThermostatAdjustments:
     tables: tuple[TargetTable, ...]
-    limits: tuple[RoomLimitTable, ...]
+    limits: tuple[TemperatureLimitTable, ...]
     floor_configured: bool | None
     fan_setup: FanSetup | None
     humidity_setup: HumiditySetup | None
@@ -295,7 +304,7 @@ class AdjustmentState:
                 HUMIDITY_SETUP,
                 ONBOARD_HUMIDITY_SETUP,
                 SENSOR_SETUP,
-                *RoomLimit,
+                *TEMPERATURE_LIMITS,
                 *EXTRA_CLIMATE_SETUP,
             )
             if b in candidates
@@ -327,8 +336,8 @@ class AdjustmentState:
                 if t in fields
             ),
             tuple(
-                RoomLimitTable.from_report(limit, fields[limit])
-                for limit in RoomLimit
+                TemperatureLimitTable.from_report(limit, fields[limit])
+                for limit in TEMPERATURE_LIMITS
                 if limit in fields
             ),
             floor,

@@ -6,6 +6,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from ._native_payloads.climate import ThermostatMode
+from ._native_payloads.layouts import FloorLimit, RoomLimit
 from ._native_payloads.queries import NativeStatusQuery, StatusRequest
 from ._native_payloads.thermostat import TargetSlot, ThermostatTarget
 from .constants import TN4_PORTS
@@ -286,9 +287,13 @@ def adjustment_fields(settings: ThermostatAdjustments) -> dict[str, object]:
             }
             for t in settings.tables
         },
-        "room_limits": {
-            t.limit.name.lower(): {s.name.lower(): t.raw(s) for s in TargetSlot}
-            for t in settings.limits
+        **{
+            key: {
+                t.limit.name.lower(): {s.name.lower(): t.raw(s) for s in TargetSlot}
+                for t in settings.limits
+                if isinstance(t.limit, kind)
+            }
+            for key, kind in (("room_limits", RoomLimit), ("floor_limits", FloorLimit))
         },
         "operating_reports": {
             k: {"received_ms": f.timestamp_ms, **f.decoded}
@@ -575,7 +580,8 @@ def add_status_commands(
             args.add_argument(
                 "selector",
                 type=number,
-                help="raw 32-bit RHQuery selector",
+                nargs="?",
+                help="483 selector; omit to derive both 486 selectors from the node",
             )
         elif kind in {StatusRequest.IO_CHANNEL, StatusRequest.IO_DISCOVERY}:
             args.add_argument("io_subnet", type=number)
@@ -611,7 +617,11 @@ async def read_status_from_args(
     peer: NativeAddress | None
     if kind is StatusRequest.HUMIDITY:
         peer = NativeAddress(args.subnet, args.node)
-        query = NativeStatusQuery.humidity(peer.subnet, args.selector)
+        query = (
+            NativeStatusQuery.humidity_for_node(peer.subnet, peer.block_node)
+            if args.selector is None
+            else NativeStatusQuery.humidity(peer.subnet, args.selector)
+        )
     else:
         peer = NativeAddress(*args.peer) if args.peer else None
         if kind in {StatusRequest.IO_CHANNEL, StatusRequest.IO_DISCOVERY}:

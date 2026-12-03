@@ -24,11 +24,16 @@ class SetpointStatus:
     excuse1: int
     excuse2: int
     extension: bytes = b""
+    variable_percent: int | None = None
 
     @classmethod
     def read(cls, r: Reader) -> "SetpointStatus":
-        return cls(r.byte(), r.byte(), r.word(), r.word(), r.word(), r.byte(), r.byte(), r.byte(),
-                   r.take(len(r.remaining)))
+        flags, operation = r.take(2)
+        target, temp1, temp2 = r.word(), r.word(), r.word()
+        enable, excuse1, excuse2 = r.take(3)
+        percent = r.byte() if r.remaining else None
+        return cls(flags, operation, target, temp1, temp2, enable, excuse1, excuse2,
+                   extension=r.take(len(r.remaining)), variable_percent=percent)
 
     @property
     def demand(self) -> bool:
@@ -52,7 +57,8 @@ class SetpointStatus:
             "requested_enable_status": self.enable_flags >> 2 & 3,
             "actual_enable_status": self.enable_flags >> 4 & 3, "reserved": self.enable_flags >> 6,
             "status_excuse1": self.excuse1, "status_excuse2": self.excuse2,
-        } | ({"extension_hex": self.extension.hex()} if self.extension else {})
+        } | ({"variable_percent": self.variable_percent} if self.variable_percent is not None else {}) | (
+            {"extension_hex": self.extension.hex()} if self.extension else {})
 
     def readings(self, application: SetpointApplication) -> "SetpointReadings":
         """The 483 uses E for live DHW and H otherwise; temp2 has no established role."""
