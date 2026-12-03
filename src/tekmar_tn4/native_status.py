@@ -7,16 +7,16 @@ from typing import TYPE_CHECKING
 
 from .constants import DEFAULT_BLOCK_TIMEOUT
 from .exceptions import TekmarError
-from .native import NativeBlockQuery
-from .native_payloads import SnowmeltBlock
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
-from .native_payloads.snowmelt import SnowmeltRole
+from .protocol.tn4.message import Tn4BlockQuery
+from .protocol.tn4.payloads import SnowmeltBlock
+from .protocol.tn4.payloads.snowmelt import SnowmeltRole
+from .protocol.tn4.queries import NativeStatusQuery, StatusRequest
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from .native import NativeAddress, NativeFrame
-    from .native_payloads.snowmelt import SnowmeltPair
+    from .protocol.tn4.message import Tn4Address, Tn4Frame
+    from .protocol.tn4.payloads.snowmelt import SnowmeltPair
     from .raw import NativeReader, TxResult
 
 
@@ -24,9 +24,9 @@ if TYPE_CHECKING:
 class NativeStatusBatch:
     port: int
     query: NativeStatusQuery
-    peer: NativeAddress | None
+    peer: Tn4Address | None
     tx_result: TxResult | None
-    reports: tuple[NativeFrame, ...]
+    reports: tuple[Tn4Frame, ...]
     covered: frozenset[int]
     expected_count: int | None
     expired_unsent: bool = False
@@ -68,13 +68,13 @@ class NativeStatusBatch:
 @dataclass(slots=True)
 class StatusCollector:
     query: NativeStatusQuery
-    peer: NativeAddress | None
-    reports: list[NativeFrame] = field(default_factory=list, init=False)
+    peer: Tn4Address | None
+    reports: list[Tn4Frame] = field(default_factory=list, init=False)
     covered: set[int] = field(default_factory=set, init=False)
     expected_count: int | None = field(default=None, init=False)
-    _latest: dict[int, NativeFrame] = field(default_factory=dict, init=False)
+    _latest: dict[int, Tn4Frame] = field(default_factory=dict, init=False)
 
-    def observe(self, frame: NativeFrame) -> bool:
+    def observe(self, frame: Tn4Frame) -> bool:
         return (
             self.add(frame)
             and self.expected_count is not None
@@ -82,13 +82,13 @@ class StatusCollector:
             and len(self.covered) == self.expected_count
         )
 
-    def add(self, frame: NativeFrame) -> bool:
+    def add(self, frame: Tn4Frame) -> bool:
         """Accept a matching part, whether or not it completes the exchange."""
         if self.peer is not None and (
             frame.subnet != self.peer.subnet or (frame.node ^ self.peer.node) & 31
         ):
             return False
-        part = self.query.match(frame.message_id, frame.subnet, frame.message.payload)
+        part = self.query.match(frame.message)
         if part is None:
             return False
         # A shared line can have multiple clocks, controllers or I/O devices.
@@ -135,8 +135,8 @@ class StatusCollector:
 
 
 async def snowmelt_status_query(
-    peer: NativeAddress,
-    read: Callable[[NativeBlockQuery], Awaitable[NativeFrame]],
+    peer: Tn4Address,
+    read: Callable[[Tn4BlockQuery], Awaitable[Tn4Frame]],
     keys: bytes | None,
     *,
     all_keys: bool = False,
@@ -147,7 +147,7 @@ async def snowmelt_status_query(
         raise ValueError(msg)
 
     async def setting(block: SnowmeltBlock, name: str) -> int:
-        frame = await read(NativeBlockQuery(peer, block))
+        frame = await read(Tn4BlockQuery(peer, block))
         value = frame.decoded.get(name)
         if not isinstance(value, int):
             msg = f"device did not report {name} in block {block:#04x}"
@@ -172,16 +172,16 @@ async def snowmelt_status_query(
 async def read_snowmelt_status(
     stream: NativeReader,
     port: int,
-    peer: NativeAddress,
+    peer: Tn4Address,
     *,
-    source: NativeAddress,
+    source: Tn4Address,
     keys: bytes | None = None,
     all_keys: bool = False,
     timeout: float = DEFAULT_BLOCK_TIMEOUT,
 ) -> NativeStatusBatch:
     """Read the application and configured number, then request that peer's status."""
 
-    async def read(query: NativeBlockQuery) -> NativeFrame:
+    async def read(query: Tn4BlockQuery) -> Tn4Frame:
         batch = await stream.read_block_group(
             port,
             query,

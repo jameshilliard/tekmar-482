@@ -7,12 +7,11 @@ from enum import IntEnum
 from typing import TYPE_CHECKING
 
 from .layouts import MULTI_WEEK
-from .products import NativeProduct, product_revision
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from .codec import Fields, Reader
+    from .observations import IdentityBlock
+    from .products import NativeProduct
 
 SINGLE_WEEK = range(0x10, 0x14)
 SETUP_BLOCK = 0x0F
@@ -199,8 +198,11 @@ class ScheduleProfile:
     z_number: int | None
 
     @classmethod
-    def from_identification(cls, fields: Mapping[str, object]) -> ScheduleProfile:
-        return cls(*product_revision(fields))
+    def from_identification(cls, report: IdentityBlock | None) -> ScheduleProfile:
+        if report is None:
+            return cls(None, None)
+        z = report.z_number
+        return cls(report.product, z if z is not None and z in range(26) else None)
 
     def wire_day(self, block: int, day: int) -> int:
         """Calendar weekday to physical slot; the same mapping is used for readback."""

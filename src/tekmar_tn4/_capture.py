@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Self
 
 from .constants import TN4_PORTS
 from .exceptions import ConnectionClosedError
-from .native import NativeFrame, RxFlag, native_body_size
+from .protocol.tn4.message import RxFlag, Tn4Frame, native_body_size
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -79,7 +79,7 @@ class StampedRecord:
             return None
         return cls(event, port, timestamp_ms, payload[_PREFIX.size :])
 
-    def received(self, capture_index: int) -> NativeFrame | InvalidCapture | None:
+    def received(self, capture_index: int) -> Tn4Frame | InvalidCapture | None:
         if self.event == CaptureEvent.INVALID:
             return InvalidCapture.from_detail(self.port, self.timestamp_ms, self.body)
         if self.event != CaptureEvent.NATIVE:
@@ -93,7 +93,7 @@ class StampedRecord:
                 flags = None
             case _:
                 return None
-        return NativeFrame(
+        return Tn4Frame(
             self.port,
             self.timestamp_ms,
             self.body[:end],

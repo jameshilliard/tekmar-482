@@ -10,17 +10,17 @@ from tekmar_tn4 import (
     ConnectionClosedError,
     GatewayTraceGap,
     InvalidCapture,
-    NativeFrame,
-    NativePath,
-    NativeState,
     NormalPeerCapture,
     ProtocolError,
     TekmarTn4Client,
+    Tn4Frame,
+    Tn4Path,
+    Tn4State,
     discover_native,
     watch_native,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
-from tekmar_tn4.packet import Packet
+from tekmar_tn4.protocol.packet import Packet
 
 from .test_management import Script
 from .test_normal_block import Wire
@@ -81,13 +81,13 @@ class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
                 backlog=3,
             ) as peers:
                 rx = await peers.read()
-                assert isinstance(rx, NativeFrame)
+                assert isinstance(rx, Tn4Frame)
                 assert (rx.message_id, rx.capture_index, rx.port) == (0x2E7, 1, 2)
                 gap = await peers.read()
                 assert gap == GatewayTraceGap(3, 20) and gap.ports == (2, 4)
                 assert isinstance(await peers.read(), InvalidCapture)
             (last,) = peers.drain()
-            assert isinstance(last, NativeFrame) and (
+            assert isinstance(last, Tn4Frame) and (
                 last.capture_index,
                 last.port,
             ) == (2, 2)
@@ -145,7 +145,7 @@ class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
             peers.record(trace(row), outbound=False)
         history: list[tuple[str | None, int | None]] = []
 
-        def changed(path: NativePath, state: NativeState) -> None:
+        def changed(path: Tn4Path, state: Tn4State) -> None:
             identity, calendar = state.identity(path), state.schedule(path)
             status = (
                 calendar.signals[0].status if calendar and calendar.signals else None

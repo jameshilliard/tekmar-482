@@ -6,20 +6,20 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .constants import DEFAULT_BLOCK_TIMEOUT
-from .native import NativeAddress, NativeBlockQuery, NativeFrame
-from .native_identity import NativeIdentity
-from .native_payloads.sensors import (
+from .devices.identity import DeviceIdentity
+from .devices.state import (
+    BLOCK_REPORT,
+    BLOCK_UPDATE,
+    TAKING_ADDRESS,
+    Tn4Path,
+    Tn4State,
+)
+from .protocol.tn4.message import Tn4Address, Tn4BlockQuery, Tn4Frame
+from .protocol.tn4.payloads.sensors import (
     SENSOR_BLOCKS,
     SETUP,
     SensorSlot,
     ThermostatSensors,
-)
-from .native_state import (
-    BLOCK_REPORT,
-    BLOCK_UPDATE,
-    TAKING_ADDRESS,
-    NativePath,
-    NativeState,
 )
 from .raw import CaptureGap
 
@@ -32,22 +32,22 @@ _HEADER = 3
 _UPDATE_HEADER = 4
 _MOVE_BYTES = 2
 _NODE_MASK = 31
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 _SENSOR_UPDATES = frozenset((SETUP, SensorSlot.EXTERNAL_1.block))
 
 
 @dataclass(frozen=True, slots=True)
 class SensorObservation:
     port: int
-    address: NativeAddress
+    address: Tn4Address
     sensors: ThermostatSensors
 
 
 class ThermostatSensorMonitor:
-    """Sensor-only projection with the same freshness rules as NativeState."""
+    """Sensor-only projection with the same freshness rules as Tn4State."""
 
     def __init__(self) -> None:
-        self._state = NativeState()
+        self._state = Tn4State()
 
     @property
     def devices(self) -> tuple[SensorObservation, ...]:
@@ -60,17 +60,17 @@ class ThermostatSensorMonitor:
         """Return whether observations changed, without I/O or combining half words."""
         if isinstance(record, CaptureGap):
             return bool(self._state.observe(record))
-        if not isinstance(record, NativeFrame) or not record.usable_for_state:
+        if not isinstance(record, Tn4Frame) or not record.usable_for_state:
             return False
-        path = NativePath.from_frame(record)
+        path = Tn4Path.from_frame(record)
         data = record.message.payload
         if record.message_id == TAKING_ADDRESS and len(data) >= _MOVE_BYTES:
-            old_path = NativePath(record.port, data[0], data[1] & _NODE_MASK)
+            old_path = Tn4Path(record.port, data[0], data[1] & _NODE_MASK)
             if path != old_path and ({path, old_path} & set(self._state.paths)):
                 return bool(self._state.observe(record))
             return False
         if record.message_id == BLOCK_UPDATE and len(data) > _UPDATE_HEADER:
-            target = NativePath(record.port, data[0], data[1] & _NODE_MASK)
+            target = Tn4Path(record.port, data[0], data[1] & _NODE_MASK)
             block = int.from_bytes(data[2:4], "little")
             if block in _SENSOR_UPDATES and self._state.climate(target) is not None:
                 return bool(self._state.observe(record))
@@ -82,7 +82,10 @@ class ThermostatSensorMonitor:
             return False
         if not block:
             before = self._state.identity(path)
-            if before is None and NativeIdentity.from_report(record.decoded) is None:
+            if (
+                before is None
+                and DeviceIdentity.from_report(record.message.identity_block) is None
+            ):
                 return False
             self._state.observe(record)
             return before != self._state.identity(path)
@@ -123,9 +126,9 @@ class SensorRead:
 async def read_thermostat_sensors(
     stream: NativeReader,
     port: int,
-    address: NativeAddress,
+    address: Tn4Address,
     *,
-    source: NativeAddress = _HOST,
+    source: Tn4Address = _HOST,
     timeout: float = DEFAULT_BLOCK_TIMEOUT,
 ) -> SensorRead:
     """Identify one thermostat, then read only its cataloged input blocks."""
@@ -133,7 +136,7 @@ async def read_thermostat_sensors(
     async def read(block: int) -> NativeBlockBatch:
         return await stream.read_block_group(
             port,
-            NativeBlockQuery(address, block),
+            Tn4BlockQuery(address, block),
             source=source,
             timeout=timeout,
         )

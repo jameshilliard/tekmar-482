@@ -11,12 +11,6 @@ from tekmar_tn4 import (
     GatewayTraceGap,
     HeatPumpOutput,
     Modulation,
-    NativeAddress,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeMessage,
-    NativePath,
-    NativeState,
     Packet,
     PlantKind,
     PlantRegisters,
@@ -24,6 +18,12 @@ from tekmar_tn4 import (
     StageBits,
     StageCounts,
     StatusRequest,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     WaterMonitor,
     read_water,
     watch_native,
@@ -40,13 +40,13 @@ if TYPE_CHECKING:
 
 _STAGED = bytes.fromhex("00 04 c2 65 34 56 f3")
 _MODULATING = bytes.fromhex("00 06 82 19 0a 64 56 67 e3")
-_OTHER = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
+_OTHER = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
 _274 = 102002
 _402 = 104103
 _LOOP_STATUS = bytes.fromhex("bc07 00c0 9828 2211 fe")
 
 
-def _registers(state: NativeState, path: NativePath = TEST_PATH) -> PlantRegisters:
+def _registers(state: Tn4State, path: Tn4Path = TEST_PATH) -> PlantRegisters:
     result = state.plant_registers(path)
     assert result is not None
     return result
@@ -54,7 +54,7 @@ def _registers(state: NativeState, path: NativePath = TEST_PATH) -> PlantRegiste
 
 class PlantStateTests(unittest.TestCase):
     def test_output_instances_are_local_and_device_zero_is_valid(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for path in (TEST_PATH, _OTHER):
             state.observe(frame(0x24F, _MODULATING, path))
         for data in (
@@ -107,7 +107,7 @@ class PlantStateTests(unittest.TestCase):
         assert '"extension_hex": "cafe"' in json.dumps(water_fields(peer))
 
     def test_heat_pump_observation_names_the_return_and_loop_pump(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         report = frame(0x24F, bytes.fromhex("00 0a 32 01 03 82 3412 7856"))
         assert state.observe(report) == (TEST_PATH,)
         source = state.water_source(TEST_PATH)
@@ -120,7 +120,7 @@ class PlantStateTests(unittest.TestCase):
         assert report.decoded["loop_pump_reserved"] == 32
 
     def test_stage_subnets_and_modes_do_not_infer_physical_output(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for data in ("15 21 c2 4506", "15 00 00", "25 01 80 7806"):
             state.observe(frame(0x367, bytes.fromhex(data)))
         state.observe(frame(0x367, bytes.fromhex("15 21 02 ca35")))
@@ -171,11 +171,11 @@ class PlantStateTests(unittest.TestCase):
         assert not monitor.observe(frame(0x34F, bytes(6)))
 
     def test_move_gap_and_replacement_discard_previous_equipment(self) -> None:
-        invalidated: list[NativePath] = []
-        state = NativeState(on_invalidate=invalidated.append)
+        invalidated: list[Tn4Path] = []
+        state = Tn4State(on_invalidate=invalidated.append)
         state.observe(identity(_402))
         state.observe(frame(0x24F, _STAGED))
-        moved = NativePath(TEST_PATH.port, 0x62, 4)
+        moved = Tn4Path(TEST_PATH.port, 0x62, 4)
         taking = frame(0x3E7, bytes([TEST_PATH.subnet, TEST_PATH.node]), moved)
         state.observe(taking)
         assert invalidated == [TEST_PATH, moved]
@@ -201,7 +201,7 @@ class PlantStateTests(unittest.TestCase):
         assert invalidated == [moved] * 4
 
     def test_trace_gap_discards_only_the_affected_wires_native_samples(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for path in (TEST_PATH, _OTHER):
             state.observe(identity(_402, path=path))
             state.observe(frame(0x24F, _STAGED, path))
@@ -218,7 +218,7 @@ class PlantStateTests(unittest.TestCase):
     def test_bank_masks_runtime_selector_and_complete_word_are_independent(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         for p in (TEST_PATH, _OTHER):
             state.observe(identity(_274, path=p))
             assert (0x43, 0) not in _registers(state, p).missing
@@ -237,7 +237,7 @@ class PlantStateTests(unittest.TestCase):
         assert state.block(TEST_PATH, 0x43, 0) is None and state.block(_OTHER, 0x43, 0)
         assert state.block(TEST_PATH, 0x43, 2) is not None
         dest = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x43, 0, 2, 0, 0])
-        assert state.observe(frame(0x2DF, dest, NativePath(TEST_PATH.port, 0, 0))) == (
+        assert state.observe(frame(0x2DF, dest, Tn4Path(TEST_PATH.port, 0, 0))) == (
             TEST_PATH,
         )
         assert (0x43, 2) in _registers(state).missing and not _registers(state).runtimes
@@ -258,17 +258,17 @@ class PlantStateTests(unittest.TestCase):
         assert not state.observe(block(0x44, bytes.fromhex("06 aabb")))
         assert _registers(state).runtimes[0].hours == 0x2345
         assert '"selector": 129' in json.dumps(plant_register_fields(_registers(state)))
-        node0 = NativePath(TEST_PATH.port, 0x62, 0)
+        node0 = Tn4Path(TEST_PATH.port, 0x62, 0)
         state.observe(identity(_402, path=node0))
         assert not _registers(state, node0).missing
 
     def test_loop_label_waits_for_setup_report_after_addressed_change(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for path in (TEST_PATH, _OTHER):
             state.observe(frame(0x3FF, bytes([path.subnet]), path))
             state.observe(block(0x33, bytes([3, path.subnet, 2]), path))
             state.observe(frame(0x24F, _STAGED, path))
-        host = NativePath(TEST_PATH.port, 0, 0)
+        host = Tn4Path(TEST_PATH.port, 0, 0)
         prefix = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x33, 0, TEST_PATH.subnet, 3])
         assert not state.observe(frame(0x2DF, prefix, host))
         changed = frame(0x2DF, prefix + bytes(6), host)
@@ -295,7 +295,7 @@ class PlantStateTests(unittest.TestCase):
         assert not verified.pending_setup and not verified.equipment.outputs
 
     def test_402_setup_and_energy_registers_have_independent_support(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_402))
         assert {(0x02, None), (0x24, None), (0x25, None)} <= set(
             _registers(state).missing,
@@ -318,7 +318,7 @@ class PlantStateTests(unittest.TestCase):
         assert "wake_exchange_target_raw" not in dhw.frame.decoded
         expected = {key[0] for key in settings.missing}
         assert expected.isdisjoint({0x02, 0x24, 0x25, 0x4B, 0x4C})
-        host = NativePath(TEST_PATH.port, 0, 0)
+        host = Tn4Path(TEST_PATH.port, 0, 0)
         command = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x24, 0]) + bytes(8)
         assert state.observe(frame(0x2DF, command, host)) == (TEST_PATH,)
         updated = _registers(state)
@@ -337,7 +337,7 @@ class PlantSessionTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(idle.get))
 
-    def rx(self, f: NativeFrame) -> None:
+    def rx(self, f: Tn4Frame) -> None:
         self.stream.feed(
             extended_rx(f),
         )
@@ -345,11 +345,11 @@ class PlantSessionTests(unittest.IsolatedAsyncioTestCase):
     def ack(self) -> None:
         self.stream.feed(Packet(1, bytes([2, TEST_PATH.port, 0])))
 
-    async def sent(self) -> NativeMessage:
+    async def sent(self) -> Tn4Message:
         async with asyncio.timeout(1):
             p = await self.tx.get()
         assert p[:2] == bytes([0, TEST_PATH.port])
-        return NativeMessage.from_bytes(p[6:])
+        return Tn4Message.from_bytes(p[6:])
 
     async def query(self) -> tuple[int, int]:
         m = await self.sent()
@@ -379,7 +379,7 @@ class PlantSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_water_discovery_is_not_repeated_for_empty_or_unanswered_reads(
         self,
     ) -> None:
-        path = NativePath(TEST_PATH.port, 0x5A, 0)
+        path = Tn4Path(TEST_PATH.port, 0x5A, 0)
         for reply in (False, True):
             with self.subTest(reply=reply):
                 task = asyncio.create_task(
@@ -404,7 +404,7 @@ class PlantSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_water_discovery_requires_valid_loop_evidence_and_discovery_scope(
         self,
     ) -> None:
-        path = NativePath(TEST_PATH.port, 0x5A, 0)
+        path = Tn4Path(TEST_PATH.port, 0x5A, 0)
         for opts in (
             "malformed",
             "known_map",
@@ -421,15 +421,15 @@ class PlantSessionTests(unittest.IsolatedAsyncioTestCase):
                     self.stream,
                     (path,) if opts == "fixed_path" else None,
                     duration=0.02,
-                    source=None if opts == "passive" else NativeAddress(0, 0),
+                    source=None if opts == "passive" else Tn4Address(0, 0),
                     plant_settings=opts != "plant_disabled",
                 )
                 assert result.reads == 0 and self.tx.empty()
                 assert not result.latest_statuses
 
     async def test_same_loop_report_can_rediscover_a_withdrawn_master_map(self) -> None:
-        owner = NativePath(TEST_PATH.port, 0x5A, 0)
-        sender = NativePath(TEST_PATH.port, 0x6B, 0)
+        owner = Tn4Path(TEST_PATH.port, 0x5A, 0)
+        sender = Tn4Path(TEST_PATH.port, 0x6B, 0)
         telemetry = frame(0x3CF, _LOOP_STATUS, sender)
         task = asyncio.create_task(
             watch_native(self.stream, duration=0.1, timeout=0.04),
@@ -504,7 +504,7 @@ class PlantSessionTests(unittest.IsolatedAsyncioTestCase):
         )
         assert block(0x43, bytes.fromhex("07 00 aa55")) in all_frames
         assert not any(
-            b.query == NativeBlockQuery(TEST_PATH.address, 0x43, 0)
+            b.query == Tn4BlockQuery(TEST_PATH.address, 0x43, 0)
             for b in result.latest_blocks
         )
 

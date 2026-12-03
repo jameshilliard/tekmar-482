@@ -2,21 +2,21 @@ import asyncio
 import unittest
 
 from tekmar_tn4 import (
-    NativeAddress,
+    DeviceIdentity,
     NativeDevice,
-    NativeFrame,
-    NativeIdentity,
     NativeInventory,
-    NativeMessage,
-    NativePath,
     NativeSnapshot,
     Packet,
     TargetSlot,
+    Tn4Address,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
     TxStatus,
     read_native_devices,
     read_native_snapshot,
 )
-from tekmar_tn4.native_payloads import BLOCK_SELECTORS
+from tekmar_tn4.protocol.tn4.payloads import BLOCK_SELECTORS
 from tekmar_tn4.raw import RawDispatcher
 
 
@@ -24,7 +24,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.rx: asyncio.Queue[Packet] = asyncio.Queue()
         self.requests: list[tuple[int, int, int, int, int]] = []
-        self.status_requests: list[NativeMessage] = []
+        self.status_requests: list[Tn4Message] = []
         self.block_fields: dict[int, bytes] = {}
         self.identities: dict[int, tuple[int, int]] = {}
         self.availability: dict[int, int] = {}
@@ -34,14 +34,14 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
     async def write(self, data: bytes) -> None:
         port = data[1]
-        msg = NativeMessage.from_bytes(data[6:])
+        msg = Tn4Message.from_bytes(data[6:])
         assert data[0] == 0
         if msg.message_id == 0x17F:
             self.status_requests.append(msg)
             payload = bytes([msg.payload[0] + 8, len(msg.payload[2:])]) + b"".join(
                 bytes([key, 5, 0]) for key in reversed(msg.payload[2:])
             )
-            body = NativeMessage(0x17E, NativeAddress(0x16, 7), payload).to_bytes()
+            body = Tn4Message(0x17E, Tn4Address(0x16, 7), payload).to_bytes()
             self.stream.feed(Packet(1, bytes([2, port, TxStatus.ACK])))
             self.stream.feed(Packet(1, bytes([0, port, 0, 0, 0, 0]) + body + bytes(1)))
             return
@@ -74,8 +74,8 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
                 fields = bytes([1, selector])
             else:
                 fields = b"\0"
-            source = NativeAddress(subnet, n | 32)
-            body = NativeMessage(0x2E7, source, msg.payload[:2] + fields).to_bytes()
+            source = Tn4Address(subnet, n | 32)
+            body = Tn4Message(0x2E7, source, msg.payload[:2] + fields).to_bytes()
             self.stream.feed(Packet(1, bytes([0, port, 0, 0, 0, 0]) + body + bytes(1)))
 
     async def test_group_plans_model_and_observed_instances_per_peer(self) -> None:
@@ -83,12 +83,12 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.availability = {2: 0, 7: 9}
         inventory = NativeInventory()
         for node, selector in ((2, 5), (7, 3)):
-            msg = NativeMessage(
+            msg = Tn4Message(
                 0x2E7,
-                NativeAddress(0x24, node),
+                Tn4Address(0x24, node),
                 bytes([0x44, 0, 1, selector]),
             )
-            inventory.observe(NativeFrame(3, 0, msg.to_bytes()))
+            inventory.observe(Tn4Frame(3, 0, msg.to_bytes()))
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             batches = await read_native_devices(self.stream, inventory.devices)
         assert self.requests[:2] == [(3, 0x24, 0, 0, 66), (3, 0x24, 0x50, 0, 66)]
@@ -115,12 +115,12 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             4: (105801, 1226),
         }
         devices = (
-            NativeDevice(4, NativeAddress(0x21, 1)),
-            NativeDevice(4, NativeAddress(0x21, 2)),
-            NativeDevice(4, NativeAddress(0x20, 3)),
+            NativeDevice(4, Tn4Address(0x21, 1)),
+            NativeDevice(4, Tn4Address(0x21, 2)),
+            NativeDevice(4, Tn4Address(0x20, 3)),
             NativeDevice(
                 4,
-                NativeAddress(0x21, 4),
+                Tn4Address(0x21, 4),
                 reported_blocks=frozenset({0x49}),
                 reported_selectors=frozenset({(0x49, 7)}),
             ),
@@ -141,7 +141,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             0x99: bytes.fromhex("03 7856"),
             0xA8: bytes.fromhex("01 01"),
         }
-        device = NativeDevice(3, NativeAddress(0x27, 2))
+        device = NativeDevice(3, Tn4Address(0x27, 2))
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             batches = await read_native_devices(self.stream, [device])
         requested = {b for _, _, b, _, _ in self.requests}
@@ -168,7 +168,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             0xA9: bytes.fromhex("09 00ff"),
             0xAF: bytes.fromhex("01 00"),
         }
-        path = NativePath(3, 0x27, 2)
+        path = Tn4Path(3, 0x27, 2)
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             batches = await read_native_devices(
                 self.stream,
@@ -192,11 +192,11 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         self.identities = {1: (999, 12), 2: (101103, 1173)}
-        dev = NativeDevice(3, NativeAddress(8, 1), reported_blocks=frozenset({0x77}))
+        dev = NativeDevice(3, Tn4Address(8, 1), reported_blocks=frozenset({0x77}))
         reused = NativeDevice(
             3,
-            NativeAddress(8, 2),
-            NativeIdentity(104103, 1206, None, None),
+            Tn4Address(8, 2),
+            DeviceIdentity(104103, 1206, None, None),
             frozenset({0x44}),
             frozenset({(0x44, 129)}),
         )
@@ -212,7 +212,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.stalled = {1}
         self.identities = {2: (100001, 1125)}
         devices = [
-            NativeDevice(p, NativeAddress(s, 2)) for p, s in ((1, 9), (1, 10), (4, 10))
+            NativeDevice(p, Tn4Address(s, 2)) for p, s in ((1, 9), (1, 10), (4, 10))
         ]
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             batches = await read_native_devices(self.stream, devices, timeout=0.03)
@@ -225,7 +225,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
     async def test_late_peer_gets_one_targeted_retry(self) -> None:
         self.identities = dict.fromkeys((3, 8), (100001, 1125))
         self.skip_once.add((8, 0))
-        devices = [NativeDevice(4, NativeAddress(14, n)) for n in self.identities]
+        devices = [NativeDevice(4, Tn4Address(14, n)) for n in self.identities]
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             first, retry = await read_native_devices(
                 self.stream,
@@ -240,7 +240,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         self.identities = {2: (108402, 1), 3: (104106, 1209)}
         self.availability = {3: 0}
-        devices = [NativeDevice(4, NativeAddress(14, n)) for n in self.identities]
+        devices = [NativeDevice(4, Tn4Address(14, n)) for n in self.identities]
         async with self.stream.receiving(self.rx.get), asyncio.timeout(3):
             await read_native_devices(self.stream, devices, timeout=0.005, attempts=1)
         reads = {
@@ -259,7 +259,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             0xC0: bytes([1, 8]),
             0xC1: bytes([1, 6]),
         }
-        dev = NativeDevice(3, NativeAddress(0x16, 7))
+        dev = NativeDevice(3, Tn4Address(0x16, 7))
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             snapshot = await read_native_snapshot(self.stream, [dev])
             assert len(snapshot.statuses) == 1 and snapshot.statuses[0].answered

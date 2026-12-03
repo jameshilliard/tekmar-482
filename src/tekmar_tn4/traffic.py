@@ -7,8 +7,8 @@ from struct import Struct
 from typing import TYPE_CHECKING
 
 from .constants import TN4_PORTS
+from .devices.state import Tn4Path
 from .exceptions import ProtocolError
-from .native_state import NativePath
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -46,7 +46,7 @@ class PortTraffic:
 
 @dataclass(frozen=True, slots=True)
 class DeviceTraffic:
-    path: NativePath
+    path: Tn4Path
     counts: FrameCounts
 
 
@@ -84,7 +84,7 @@ class TrafficCounters:
             unattributed,
         )
 
-    async def device(self, path: NativePath) -> DeviceTraffic | None:
+    async def device(self, path: Tn4Path) -> DeviceTraffic | None:
         key = bytes((path.port, path.subnet, path.node))
         p, s, n, present, *values = _unpack(_PATH, await self._request(key))
         if (
@@ -110,4 +110,4 @@ class TrafficCounters:
             if i != index or p not in TN4_PORTS or n > _MAX_NATIVE_NODE:
                 msg = "invalid traffic directory entry"
                 raise ProtocolError(msg)
-            yield DeviceTraffic(NativePath(p, s, n), FrameCounts(*values))
+            yield DeviceTraffic(Tn4Path(p, s, n), FrameCounts(*values))

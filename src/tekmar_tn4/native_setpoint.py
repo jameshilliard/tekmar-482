@@ -7,18 +7,18 @@ from enum import Enum
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from .native import NativeBlockQuery
-from .native_identity import NativeIdentity
-from .native_payloads.codec import fahrenheit, require_type
-from .native_payloads.line import SetpointApplication, SetpointAssignment
-from .native_payloads.setpoint import (
+from .devices.identity import DeviceIdentity
+from .protocol.tn4.message import Tn4BlockQuery
+from .protocol.tn4.payloads.codec import fahrenheit, require_type
+from .protocol.tn4.payloads.line import SetpointApplication, SetpointAssignment
+from .protocol.tn4.payloads.setpoint import (
     APPLICATION_SETUP,
     OPERATION_SETUP,
     OVERRIDE_TIME,
     TARGET_BLOCKS,
     SetpointTargets,
 )
-from .native_payloads.writes import BlockPatch, NativeField
+from .protocol.tn4.payloads.writes import BlockPatch, NativeField
 from .units import (
     celsius_to_degh,
     degh_to_celsius,
@@ -27,11 +27,11 @@ from .units import (
 )
 
 if TYPE_CHECKING:
-    from .native import BlockKey, NativeAddress, NativeFrame, NativeMessage
-    from .native_payloads.products import NativeProduct
-    from .native_payloads.setpoint import SetpointReadings, SetpointStatus
-    from .native_state import NativePath
+    from .devices.state import Tn4Path
     from .native_write import NativeBlockEditor, NativeWriteResult
+    from .protocol.tn4 import BlockKey, Tn4Address, Tn4Frame, Tn4Message
+    from .protocol.tn4.payloads.products import NativeProduct
+    from .protocol.tn4.payloads.setpoint import SetpointReadings, SetpointStatus
 
 SETPOINT_BLOCKS = frozenset(
     (APPLICATION_SETUP, OPERATION_SETUP, OVERRIDE_TIME, *TARGET_BLOCKS),
@@ -166,13 +166,13 @@ class SetpointTargetChange:
 
 async def edit_setpoint_target(
     editor: NativeBlockEditor,
-    target: NativeAddress,
+    target: Tn4Address,
     change: SetpointTargetChange,
     *,
     preview: bool,
 ) -> NativeWriteResult:
     raw = change.wire_value()
-    device = NativeIdentity.from_report(await editor.identification(target))
+    device = DeviceIdentity.from_report(await editor.identification(target))
     if (
         device is None
         or not (product := device.product)
@@ -184,7 +184,7 @@ async def edit_setpoint_target(
         msg = "the 161 only has an adjustable occupied target"
         raise ValueError(msg)
     setup = (
-        await editor.read(NativeBlockQuery(target, APPLICATION_SETUP))
+        await editor.read(Tn4BlockQuery(target, APPLICATION_SETUP))
     ).require_report()
     app = SetpointAssignment.from_fields(setup.decoded).application
     if app is not change.application:
@@ -194,14 +194,14 @@ async def edit_setpoint_target(
         msg = f"{product.model}: application not available"
         raise ValueError(msg)
 
-    query = NativeBlockQuery(target, app.target_block)
+    query = Tn4BlockQuery(target, app.target_block)
     before = (await editor.read(query)).require_report()
     maximum = SetpointTargets.from_reports(before.decoded, {}).maximum_raw
     if change.celsius is not None and raw > _target_bounds(app, maximum)[1]:
         msg = "target exceeds the reported maximum"
         raise ValueError(msg)
     if change.slot.secondary:
-        query = NativeBlockQuery(target, app.target_block + 1)
+        query = Tn4BlockQuery(target, app.target_block + 1)
         before = (await editor.read(query)).require_report()
     patch = BlockPatch.from_fields(query.block_id, {change.slot.value: raw})
     return await editor.write(query, patch, before=before, preview=preview)
@@ -209,16 +209,16 @@ async def edit_setpoint_target(
 
 @dataclass(frozen=True, slots=True)
 class NativeSetpointControl:
-    path: NativePath
-    identity: NativeIdentity | None
+    path: Tn4Path
+    identity: DeviceIdentity | None
     assignment: SetpointAssignment
-    application_setup: NativeMessage | None
-    operation_setup: NativeMessage | None
+    application_setup: Tn4Message | None
+    operation_setup: Tn4Message | None
     targets: SetpointTargets | None
     manual_override_time_raw: int | None
     status: SetpointStatus | None
     sample_application: SetpointApplication | None
-    status_frame: NativeFrame | None = field(compare=False)
+    status_frame: Tn4Frame | None = field(compare=False)
 
     @property
     def readings(self) -> SetpointReadings | None:
@@ -250,11 +250,11 @@ class NativeSetpointControl:
 
 @dataclass(slots=True)
 class SetpointBook:
-    reports: dict[int, NativeFrame] = field(default_factory=dict)
+    reports: dict[int, Tn4Frame] = field(default_factory=dict)
     revisions: dict[int, int] = field(default_factory=dict)
     confirmed_fields: dict[int, set[str]] = field(default_factory=dict)
     status: SetpointStatus | None = None
-    frame: NativeFrame | None = None
+    frame: Tn4Frame | None = None
     sample_application: SetpointApplication | None = None
 
     @property
@@ -265,7 +265,7 @@ class SetpointBook:
     def observe(
         self,
         sample: SetpointStatus,
-        frame: NativeFrame,
+        frame: Tn4Frame,
         product: NativeProduct | None,
     ) -> bool:
         app = (
@@ -287,7 +287,7 @@ class SetpointBook:
         for block in TARGET_BLOCKS:
             self._discard(block)
 
-    def report(self, block: int, frame: NativeFrame) -> bool:
+    def report(self, block: int, frame: Tn4Frame) -> bool:
         before = self.reports.get(block)
         if (
             block == APPLICATION_SETUP
@@ -338,8 +338,8 @@ class SetpointBook:
 
     def snapshot(
         self,
-        path: NativePath,
-        identity: NativeIdentity | None,
+        path: Tn4Path,
+        identity: DeviceIdentity | None,
     ) -> NativeSetpointControl | None:
         product = identity.product if identity else None
         identified = product is not None and product.family == "setpoint_control"

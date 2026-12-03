@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 from ._capture import GatewayTraceGap
 from .constants import TN4_PORTS
-from .native import RxFlag
 from .normal_trace import Stock485Record, TracePacket, TraceRx, TraceTx
+from .protocol.tn4.message import RxFlag
+from .protocol.trpc import TrpcPacket
 from .raw import CaptureGap, InvalidCapture
-from .trpc import TrpcPacket
 
 if TYPE_CHECKING:
     import argparse

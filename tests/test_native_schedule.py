@@ -7,14 +7,9 @@ from io import StringIO
 
 from tekmar_tn4 import (
     DailyEvents,
-    NativeAddress,
     NativeBlockBatch,
-    NativeBlockQuery,
     NativeField,
-    NativeFrame,
-    NativeMessage,
     NativeSnapshot,
-    NativeTargets,
     NativeWriteStatus,
     Packet,
     ScheduleBinding,
@@ -25,19 +20,25 @@ from tekmar_tn4 import (
     ScheduleProfile,
     ScheduleSetupChange,
     ScheduleTarget,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Targets,
     TxResult,
     TxStatus,
     WeeklyEvent,
     read_weekly_schedule,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.protocol.tpck import serialize
 from tekmar_tn4.raw import RawDispatcher
-from tekmar_tn4.tpck import serialize
 
+from .native_fixtures import identity_report
 from .test_bridge import RAW_CAPABILITIES, listen, management
 
-_HOST = NativeAddress(0, 0)
-_PEER = NativeAddress(0x23, 5)
+_HOST = Tn4Address(0, 0)
+_PEER = Tn4Address(0x23, 5)
 _TARGET = ScheduleTarget(_PEER)
 _WEEK = bytes.fromhex("0306090c0f1215")
 
@@ -45,7 +46,7 @@ _WEEK = bytes.fromhex("0306090c0f1215")
 class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.requests: list[tuple[int, int]] = []
-        self.updates: list[NativeMessage] = []
+        self.updates: list[Tn4Message] = []
         self.blocks: dict[tuple[int, int], bytes] = {}
         self.compact_result: bytes | None = None
         self.ignore_updates: set[tuple[int, int]] = set()
@@ -59,7 +60,7 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
 
     async def receive_host(self, send: bytes) -> None:
         assert send[:2] == b"\0\x01"
-        msg = NativeMessage.from_bytes(send[6:])
+        msg = Tn4Message.from_bytes(send[6:])
         self.stream.feed(Packet(1, bytes([2, 1, 0])))
         payload = msg.payload
         if msg.message_id == 0x2DF:
@@ -86,7 +87,7 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
         self.requests.append(query)
         data = self.blocks.get(query)
         if data is not None:
-            report = NativeMessage(0x2E7, _PEER, payload[:2] + data)
+            report = Tn4Message(0x2E7, _PEER, payload[:2] + data)
             self.stream.feed(
                 Packet(1, bytes([0, 1, 4, 0, 0, 0]) + report.to_bytes() + bytes(1)),
             )
@@ -94,10 +95,10 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
     def test_complete_row_round_trip_for_sunday_first_and_unknown_revision(
         self,
     ) -> None:
-        msg = NativeMessage(0x2E7, _PEER, bytes.fromhex("11007f") + _WEEK)
-        frame = NativeFrame(1, 1, msg.to_bytes())
+        msg = Tn4Message(0x2E7, _PEER, bytes.fromhex("11007f") + _WEEK)
+        frame = Tn4Frame(1, 1, msg.to_bytes())
         profile = ScheduleProfile.from_identification(
-            {"product_number": 104401, "z_number": 2},
+            identity_report(104401, z=2),
         )
         week = WeeklyEvent.from_frame(frame, profile=profile)
         assert week.days == _WEEK[1:] + _WEEK[:1]
@@ -196,7 +197,7 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
     async def test_setup_edit_protects_master_and_handles_fixed_sixth_byte(
         self,
     ) -> None:
-        query = NativeBlockQuery(_PEER, 0xF)
+        query = Tn4BlockQuery(_PEER, 0xF)
         self.identity(99201, 10)
         self.blocks[0xF, 0] = bytes.fromhex("0f 010201010000")
         with self.assertRaisesRegex(ValueError, "mastership"):
@@ -595,12 +596,12 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
             selector: int | None = None,
         ) -> NativeBlockBatch:
             reports = tuple(
-                NativeFrame(
+                Tn4Frame(
                     port,
                     0,
-                    NativeMessage(
+                    Tn4Message(
                         0x2E7,
-                        NativeAddress(3, node),
+                        Tn4Address(3, node),
                         block.to_bytes(2, "little") + data,
                     ).to_bytes(),
                 )
@@ -609,7 +610,7 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
             masks = sum(frame.message.source.request_mask() for frame in reports)
             return NativeBlockBatch(
                 port,
-                NativeBlockQuery(NativeTargets(3, masks), block, selector),
+                Tn4BlockQuery(Tn4Targets(3, masks), block, selector),
                 TxResult(port, TxStatus.ACK),
                 reports,
             )
@@ -676,12 +677,12 @@ class NativeScheduleTests(unittest.IsolatedAsyncioTestCase):
                 if block == -1:
                     body = bytes.fromhex("6df0000b 23051300 0306090c0f3030")
                 else:
-                    body = NativeBlockQuery(_PEER, block).request(_HOST).to_bytes()
+                    body = Tn4BlockQuery(_PEER, block).request(_HOST).to_bytes()
                 command = serialize(Packet(1, b"\0\x01" + bytes(4) + body))
                 assert await reader.readexactly(len(command)) == command
                 reply = serialize(Packet(1, b"\x02\x01\0"))
                 if block != -1:
-                    msg = NativeMessage(
+                    msg = Tn4Message(
                         0x2E7,
                         _PEER,
                         block.to_bytes(2, "little") + data,

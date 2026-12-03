@@ -7,25 +7,25 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ._observation import OrderedNormalReads
-from .native import NativeBlockQuery, NativeFrame
-from .native_payloads.layouts import MULTI_WEEK
-from .native_payloads.schedules import SETUP_BLOCK
-from .native_state import BLOCK_REPORT, TAKING_ADDRESS, NativePath
+from .devices.state import BLOCK_REPORT, TAKING_ADDRESS, Tn4Path
+from .protocol.tn4.message import Tn4BlockQuery, Tn4Frame
+from .protocol.tn4.payloads.layouts import MULTI_WEEK
+from .protocol.tn4.payloads.schedules import SETUP_BLOCK
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .native import BlockKey, NativeAddress
-    from .native_payloads.schedules import ScheduleStatus
-    from .native_state import NativeClimate, NativeState
+    from .devices.state import NativeClimate, Tn4State
+    from .protocol.tn4 import BlockKey, Tn4Address
+    from .protocol.tn4.payloads.schedules import ScheduleStatus
     from .raw import CaptureRecord, NativeBlockBatch, NativeReader
 
 
 @dataclass(slots=True)
 class _Pending:
-    path: NativePath
-    query: NativeBlockQuery
+    path: Tn4Path
+    query: Tn4BlockQuery
     revision: int
     seen: asyncio.Event = field(default_factory=asyncio.Event)
     retired: bool = False
@@ -34,17 +34,17 @@ class _Pending:
 class ConfigurationReader:
     """Keep the collector and state observer in wire order across device changes."""
 
-    def __init__(self, state: NativeState) -> None:
+    def __init__(self, state: Tn4State) -> None:
         self.state = state
         self.pending: dict[int, _Pending] = {}
 
-    def discard(self, path: NativePath) -> None:
+    def discard(self, path: Tn4Path) -> None:
         if (p := self.pending.get(path.port)) is not None and p.path == path:
             p.retired = True
             p.seen.set()
 
-    def observe(self, record: CaptureRecord) -> tuple[NativePath, ...] | None:
-        if isinstance(record, NativeFrame):
+    def observe(self, record: CaptureRecord) -> tuple[Tn4Path, ...] | None:
+        if isinstance(record, Tn4Frame):
             p = self.pending.get(record.port)
             if p is not None and p.query.matches(record.message):
                 p.seen.set()
@@ -53,8 +53,8 @@ class ConfigurationReader:
                         None  # Still delivered to raw capture, never to device state.
                     )
         identity_path = (
-            NativePath.from_frame(record)
-            if isinstance(record, NativeFrame)
+            Tn4Path.from_frame(record)
+            if isinstance(record, Tn4Frame)
             and record.message_id == BLOCK_REPORT
             and record.message.payload.startswith(b"\0\0")
             else None
@@ -65,7 +65,7 @@ class ConfigurationReader:
             for port, pending in self.pending.items():
                 if record.affects(port):
                     self.discard(pending.path)
-        elif isinstance(record, NativeFrame) and record.message_id == TAKING_ADDRESS:
+        elif isinstance(record, Tn4Frame) and record.message_id == TAKING_ADDRESS:
             for path in changed:
                 self.discard(path)
         elif old is not None and identity_path is not None:
@@ -81,14 +81,14 @@ class ConfigurationReader:
     async def read(
         self,
         stream: NativeReader,
-        path: NativePath,
+        path: Tn4Path,
         key: BlockKey,
         revision: int,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
     ) -> tuple[NativeBlockBatch, bool]:
-        p = _Pending(path, NativeBlockQuery(path.address, *key), revision)
+        p = _Pending(path, Tn4BlockQuery(path.address, *key), revision)
         self.pending[path.port] = p
         try:
             batch = await stream.read_block_group(
@@ -114,8 +114,8 @@ class ConfigurationReader:
 class ConfigurationWatch:
     def __init__(
         self,
-        state: NativeState,
-        queue: Callable[[NativePath, int | BlockKey], None],
+        state: Tn4State,
+        queue: Callable[[Tn4Path, int | BlockKey], None],
         *,
         schedules: bool,
         targets: bool,
@@ -130,20 +130,20 @@ class ConfigurationWatch:
         self.sensors = sensors
         self.plants = plants
         self.setpoints = setpoints
-        self.wanted: dict[NativePath, dict[BlockKey, int]] = {}
-        self.planned: dict[tuple[NativePath, BlockKey], int] = {}
-        self.latest: dict[tuple[NativePath, BlockKey], NativeBlockBatch] = {}
+        self.wanted: dict[Tn4Path, dict[BlockKey, int]] = {}
+        self.planned: dict[tuple[Tn4Path, BlockKey], int] = {}
+        self.latest: dict[tuple[Tn4Path, BlockKey], NativeBlockBatch] = {}
         self.reader = ConfigurationReader(state)
-        self.roles: dict[tuple[NativePath, int], int] = {}
+        self.roles: dict[tuple[Tn4Path, int], int] = {}
 
-    def discard(self, path: NativePath) -> None:
+    def discard(self, path: Tn4Path) -> None:
         self.wanted.pop(path, None)
         self.planned = {k: v for k, v in self.planned.items() if k[0] != path}
         self.latest = {k: v for k, v in self.latest.items() if k[0] != path}
         self.roles = {k: v for k, v in self.roles.items() if k[0] != path}
         self.reader.discard(path)
 
-    def reconcile(self, path: NativePath, climate: NativeClimate | None) -> None:
+    def reconcile(self, path: Tn4Path, climate: NativeClimate | None) -> None:
         missing = self.state.missing_schedule_reads(path) if self.schedules else {}
         if self.plants:
             missing.update(self.state.missing_plant_reads(path))
@@ -169,7 +169,7 @@ class ConfigurationWatch:
 
     def schedule_announced(
         self,
-        path: NativePath,
+        path: Tn4Path,
         status: ScheduleStatus,
         identification: NativeBlockBatch | None,
     ) -> None:
@@ -199,10 +199,10 @@ class ConfigurationWatch:
     async def read(
         self,
         stream: NativeReader,
-        path: NativePath,
+        path: Tn4Path,
         key: BlockKey,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
     ) -> NativeBlockBatch | None:
         revision = self.wanted.get(path, {}).get(key)

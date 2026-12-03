@@ -19,8 +19,8 @@ from .exceptions import (
     ProtocolError,
     ReportOverflowError,
 )
-from .packet import TYPE_TRPC
-from .trpc import (
+from .protocol.packet import TYPE_TRPC
+from .protocol.trpc import (
     AddressFields,
     ReplySelector,
     ResponseMatch,
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from .error_reports import ErrorReports
     from .normal_trace import NormalPeerCapture, NormalTrace
-    from .packet import Packet
+    from .protocol.packet import Packet
     from .transport import PacketTransport
 
 type MessagePredicate = Callable[[TrpcPacket], bool]

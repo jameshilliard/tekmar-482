@@ -5,25 +5,18 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Protocol
 
-from .native_payloads.writes import BlockPatch
 from .native_schedule import edit_schedule_time
 from .native_schedule_setup import edit_schedule_setup
 from .native_setpoint import edit_setpoint_target
 from .native_snow_control import apply_snowmelt_group, edit_snowmelt_setpoint
 from .native_target_edit import edit_thermostat_target
+from .protocol.tn4.payloads.writes import BlockPatch
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from contextlib import AbstractAsyncContextManager
 
-    from .native import NativeAddress, NativeBlockQuery, NativeMessage, NativeTargets
-    from .native_identity import NativeIdentity
-    from .native_payloads.climate import ThermostatMode
-    from .native_payloads.layouts import SnowmeltBlock
-    from .native_payloads.queries import NativeStatusQuery
-    from .native_payloads.schedules import ScheduleBinding
-    from .native_payloads.snowmelt import SnowmeltApplication
-    from .native_payloads.writes import NativeField
+    from .devices.identity import DeviceIdentity
     from .native_schedule import ScheduleChange, ScheduleConfiguration, ScheduleTarget
     from .native_schedule_setup import ScheduleSetupChange, ScheduleSetupResult
     from .native_setpoint import SetpointTargetChange
@@ -31,6 +24,13 @@ if TYPE_CHECKING:
     from .native_status import NativeStatusBatch
     from .native_target_edit import ThermostatTargetChange
     from .native_write import NativeBlockEditor, NativeWriteResult
+    from .protocol.tn4.message import Tn4Address, Tn4BlockQuery, Tn4Message, Tn4Targets
+    from .protocol.tn4.payloads.climate import ThermostatMode
+    from .protocol.tn4.payloads.layouts import SnowmeltBlock
+    from .protocol.tn4.payloads.schedules import ScheduleBinding
+    from .protocol.tn4.payloads.snowmelt import SnowmeltApplication
+    from .protocol.tn4.payloads.writes import NativeField
+    from .protocol.tn4.queries import NativeStatusQuery
     from .raw import TxResult
 
 
@@ -40,45 +40,45 @@ class DeviceOperations(Protocol):
     async def write_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         changes: Mapping[NativeField, int],
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult: ...
     async def write_thermostat_mode(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         mode: ThermostatMode,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult: ...
     async def write_thermostat_target(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         change: ThermostatTargetChange,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> NativeWriteResult: ...
     async def write_snowmelt_setpoint(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         block: SnowmeltBlock,
         celsius: float | None,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         expected_application: SnowmeltApplication | None = None,
         timeout: float = 20,
         preview: bool = True,
@@ -86,23 +86,23 @@ class DeviceOperations(Protocol):
     async def write_setpoint_target(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         change: SetpointTargetChange,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> NativeWriteResult: ...
     async def set_snowmelt_group(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         operation: SnowmeltOperation,
         *,
         enabled: bool,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         expected_group: int | None = None,
         expected_zone: int | None = None,
         timeout: float = 20,
@@ -114,8 +114,8 @@ class DeviceOperations(Protocol):
         target: ScheduleTarget,
         change: ScheduleChange,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult: ...
@@ -125,10 +125,10 @@ class DeviceOperations(Protocol):
         target: ScheduleTarget,
         change: ScheduleSetupChange,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         expected_binding: ScheduleBinding | None = None,
         expected_config: ScheduleConfiguration | None = None,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> ScheduleSetupResult: ...
@@ -139,34 +139,34 @@ class RawDeviceOperations(ABC):
     def _editor(
         self,
         port: int,
-        target: NativeAddress | NativeTargets,
-        source: NativeAddress,
+        target: Tn4Address | Tn4Targets,
+        source: Tn4Address,
         timeout: float,
         *,
-        expected_identity: NativeIdentity | None,
+        expected_identity: DeviceIdentity | None,
     ) -> AbstractAsyncContextManager[NativeBlockEditor]: ...
 
     @abstractmethod
-    async def _send(self, port: int, body: bytes | NativeMessage) -> TxResult: ...
+    async def _send(self, port: int, body: bytes | Tn4Message) -> TxResult: ...
 
     @abstractmethod
     async def _collect_status(
         self,
         port: int,
         query: NativeStatusQuery,
-        source: NativeAddress,
-        peer: NativeAddress | None,
+        source: Tn4Address,
+        peer: Tn4Address | None,
         timeout: float,
     ) -> NativeStatusBatch: ...
 
     async def write_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         changes: Mapping[NativeField, int],
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult:
@@ -184,11 +184,11 @@ class RawDeviceOperations(ABC):
     async def write_thermostat_mode(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         mode: ThermostatMode,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult:
@@ -204,11 +204,11 @@ class RawDeviceOperations(ABC):
     async def write_thermostat_target(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         change: ThermostatTargetChange,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -224,12 +224,12 @@ class RawDeviceOperations(ABC):
     async def write_snowmelt_setpoint(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         block: SnowmeltBlock,
         celsius: float | None,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         expected_application: SnowmeltApplication | None = None,
         timeout: float = 20,
         preview: bool = True,
@@ -254,11 +254,11 @@ class RawDeviceOperations(ABC):
     async def write_setpoint_target(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         change: SetpointTargetChange,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -275,12 +275,12 @@ class RawDeviceOperations(ABC):
     async def set_snowmelt_group(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         operation: SnowmeltOperation,
         *,
         enabled: bool,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         expected_group: int | None = None,
         expected_zone: int | None = None,
         timeout: float = 20,
@@ -318,8 +318,8 @@ class RawDeviceOperations(ABC):
         target: ScheduleTarget,
         change: ScheduleChange,
         *,
-        source: NativeAddress,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult:
@@ -339,10 +339,10 @@ class RawDeviceOperations(ABC):
         target: ScheduleTarget,
         change: ScheduleSetupChange,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         expected_binding: ScheduleBinding | None = None,
         expected_config: ScheduleConfiguration | None = None,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> ScheduleSetupResult:

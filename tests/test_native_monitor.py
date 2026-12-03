@@ -8,16 +8,16 @@ from tekmar_tn4 import (
     ConnectionClosedError,
     GatewayEndpoint,
     NativeMonitor,
-    NativePath,
     Packet,
     ProtocolError,
+    Tn4Path,
 )
-from tekmar_tn4.tpck import serialize
+from tekmar_tn4.protocol.tpck import serialize
 
 from .native_fixtures import TEST_PATH, frame, identity
 
 if TYPE_CHECKING:
-    from tekmar_tn4 import NativeFrame
+    from tekmar_tn4 import Tn4Frame
 
 _CAP = "0101f04b54"
 _SUPPORT = "0401f04b54070005bf2e"  # Only the targeted reads used by these scripts.
@@ -57,7 +57,7 @@ class Gateway:
         if active:
             await self.exchange(_CAP, self.support)  # Ordered active reads.
 
-    def report(self, packet: NativeFrame) -> None:
+    def report(self, packet: Tn4Frame) -> None:
         self.send(
             f"00{packet.port:02x}01000000" + packet.body.hex() + "01",
             packet_type=0xD0,
@@ -67,7 +67,7 @@ class Gateway:
         await self.exchange(_CAP, self.support)
         await self.expect("010ff04b54" + key)
 
-    async def identify(self, key: str, product: int, path: NativePath) -> None:
+    async def identify(self, key: str, product: int, path: Tn4Path) -> None:
         await self.request(key)
         self.send("040ff04b54" + key)
         packet = identity(product, path=path)
@@ -85,7 +85,7 @@ class Gateway:
         await self.exchange("0113f04b54" + key, "0413f04b54" + key)
         self.send(f"0213f04b54{port:02x}00")
 
-    def complete_master(self, packet: NativeFrame, *, traced: bool = True) -> None:
+    def complete_master(self, packet: Tn4Frame, *, traced: bool = True) -> None:
         if traced:
             self.report(packet)
         self.send(f"0210f04b54{packet.port:02x}0001000000" + packet.body.hex())
@@ -111,7 +111,7 @@ class Gateway:
 async def wait_for_product(
     monitor: NativeMonitor,
     product: int,
-    path: NativePath = TEST_PATH,
+    path: Tn4Path = TEST_PATH,
 ) -> None:
     revision = monitor.revision
     while (reported := monitor.state.identity(path)) is None or (
@@ -151,7 +151,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_first_peer_checks_subnets_without_blocking_other_ports(self) -> None:
         quiet = TEST_PATH
-        known = NativePath(2, 0x52, 5)
+        known = Tn4Path(2, 0x52, 5)
         monitor = NativeMonitor(self.endpoint, ports=[quiet.port, known.port])
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
             running = tasks.create_task(monitor.run())
@@ -162,7 +162,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
             await wait_for_product(monitor, 200003, quiet)
             assert not monitor.state.port_subnets_checked(quiet.port)
 
-            gateway.report(frame(0x3FF, b"", NativePath(known.port, known.subnet, 0)))
+            gateway.report(frame(0x3FF, b"", Tn4Path(known.port, known.subnet, 0)))
             gateway.report(identity(200004, path=known))
             await wait_for_product(monitor, 200004, known)
             assert monitor.state.port_subnets_checked(known.port)
@@ -195,7 +195,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
                     await gateway.reader.read(1)
             assert not monitor.state.port_subnets_checked(path.port)
 
-            gateway.report(frame(0x3FF, b"", NativePath(path.port, path.subnet, 0)))
+            gateway.report(frame(0x3FF, b"", Tn4Path(path.port, path.subnet, 0)))
             await wait_for_port_check(monitor, path.port)
             assert monitor.state.master_subnets(path.port) == (path.subnet,)
             running.cancel()
@@ -221,7 +221,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         path = TEST_PATH
-        other = NativePath(2, 0x55, 0)
+        other = Tn4Path(2, 0x55, 0)
         monitor = NativeMonitor(self.endpoint, ports=[path.port, other.port])
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
             running = tasks.create_task(monitor.run())
@@ -246,8 +246,8 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
     async def test_subnet_scan_identifies_quiet_nodes_and_rearms_only_after_loss(
         self,
     ) -> None:
-        master = NativePath(3, 0x53, 0)
-        quiet = NativePath(master.port, master.subnet, 5)
+        master = Tn4Path(3, 0x53, 0)
+        quiet = Tn4Path(master.port, master.subnet, 5)
         claim = frame(0x3FF, b"", master)
         monitor = NativeMonitor(self.endpoint, ports=[2, 3])
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
@@ -274,8 +274,8 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
             await gateway.restore()
 
     async def test_competing_subnet_headers_do_not_trigger_a_queued_scan(self) -> None:
-        master = NativePath(3, 0x53, 0)
-        other = NativePath(3, 0x62, 0)
+        master = Tn4Path(3, 0x53, 0)
+        other = Tn4Path(3, 0x62, 0)
         monitor = NativeMonitor(self.endpoint, ports=[3])
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
             running = tasks.create_task(monitor.run())
@@ -438,8 +438,8 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
     async def test_independent_plant_probes_require_trace_and_recover_after_loss(
         self,
     ) -> None:
-        boiler = NativePath(3, 0x53, 0)
-        mix = NativePath(2, 0x62, 0)
+        boiler = Tn4Path(3, 0x53, 0)
+        mix = Tn4Path(2, 0x62, 0)
         slots = bytes([boiler.subnet, mix.subnet])
         monitor = NativeMonitor(self.endpoint, ports=[2, 3])
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
@@ -473,7 +473,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
             await gateway.restore()
 
     async def test_plant_probe_restarts_from_new_evidence_after_reconnect(self) -> None:
-        path = NativePath(3, 0x53, 0)
+        path = Tn4Path(3, 0x53, 0)
         monitor = NativeMonitor(self.endpoint, ports=[3], reconnect_interval=0.01)
         loop = frame(0x3CF, _LOOP, path)
         claim = frame(0x3FF, bytes([path.subnet]), path)
@@ -515,7 +515,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
     async def test_busy_port_does_not_reset_the_monitor_or_wait_for_unrelated_work(
         self,
     ) -> None:
-        other = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
+        other = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
         monitor = NativeMonitor(self.endpoint, ports=[2, 3], reconnect_interval=0.01)
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
             running = tasks.create_task(monitor.run())
@@ -545,7 +545,7 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
     async def test_busy_and_terminal_in_one_burst_do_not_retry_a_moved_address(
         self,
     ) -> None:
-        moved = NativePath(3, TEST_PATH.subnet, TEST_PATH.node + 1)
+        moved = Tn4Path(3, TEST_PATH.subnet, TEST_PATH.node + 1)
         monitor = NativeMonitor(self.endpoint, ports=[3])
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
             running = tasks.create_task(monitor.run())
@@ -567,8 +567,8 @@ class NativeMonitorTests(unittest.IsolatedAsyncioTestCase):
     async def test_admitted_read_timeout_keeps_capture_alive_and_is_not_replayed(
         self,
     ) -> None:
-        other = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
-        next_peer = NativePath(3, TEST_PATH.subnet, TEST_PATH.node + 1)
+        other = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
+        next_peer = Tn4Path(3, TEST_PATH.subnet, TEST_PATH.node + 1)
         monitor = NativeMonitor(self.endpoint, ports=[2, 3], timeout=0.15)
         async with asyncio.TaskGroup() as tasks, asyncio.timeout(2):
             running = tasks.create_task(monitor.run())

@@ -10,11 +10,11 @@ from tekmar_tn4 import (
     ConnectionClosedError,
     FailureReason,
     FirmwareInfo,
-    NativeAddress,
     NativePortBusyError,
     PanelState,
     ProtocolError,
     TekmarTn4Client,
+    Tn4Address,
     discover_native,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
@@ -59,7 +59,7 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             (probe,) = result.probes
             assert (probe.port, probe.subnet) == (2, 22)
             (device,) = result.devices
-            assert device.port == 2 and device.address == NativeAddress(22, 7)
+            assert device.port == 2 and device.address == Tn4Address(22, 7)
             assert device.identity and device.identity.product
             assert device.identity.product.model == "481"
 
@@ -73,8 +73,8 @@ class NormalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             async def scan() -> None:
                 async with manager.native_session([2, 4]) as native:
                     for paths, src in (
-                        ([(1, 22)], NativeAddress(0, 0)),
-                        ([], NativeAddress(0, 1)),
+                        ([(1, 22)], Tn4Address(0, 0)),
+                        ([], Tn4Address(0, 1)),
                     ):
                         with self.assertRaises(ValueError):
                             await discover_native(native, subnets=paths, source=src)

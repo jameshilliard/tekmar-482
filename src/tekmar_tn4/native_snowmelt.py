@@ -5,31 +5,31 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from .native import SnowmeltSetpoint
-from .native_payloads.codec import require_type
-from .native_payloads.layouts import SNOW_SLAB_TARGETS
-from .native_payloads.layouts import SnowmeltBlock as Block
-from .native_payloads.line import GROUP_IDS
-from .native_payloads.queries import NativeStatusQuery
-from .native_payloads.snowmelt import (
+from .protocol.tn4.message import SnowmeltSetpoint
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.layouts import SNOW_SLAB_TARGETS
+from .protocol.tn4.payloads.layouts import SnowmeltBlock as Block
+from .protocol.tn4.payloads.line import GROUP_IDS
+from .protocol.tn4.payloads.snowmelt import (
     SnowmeltAddress,
     SnowmeltApplication,
     SnowmeltKey,
     SnowmeltReport,
     SnowmeltRole,
 )
+from .protocol.tn4.queries import NativeStatusQuery
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .native import NativeFrame
-    from .native_identity import NativeIdentity
-    from .native_payloads.snowmelt import (
+    from .devices.identity import DeviceIdentity
+    from .devices.state import Tn4Path
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.snowmelt import (
         SnowmeltOperatingState,
         SnowmeltPair,
         WaterDetection,
     )
-    from .native_state import NativePath
 
 SNOW_GROUP_BLOCKS = (Block.MELT_GROUP, Block.STORM_GROUP)
 SNOW_GROUP_KEYS = bytes([SnowmeltKey.MELT_GROUP, SnowmeltKey.STORM_GROUP])
@@ -79,7 +79,7 @@ class SnowmeltConfiguration:
     storm_setpoint_raw: int | None
 
     @classmethod
-    def from_blocks(cls, blocks: Mapping[tuple[int, int | None], NativeFrame]) -> Self:
+    def from_blocks(cls, blocks: Mapping[tuple[int, int | None], Tn4Frame]) -> Self:
         def value(block: Block, name: str) -> int | None:
             frame = blocks.get((block, None))
             raw = frame.decoded.get(name) if frame is not None else None
@@ -132,7 +132,7 @@ class SnowmeltSample:
 class SnowmeltChannel:
     address: SnowmeltAddress
     samples: tuple[SnowmeltSample, ...]
-    last_frame: NativeFrame = field(compare=False)
+    last_frame: Tn4Frame = field(compare=False)
     reported_groups: SnowmeltGroups | None = None
 
     def sample(self, key: int) -> SnowmeltSample | None:
@@ -171,8 +171,8 @@ class SnowmeltChannels:
     def invalidate(
         self,
         block: int,
-        previous: NativeFrame,
-        current: NativeFrame,
+        previous: Tn4Frame,
+        current: Tn4Frame,
     ) -> None:
         for setting, name, role in (
             (Block.APPLICATION_MODE, "application_mode", None),
@@ -191,7 +191,7 @@ class SnowmeltChannels:
 
     def update(
         self,
-        frame: NativeFrame,
+        frame: Tn4Frame,
         address: SnowmeltAddress,
         report: SnowmeltReport,
     ) -> bool:
@@ -220,8 +220,8 @@ class SnowmeltChannels:
 
 @dataclass(frozen=True, slots=True)
 class NativeSnowmelt:
-    path: NativePath
-    identity: NativeIdentity
+    path: Tn4Path
+    identity: DeviceIdentity
     setup: SnowmeltConfiguration
     channels: tuple[SnowmeltChannel, ...]
 

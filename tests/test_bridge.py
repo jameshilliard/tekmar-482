@@ -24,12 +24,12 @@ from tekmar_tn4 import (
     FirmwareInfo,
     FirmwareTarget,
     GatewayEndpoint,
-    NativeFrame,
     Packet,
     ProtocolError,
     RxFlag,
     StockFirmwareError,
     TekmarTn4Client,
+    Tn4Frame,
     TrpcPacket,
     TxResult,
     TxStatus,
@@ -38,7 +38,7 @@ from tekmar_tn4 import (
 )
 from tekmar_tn4._isp_inspection import Inspection
 from tekmar_tn4.cli import build_parser, run
-from tekmar_tn4.tpck import serialize
+from tekmar_tn4.protocol.tpck import serialize
 from tekmar_tn4.wire_trace import observe_bridge_packets
 
 if TYPE_CHECKING:
@@ -497,7 +497,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 assert result == TxResult(0, TxStatus.ACK)
                 frame = await stream.read()
                 assert (
-                    isinstance(frame, NativeFrame)
+                    isinstance(frame, Tn4Frame)
                     and frame.message_id == 0x123
                     and frame.decoded == {}
                 )
@@ -584,10 +584,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             await bridge.identify()
             async with bridge.stream(diagnostics=False) as stream:
                 sample = await stream.read()
-                assert isinstance(sample, NativeFrame)
-                assert (
-                    sample == NativeFrame(0, 0, body) and sample.rx_flags == RxFlag.ACK
-                )
+                assert isinstance(sample, Tn4Frame)
+                assert sample == Tn4Frame(0, 0, body) and sample.rx_flags == RxFlag.ACK
                 pending = asyncio.create_task(stream.send(1, body))
                 await sent.wait()
                 waiting = asyncio.create_task(stream.read())

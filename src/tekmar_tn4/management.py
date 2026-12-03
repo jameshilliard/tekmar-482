@@ -32,18 +32,6 @@ from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
 from .error_reports import ALL_SOURCES, ErrorReports, GatewayErrorCounter, source_mask
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
-from .native import NativeAddress, NativeTargets
-from .native_payloads.codec import require_type
-from .native_payloads.line import (
-    CLOCK_REPORT,
-    GROUP_UPDATE,
-    NETWORK_INIT_REQUEST,
-    ZONE_ADJUSTMENT,
-)
-from .native_payloads.scenes import SCENE_REPORT
-from .native_payloads.service import service_frame_supported
-from .native_payloads.water import StageCommand
-from .native_payloads.writes import BlockPatch
 from .native_schedule import edit_schedule_time
 from .native_schedule_setup import edit_schedule_setup
 from .native_setpoint import edit_setpoint_target
@@ -57,9 +45,27 @@ from .normal_trace import (
     NormalTrace,
     NormalTraceState,
 )
+from .protocol.tn4.message import Tn4Address, Tn4Targets
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.line import (
+    CLOCK_REPORT,
+    GROUP_UPDATE,
+    NETWORK_INIT_REQUEST,
+    ZONE_ADJUSTMENT,
+)
+from .protocol.tn4.payloads.scenes import SCENE_REPORT
+from .protocol.tn4.payloads.service import service_frame_supported
+from .protocol.tn4.payloads.water import StageCommand
+from .protocol.tn4.payloads.writes import BlockPatch
+from .protocol.trpc import (
+    ResponseMatch,
+    TrpcCommand,
+    TrpcMethod,
+    TrpcPacket,
+    TrpcService,
+)
 from .raw import NativePortBusyError
 from .traffic import TrafficCounters
-from .trpc import ResponseMatch, TrpcCommand, TrpcMethod, TrpcPacket, TrpcService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
@@ -67,30 +73,30 @@ if TYPE_CHECKING:
 
     from ._bridge_diagnostics import ErrorReason
     from .client import TekmarTn4Client
-    from .native import NativeBlockQuery, NativeFrame, NativeMessage
-    from .native_identity import NativeIdentity
-    from .native_payloads.climate import ThermostatMode
-    from .native_payloads.layouts import SnowmeltBlock
-    from .native_payloads.queries import NativeStatusQuery
-    from .native_payloads.schedules import ScheduleBinding
-    from .native_payloads.snowmelt import SnowmeltApplication
-    from .native_payloads.water import StageSelection
-    from .native_payloads.writes import NativeField
+    from .devices.identity import DeviceIdentity
+    from .devices.state import Tn4Path
     from .native_schedule import ScheduleChange, ScheduleConfiguration, ScheduleTarget
     from .native_schedule_setup import ScheduleSetupChange, ScheduleSetupResult
     from .native_setpoint import SetpointTargetChange
     from .native_snow_control import SnowmeltGroupResult, SnowmeltOperation
-    from .native_state import NativePath
     from .native_status import NativeStatusBatch
     from .native_target_edit import ThermostatTargetChange
     from .native_write import BlockDelivery, NativeWriteResult
-    from .packet import Packet
+    from .protocol.packet import Packet
+    from .protocol.tn4.message import Tn4BlockQuery, Tn4Frame, Tn4Message
+    from .protocol.tn4.payloads.climate import ThermostatMode
+    from .protocol.tn4.payloads.layouts import SnowmeltBlock
+    from .protocol.tn4.payloads.schedules import ScheduleBinding
+    from .protocol.tn4.payloads.snowmelt import SnowmeltApplication
+    from .protocol.tn4.payloads.water import StageSelection
+    from .protocol.tn4.payloads.writes import NativeField
+    from .protocol.tn4.queries import NativeStatusQuery
     from .raw import NativeBlockBatch, TxResult
 
 _CAPABILITY_BYTES = 4
 _LINK_RESULT_BYTES = 2  # physical port and link outcome
 _BUSY = b"\x01"
-_GATEWAY_SOURCE = NativeAddress(0, 0)
+_GATEWAY_SOURCE = Tn4Address(0, 0)
 
 
 def decode_firmware_info(data: bytes) -> FirmwareInfo:
@@ -100,7 +106,7 @@ def decode_firmware_info(data: bytes) -> FirmwareInfo:
         raise ProtocolError(str(err)) from err
 
 
-def _check_source(source: NativeAddress) -> None:
+def _check_source(source: Tn4Address) -> None:
     if source != _GATEWAY_SOURCE:
         msg = "Normal reads use the gateway source address (0, 0)"
         raise ValueError(msg)
@@ -557,7 +563,7 @@ class BridgeManagement(_Management):
             await self._require_trace()
             return await self._trace_state()
 
-    async def request_identity(self, path: NativePath) -> None:
+    async def request_identity(self, path: Tn4Path) -> None:
         """Queue a block 00 read. Only the native peer's report identifies it."""
         body = bytes((path.port, path.subnet, path.address.block_node))
         reply = await self._exchange(
@@ -574,10 +580,10 @@ class BridgeManagement(_Management):
     async def read_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
-    ) -> NativeFrame:
+    ) -> Tn4Frame:
         """Read one peer in Normal mode without relying on trace or cached replies."""
         if query.target.request_mask().bit_count() != 1:
             msg = "use read_block_group for multiple nodes"
@@ -594,9 +600,9 @@ class BridgeManagement(_Management):
     async def read_block_group(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress = _GATEWAY_SOURCE,
+        source: Tn4Address = _GATEWAY_SOURCE,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
@@ -621,7 +627,7 @@ class BridgeManagement(_Management):
     async def _read_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         timeout: float,
     ) -> NativeBlockBatch:
         collector = BlockCollector(port, query)
@@ -642,16 +648,16 @@ class BridgeManagement(_Management):
         port: int,
         timeout: float,
         *,
-        expected_identity: NativeIdentity | None,
+        expected_identity: DeviceIdentity | None,
     ) -> AsyncIterator[NativeBlockEditor]:
         if port not in TN4_PORTS or not isfinite(timeout) or timeout <= 0:
             msg = "expected a physical port and a finite positive edit timeout"
             raise ValueError(msg)
 
         async def update(
-            query: NativeBlockQuery,
-            before: NativeFrame,
-            proposed: NativeMessage,
+            query: Tn4BlockQuery,
+            before: Tn4Frame,
+            proposed: Tn4Message,
         ) -> BlockDelivery:
             async with self._normal_events(
                 BridgeMethod.NORMAL_BLOCK_EDIT,
@@ -665,7 +671,7 @@ class BridgeManagement(_Management):
         with self._session.connection_scope():
             async with self._session.normal_edit_locks[port]:
                 yield NativeBlockEditor(
-                    NativeAddress(0, 0),
+                    Tn4Address(0, 0),
                     lambda query: self._read_block(port, query, timeout),
                     update,
                     timeout,
@@ -675,10 +681,10 @@ class BridgeManagement(_Management):
     async def write_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         changes: Mapping[NativeField, int],
         *,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -697,10 +703,10 @@ class BridgeManagement(_Management):
     async def write_thermostat_mode(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         mode: ThermostatMode,
         *,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -714,10 +720,10 @@ class BridgeManagement(_Management):
     async def write_thermostat_target(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         change: ThermostatTargetChange,
         *,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -731,11 +737,11 @@ class BridgeManagement(_Management):
     async def write_snowmelt_setpoint(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         block: SnowmeltBlock,
         celsius: float | None,
         *,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         expected_application: SnowmeltApplication | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
@@ -758,10 +764,10 @@ class BridgeManagement(_Management):
     async def write_setpoint_target(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         change: SetpointTargetChange,
         *,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -779,7 +785,7 @@ class BridgeManagement(_Management):
         target: ScheduleTarget,
         change: ScheduleChange,
         *,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -798,7 +804,7 @@ class BridgeManagement(_Management):
         *,
         expected_binding: ScheduleBinding | None = None,
         expected_config: ScheduleConfiguration | None = None,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> ScheduleSetupResult:
@@ -822,8 +828,8 @@ class BridgeManagement(_Management):
         port: int,
         query: NativeStatusQuery,
         *,
-        source: NativeAddress = _GATEWAY_SOURCE,
-        peer: NativeAddress | None = None,
+        source: Tn4Address = _GATEWAY_SOURCE,
+        peer: Tn4Address | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch:
@@ -836,7 +842,7 @@ class BridgeManagement(_Management):
         self,
         port: int,
         query: NativeStatusQuery,
-        peer: NativeAddress | None,
+        peer: Tn4Address | None,
         timeout: float,
     ) -> NativeStatusBatch:
         collector = StatusCollector(query, peer)
@@ -855,7 +861,7 @@ class BridgeManagement(_Management):
     async def read_snowmelt_status(
         self,
         port: int,
-        peer: NativeAddress,
+        peer: Tn4Address,
         *,
         keys: bytes | None = None,
         all_keys: bool = False,
@@ -899,7 +905,7 @@ class BridgeManagement(_Management):
     async def send_announcement(
         self,
         port: int,
-        message: NativeMessage,
+        message: Tn4Message,
         *,
         timeout: float = 15,
     ) -> TxResult | None:
@@ -936,7 +942,7 @@ class BridgeManagement(_Management):
     async def send_service_frame(
         self,
         port: int,
-        message: NativeMessage,
+        message: Tn4Message,
         *,
         timeout: float = 15,
     ) -> TxResult | None:
@@ -970,7 +976,7 @@ class BridgeManagement(_Management):
         if port not in TN4_PORTS:
             msg = "expected a physical port for discovery"
             raise ValueError(msg)
-        key = bytes((port, NativeTargets(subnet).subnet))
+        key = bytes((port, Tn4Targets(subnet).subnet))
         async with (
             self._reader(port, wait_for_edits=wait_for_edits),
             self._normal_events(
@@ -985,12 +991,12 @@ class BridgeManagement(_Management):
     async def _announce(
         self,
         port: int,
-        message: NativeMessage,
+        message: Tn4Message,
         timeout: float,
     ) -> TxResult | None:
         if (
             port not in TN4_PORTS
-            or message.source != NativeAddress(0, 0)
+            or message.source != Tn4Address(0, 0)
             or message.message_id
             not in (
                 CLOCK_REPORT,
@@ -1023,11 +1029,11 @@ class BridgeManagement(_Management):
     async def set_snowmelt_group(
         self,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         operation: SnowmeltOperation,
         *,
         enabled: bool,
-        expected_identity: NativeIdentity | None = None,
+        expected_identity: DeviceIdentity | None = None,
         expected_group: int | None = None,
         expected_zone: int | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,

@@ -2,7 +2,7 @@ import struct
 import unittest
 from unittest.mock import AsyncMock
 
-from tekmar_tn4 import FrameCounts, NativePath, ProtocolError, TrafficCounters
+from tekmar_tn4 import FrameCounts, ProtocolError, Tn4Path, TrafficCounters
 
 
 class TrafficTests(unittest.IsolatedAsyncioTestCase):
@@ -12,7 +12,7 @@ class TrafficTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_port_and_stable_device_directory_preserve_u64(self) -> None:
         high = 2**64 - 1
-        path = NativePath(4, 0x42, 7)
+        path = Tn4Path(4, 0x42, 7)
         key = bytes((4, 0x42, 7))
         counts = FrameCounts(high, 2**55, 5, 3)
         body = struct.pack("<4Q", high, 2**55, 5, 3)
@@ -37,7 +37,7 @@ class TrafficTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_missing_or_inconsistent_addresses(self) -> None:
-        path = NativePath(0, 0, 0)
+        path = Tn4Path(0, 0, 0)
         counters = TrafficCounters(
             AsyncMock(
                 side_effect=[

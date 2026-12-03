@@ -5,20 +5,20 @@ from __future__ import annotations
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from .native_payloads.layouts import SnowmeltBlock
-from .native_payloads.line import GROUP_IDS, GROUP_REPORT, GROUP_UPDATE
-from .native_payloads.queries import NativeStatusQuery
-from .native_payloads.snowmelt import SNOW_REPORT, SnowmeltKey, SnowmeltRole
+from .devices.state import Tn4Path
 from .native_snowmelt import SNOW_GROUP_BLOCKS, SNOW_GROUP_KEYS, SNOW_SETUP
-from .native_state import NativePath
+from .protocol.tn4.payloads.layouts import SnowmeltBlock
+from .protocol.tn4.payloads.line import GROUP_IDS, GROUP_REPORT, GROUP_UPDATE
+from .protocol.tn4.payloads.snowmelt import SNOW_REPORT, SnowmeltKey, SnowmeltRole
+from .protocol.tn4.queries import NativeStatusQuery
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from .native import NativeFrame
-    from .native_payloads.snowmelt import SnowmeltAddress
+    from .devices.state import Tn4State
     from .native_snowmelt import NativeSnowmelt
-    from .native_state import NativeState
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.snowmelt import SnowmeltAddress
     from .raw import CaptureGap, NativeBlockBatch
 
 _GROUP_WIDTH = 2
@@ -34,19 +34,19 @@ class SnowRead(Enum):
 class SnowWatch:
     def __init__(
         self,
-        state: NativeState,
-        queue: Callable[[NativePath, int | SnowRead], None],
+        state: Tn4State,
+        queue: Callable[[Tn4Path, int | SnowRead], None],
     ) -> None:
         self.state = state
         self._queue = queue
-        self.current: dict[NativePath, NativeSnowmelt] = {}
-        self._group_flags: dict[tuple[NativePath, int, int], int] = {}
-        self._group_retried: set[NativePath] = set()
-        self._retry: dict[NativePath, tuple[bytes, int]] = {}
-        self._setup_hints: set[tuple[NativePath, int, SnowmeltAddress]] = set()
-        self.routes: dict[NativePath, int] = {}
+        self.current: dict[Tn4Path, NativeSnowmelt] = {}
+        self._group_flags: dict[tuple[Tn4Path, int, int], int] = {}
+        self._group_retried: set[Tn4Path] = set()
+        self._retry: dict[Tn4Path, tuple[bytes, int]] = {}
+        self._setup_hints: set[tuple[Tn4Path, int, SnowmeltAddress]] = set()
+        self.routes: dict[Tn4Path, int] = {}
 
-    def discard(self, path: NativePath) -> None:
+    def discard(self, path: Tn4Path) -> None:
         self.current.pop(path, None)
         self._retry.pop(path, None)
         self._group_retried.discard(path)
@@ -59,7 +59,7 @@ class SnowWatch:
             k: v for k, v in self._group_flags.items() if not gap.affects(k[0].port)
         }
 
-    def changed(self, path: NativePath) -> bool:
+    def changed(self, path: Tn4Path) -> bool:
         current = self.state.snowmelt(path)
         if current is None:
             if path in self.current:
@@ -94,10 +94,10 @@ class SnowWatch:
 
     def _retry_setup(
         self,
-        path: NativePath,
-        frame: NativeFrame,
+        path: Tn4Path,
+        frame: Tn4Frame,
         current: NativeSnowmelt | None,
-        latest: Mapping[tuple[NativePath, int], NativeBlockBatch],
+        latest: Mapping[tuple[Tn4Path, int], NativeBlockBatch],
     ) -> None:
         if self.state.identity(path) is None:
             block = 0
@@ -126,13 +126,13 @@ class SnowWatch:
 
     def observe(
         self,
-        frame: NativeFrame,
-        latest: Mapping[tuple[NativePath, int], NativeBlockBatch],
+        frame: Tn4Frame,
+        latest: Mapping[tuple[Tn4Path, int], NativeBlockBatch],
         *,
         attempted: bool,
         group_failed: bool,
     ) -> None:
-        path = NativePath.from_frame(frame)
+        path = Tn4Path.from_frame(frame)
         if frame.message_id == SNOW_REPORT:
             current = self.state.snowmelt(path)
             self._retry_setup(path, frame, current, latest)
@@ -186,7 +186,7 @@ class SnowWatch:
             ):
                 self._queue(p, SnowRead.OPERATING)
 
-    def query(self, path: NativePath, read: SnowRead) -> NativeStatusQuery | None:
+    def query(self, path: Tn4Path, read: SnowRead) -> NativeStatusQuery | None:
         current = self.current.get(path)
         if current is None or (address := current.setup.primary) is None:
             return None
@@ -202,7 +202,7 @@ class SnowWatch:
             keys = bytes([SnowmeltKey.OPERATING_STATE])
         return NativeStatusQuery.snowmelt(address.role, address.number, keys)
 
-    def needs_block(self, path: NativePath, block: int) -> bool:
+    def needs_block(self, path: Tn4Path, block: int) -> bool:
         device = self.current.get(path)
         return (
             block not in SNOW_GROUP_BLOCKS
@@ -210,6 +210,6 @@ class SnowWatch:
             or device.reported_groups is None
         )
 
-    def updated_block(self, target: NativePath, block: int) -> None:
+    def updated_block(self, target: Tn4Path, block: int) -> None:
         if target in self.current and block in SNOW_SETUP:
             self._queue(target, block)

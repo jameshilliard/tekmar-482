@@ -7,11 +7,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from .constants import TN4_PORTS
-from .native import NativeAddress, NativeMessage
 from .native_line import BroadcastIssue, DeviceGroupBinding, LineBroadcast
-from .native_payloads.line import GROUP_IDS, ZoneSyncAdjustment, ZoneTargetMode
-from .native_payloads.scenes import NativeScene
-from .native_payloads.water import StageCommand, StageSelection
+from .protocol.tn4.message import Tn4Address, Tn4Message
+from .protocol.tn4.payloads.line import GROUP_IDS, ZoneSyncAdjustment, ZoneTargetMode
+from .protocol.tn4.payloads.scenes import NativeScene
+from .protocol.tn4.payloads.water import StageCommand, StageSelection
 from .raw import NativePortBusyError, TxStatus
 
 if TYPE_CHECKING:
@@ -145,10 +145,10 @@ def stage_preview(
     command: StageCommand,
     selection: StageSelection,
 ) -> dict[str, object]:
-    message = NativeMessage.stage_command(
+    message = Tn4Message.stage_command(
         command,
         selection,
-        source=NativeAddress(0, 0),
+        source=Tn4Address(0, 0),
         priority=0,
     )
     return {
@@ -189,7 +189,7 @@ def prepare_broadcast(
     args: argparse.Namespace,
 ) -> tuple[LineBroadcast, dict[str, object]]:
     ports = tuple(args.ports)
-    source = NativeAddress(args.source_subnet, args.source_node)
+    source = Tn4Address(args.source_subnet, args.source_node)
     details: dict[str, object]
     if args.command == "network-init":
         send = LineBroadcast.network_init(ports, source=source)
@@ -250,8 +250,8 @@ async def send_broadcast(
 async def device_group(
     stream: BridgeManagement | BridgeStream,
     args: argparse.Namespace,
-    address: NativeAddress,
-    source: NativeAddress,
+    address: Tn4Address,
+    source: Tn4Address,
     emit: Callable[[object], None],
 ) -> int:
     binding = await DeviceGroupBinding.read(

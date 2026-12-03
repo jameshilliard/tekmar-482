@@ -19,7 +19,7 @@ from .models import (
     SetpointValues,
     setback_from_value,
 )
-from .trpc import (
+from .protocol.trpc import (
     TrpcCommand,
     TrpcMethod,
     TrpcPacket,

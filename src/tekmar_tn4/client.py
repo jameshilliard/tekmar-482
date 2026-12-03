@@ -32,12 +32,7 @@ from .models import (
     GatewayInfo,
     GatewaySnapshot,
 )
-from .session import DEFAULT_REPORT_BACKLOG, TekmarTn4Session
-from .transport import (
-    RawTcpTpckTransport,
-    SerialxTpckTransport,
-)
-from .trpc import (
+from .protocol.trpc import (
     REJECTED_CLOCK,
     AddressFields,
     AddressSetbackFields,
@@ -58,6 +53,11 @@ from .trpc import (
     TrpcService,
     TrpcServiceId,
 )
+from .session import DEFAULT_REPORT_BACKLOG, TekmarTn4Session
+from .transport import (
+    RawTcpTpckTransport,
+    SerialxTpckTransport,
+)
 from .units import celsius_to_dege, celsius_to_degh, degh_to_celsius
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ if TYPE_CHECKING:
     )
     from types import TracebackType
 
-    from .packet import Packet
+    from .protocol.packet import Packet
     from .session import ReportSubscription
     from .transport import PacketTransport
 

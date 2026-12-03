@@ -5,9 +5,6 @@ from io import StringIO
 
 from tekmar_tn4 import (
     FailureReason,
-    NativeAddress,
-    NativeFrame,
-    NativeMessage,
     NativePortBusyError,
     NativeScene,
     NativeWriteStatus,
@@ -19,18 +16,21 @@ from tekmar_tn4 import (
     SceneSelection,
     SceneSendIssue,
     SceneSetup,
+    Tn4Address,
+    Tn4Frame,
+    Tn4Message,
     TxResult,
     TxStatus,
     write_scene_response,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.protocol.tpck import serialize
 from tekmar_tn4.raw import RawDispatcher
-from tekmar_tn4.tpck import serialize
 
 from .test_bridge import RAW_CAPABILITIES, listen, management
 
-_HOST = NativeAddress(0, 0)
-_PEER = NativeAddress(0x13, 7)
+_HOST = Tn4Address(0, 0)
+_PEER = Tn4Address(0x13, 7)
 _TEMP = NativeScene.TEMPORARY_OCCUPIED
 _SCENE_BODY = bytes.fromhex("2ff00003 05b400")
 
@@ -54,16 +54,16 @@ class NativeSceneTests(unittest.IsolatedAsyncioTestCase):
         mid: int,
         data: str,
         *,
-        peer: NativeAddress = _PEER,
-    ) -> NativeFrame:
-        body = NativeMessage(mid, peer, bytes.fromhex(data)).to_bytes()
+        peer: Tn4Address = _PEER,
+    ) -> Tn4Frame:
+        body = Tn4Message(mid, peer, bytes.fromhex(data)).to_bytes()
         self.stream.feed(Packet(1, bytes([0, 2, 3, 0, 0, 0]) + body + bytes(1)))
-        return NativeFrame(2, 3, body)
+        return Tn4Frame(2, 3, body)
 
     async def test_independent_port_results_and_capture_of_own_echo(self) -> None:
         selection = SceneSelection(_TEMP, (3, 1, 2, 0), _HOST)
         busy = asyncio.create_task(
-            self.stream.send(1, NativeMessage.request_clock(source=_HOST)),
+            self.stream.send(1, Tn4Message.request_clock(source=_HOST)),
         )
         await self.outgoing()
         task = asyncio.create_task(selection.send(self.stream))

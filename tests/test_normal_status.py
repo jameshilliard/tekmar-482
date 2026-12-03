@@ -9,13 +9,13 @@ from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     FailureReason,
-    NativeAddress,
-    NativeBlockQuery,
     NativeStatusQuery,
     ProtocolError,
     SnowmeltRole,
     StatusRequest,
     TekmarTn4Client,
+    Tn4Address,
+    Tn4BlockQuery,
     TxStatus,
 )
 from tekmar_tn4.cli import CliError, _status_fields, build_parser, run
@@ -33,7 +33,7 @@ _PART = _REPORT + "0200"
 _FIRST = _PART + "01000000" + "17e0060509010835ca"
 _LAST = _PART + "02000000" + "17e00e060901ff04057e"
 _SNOW_QUERY = NativeStatusQuery.snowmelt(SnowmeltRole.ZONE, 1, bytes([8, 255]))
-_PEER = NativeAddress(0, 24)
+_PEER = Tn4Address(0, 24)
 
 
 class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
@@ -74,7 +74,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
         async with TekmarTn4Client(script) as client:
             answer = await BridgeManagement(client).read_snowmelt_status(
                 1,
-                NativeAddress(0x14, 3),
+                Tn4Address(0x14, 3),
                 keys=bytes([0x19, 0x22]),
             )
             assert not answer.answered and answer.missing_keys == (0x22,)
@@ -244,7 +244,7 @@ class NormalStatusTests(unittest.IsolatedAsyncioTestCase):
                 other = asyncio.create_task(
                     BridgeManagement(client).read_block(
                         port,
-                        NativeBlockQuery(_PEER, 0),
+                        Tn4BlockQuery(_PEER, 0),
                     ),
                 )
                 key = f"{port:02x}000000800000000000"

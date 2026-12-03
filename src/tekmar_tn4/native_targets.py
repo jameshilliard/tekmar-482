@@ -5,23 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .native_payloads.climate import EXTRA_CLIMATE_SETUP
-from .native_payloads.codec import integer_field, require_type
-from .native_payloads.layouts import (
+from .protocol.tn4.payloads.climate import EXTRA_CLIMATE_SETUP
+from .protocol.tn4.payloads.codec import integer_field, require_type
+from .protocol.tn4.payloads.layouts import (
     ONBOARD_HUMIDITY_SETUP,
     SETPOINT_FIELDS,
     TEMPERATURE_LIMITS,
     FloorLimit,
     RoomLimit,
 )
-from .native_payloads.sensors import (
+from .protocol.tn4.payloads.sensors import (
     ROOM_STATS,
     SensorRole,
     SensorSlot,
     ThermostatSensors,
 )
-from .native_payloads.sensors import SETUP as SENSOR_SETUP
-from .native_payloads.thermostat import (
+from .protocol.tn4.payloads.sensors import SETUP as SENSOR_SETUP
+from .protocol.tn4.payloads.thermostat import (
     FAN_SETUP,
     HUMIDITY_SETUP,
     FanDuctStatus,
@@ -37,11 +37,11 @@ from .native_payloads.thermostat import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from .native import NativeFrame
-    from .native_payloads.climate import AirTarget
-    from .native_payloads.products import NativeProduct
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.climate import AirTarget
+    from .protocol.tn4.payloads.products import NativeProduct
 
-type _Blocks = dict[tuple[int, int | None], NativeFrame]
+type _Blocks = dict[tuple[int, int | None], Tn4Frame]
 _INPUT_ONE = SensorSlot.EXTERNAL_1.block
 _SOURCE_GATES = (
     FAN_SETUP,
@@ -85,7 +85,7 @@ RoomLimitTable = TemperatureLimitTable
 @dataclass(frozen=True, slots=True)
 class OutputSample[T]:
     value: T
-    frame: NativeFrame = field(compare=False)
+    frame: Tn4Frame = field(compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,8 +171,8 @@ class AdjustmentState:
     def reconfigured(
         self,
         block: int,
-        old: NativeFrame,
-        new: NativeFrame,
+        old: Tn4Frame,
+        new: Tn4Frame,
         blocks: _Blocks,
         product: NativeProduct | None,
         z: int | None,
@@ -240,7 +240,7 @@ class AdjustmentState:
     def observe(
         self,
         sample: FanDuctStatus | SlabStatus | HumidityStatus,
-        frame: NativeFrame,
+        frame: Tn4Frame,
         blocks: _Blocks,
     ) -> bool:
         if isinstance(sample, FanDuctStatus):

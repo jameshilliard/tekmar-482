@@ -8,13 +8,13 @@ from tekmar_tn4 import (
     BridgeManagement,
     ConnectionClosedError,
     GatewayTraceGap,
-    NativeFrame,
     NormalTrace,
     NormalTraceState,
     ProtocolError,
     RxFlag,
     Stock485Record,
     TekmarTn4Client,
+    Tn4Frame,
     TraceOrigin,
     TracePacket,
     TraceRx,
@@ -22,7 +22,8 @@ from tekmar_tn4 import (
     TrpcPacket,
 )
 from tekmar_tn4.cli import build_parser, run
-from tekmar_tn4.packet import Packet
+from tekmar_tn4.protocol.packet import Packet
+from tekmar_tn4.protocol.tpck import serialize
 from tekmar_tn4.raw import (
     CaptureGap,
     FailureReason,
@@ -30,7 +31,6 @@ from tekmar_tn4.raw import (
     InvalidReason,
     decode_raw_packet,
 )
-from tekmar_tn4.tpck import serialize
 
 from .test_bridge import listen, management
 from .test_management import Script
@@ -70,10 +70,10 @@ class NormalTraceTests(unittest.IsolatedAsyncioTestCase):
         assert stock.message.message_id == 0x3F7
         assert Stock485Record.decode(bytes.fromhex("00 01 00000000 7f700001")) is None
         raw = decode_raw_packet(Packet(1, bytes.fromhex(capture)))
-        assert isinstance(raw, NativeFrame)
+        assert isinstance(raw, Tn4Frame)
         assert raw == rx.frame and raw.rx_flags == rx.flags
         base = decode_raw_packet(Packet(1, bytes.fromhex(capture)[:-1]))
-        assert isinstance(base, NativeFrame) and base == raw and base.rx_flags is None
+        assert isinstance(base, Tn4Frame) and base == raw and base.rx_flags is None
         tx = decode("01 00 ffffffff 6d700007 03000000008000 03 02")
         assert isinstance(tx, TraceTx) and tx.origin is TraceOrigin.PROBE
         unknown = decode("01 00 ffffffff 6d700007 03000000008000 ff 02")

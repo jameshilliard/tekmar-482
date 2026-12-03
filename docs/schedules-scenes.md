@@ -180,13 +180,13 @@ port was not link-acknowledged. An ACK does **not** mean every device on a
 line acted. The Python equivalent in an active Normal session is:
 
 ```python
-from tekmar_tn4 import BridgeManagement, NativeAddress, NativeScene, SceneSelection
+from tekmar_tn4 import BridgeManagement, Tn4Address, NativeScene, SceneSelection
 
-selection = SceneSelection(NativeScene.TEMPORARY_OCCUPIED, (0, 2), NativeAddress(0, 0))
+selection = SceneSelection(NativeScene.TEMPORARY_OCCUPIED, (0, 2), Tn4Address(0, 0))
 results = await selection.send(BridgeManagement(client))
 ```
 
-`monitor` decodes announcements. In Python, `NativeFrame.scene_report`
+`monitor` decodes announcements. In Python, `Tn4Frame.scene_report`
 provides the received ID, duration and any extension; the frame identifies
 the line and sender. Captures can include the host's own transmission.
 There is no known current-scene request: do not infer the active scene on

@@ -18,47 +18,56 @@ from ._observation import (
     observation,
 )
 from ._snow_watch import SnowRead, SnowWatch
-from .management import BridgeFeature
-from .native import NativeAddress, NativeFrame
-from .native_discovery import NativeProbe
-from .native_io import local_io_endpoint, recover_io_directory
-from .native_payloads.climate import AIR_MASTER, AIR_MEMBER, HEATING_SETUP, MODE_BLOCKS
-from .native_payloads.io import IoEndpoint
-from .native_payloads.layouts import MULTI_WEEK
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
-from .native_payloads.schedules import SCHEDULE_STATUS, SETUP_BLOCK
-from .native_payloads.sensors import SENSOR_BLOCKS
-from .native_payloads.water import MASTER_PRESENT, MASTER_STATUS, PLANT_LOOP_STATUS
-from .native_plant_registers import PLANT_REGISTERS
-from .native_setpoint import SETPOINT_BLOCKS
-from .native_state import (
+from .devices.state import (
     BLOCK_REPORT,
     BLOCK_UPDATE,
     TAKING_ADDRESS,
-    NativePath,
-    NativeState,
+    Tn4Path,
+    Tn4State,
 )
+from .management import BridgeFeature
+from .native_discovery import NativeProbe
+from .native_io import local_io_endpoint, recover_io_directory
+from .native_plant_registers import PLANT_REGISTERS
+from .native_setpoint import SETPOINT_BLOCKS
 from .native_targets import ADJUSTMENT_BLOCKS
 from .normal_trace import NormalNativeSession
+from .protocol.tn4 import Tn4Address, Tn4Frame, TruncatedPayload
+from .protocol.tn4.payloads.climate import (
+    AIR_MASTER,
+    AIR_MEMBER,
+    HEATING_SETUP,
+    MODE_BLOCKS,
+)
+from .protocol.tn4.payloads.io import IoEndpoint
+from .protocol.tn4.payloads.layouts import MULTI_WEEK
+from .protocol.tn4.payloads.schedules import SCHEDULE_STATUS, SETUP_BLOCK
+from .protocol.tn4.payloads.sensors import SENSOR_BLOCKS
+from .protocol.tn4.payloads.water import (
+    MASTER_PRESENT,
+    MASTER_STATUS,
+    PLANT_LOOP_STATUS,
+)
+from .protocol.tn4.queries import NativeStatusQuery, StatusRequest
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
     from ._observation import ObservationStream
-    from .native import BlockKey
-    from .native_identity import NativeIdentity
+    from .devices.identity import DeviceIdentity
+    from .devices.state import NativeAirChannel, NativeAirChannels, NativeClimate
     from .native_io import IoDirectory, IoDirectoryRead
-    from .native_state import NativeAirChannel, NativeAirChannels, NativeClimate
     from .native_status import NativeStatusBatch
+    from .protocol.tn4 import BlockKey
     from .raw import BridgeStream, CaptureRecord, NativeBlockBatch, TxResult
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 _MASTER_QUERY = NativeStatusQuery(StatusRequest.MASTER)
 _UPDATE_HEADER = 4
 _MODE_HINT_FLAGS = 0x1F  # Enable, demand and the three setback bits.
 type _Read = int | SnowRead | BlockKey | IoEndpoint
-type _DeviceJob = tuple[NativePath, _Read]
+type _DeviceJob = tuple[Tn4Path, _Read]
 type _Job = _DeviceJob | _MasterProbe | _SubnetProbe
 type _ChannelHint = tuple[int, int] | None
 type _ModeHint = tuple[tuple[int, bool], _ChannelHint, _ChannelHint]
@@ -92,7 +101,7 @@ def _listen_ports(
 
 @dataclass(frozen=True, slots=True)
 class ClimateChange:
-    path: NativePath
+    path: Tn4Path
     current: NativeClimate | None
 
 
@@ -101,13 +110,13 @@ class ClimateWatchResult:
     thermostats: tuple[NativeClimate, ...]
     reads: int
     latest_reads: tuple[NativeBlockBatch, ...]
-    missing_mode_reports: tuple[NativePath, ...]
+    missing_mode_reports: tuple[Tn4Path, ...]
     dropped: int
 
 
 @dataclass(frozen=True, slots=True)
 class NativeWatchResult:
-    state: NativeState
+    state: Tn4State
     reads: int
     latest_blocks: tuple[NativeBlockBatch, ...]
     latest_statuses: tuple[NativeStatusBatch, ...]
@@ -181,7 +190,7 @@ class _PortQueue:
         self.subnet_jobs.clear()
         self.subnet_results.clear()
 
-    def discard(self, path: NativePath) -> None:
+    def discard(self, path: Tn4Path) -> None:
         self.jobs = OrderedDict(
             (job, rank)
             for job, rank in self.jobs.items()
@@ -201,7 +210,7 @@ class _PortQueue:
 class _Watch:
     def __init__(
         self,
-        paths: frozenset[NativePath] | None,
+        paths: frozenset[Tn4Path] | None,
         ports: frozenset[int],
         *,
         active: bool,
@@ -214,26 +223,26 @@ class _Watch:
         plant_settings: bool = False,
         setpoint_settings: bool = False,
         io_discovery: bool = False,
-        io_endpoints: Mapping[NativePath, Iterable[IoEndpoint]] | None = None,
+        io_endpoints: Mapping[Tn4Path, Iterable[IoEndpoint]] | None = None,
         check_port_subnets: bool = False,
-        on_native: Callable[[NativePath, NativeState], None] | None = None,
+        on_native: Callable[[Tn4Path, Tn4State], None] | None = None,
     ) -> None:
-        self.state = NativeState(paths)
-        self.current: dict[NativePath, NativeClimate] = {}
-        self.identities: dict[NativePath, NativeIdentity] = {}
-        self.latest: dict[tuple[NativePath, int], NativeBlockBatch] = {}
-        self.statuses: dict[tuple[NativePath, SnowRead], NativeStatusBatch] = {}
-        self.io_reads: dict[tuple[NativePath, IoEndpoint], IoDirectoryRead] = {}
+        self.state = Tn4State(paths)
+        self.current: dict[Tn4Path, NativeClimate] = {}
+        self.identities: dict[Tn4Path, DeviceIdentity] = {}
+        self.latest: dict[tuple[Tn4Path, int], NativeBlockBatch] = {}
+        self.statuses: dict[tuple[Tn4Path, SnowRead], NativeStatusBatch] = {}
+        self.io_reads: dict[tuple[Tn4Path, IoEndpoint], IoDirectoryRead] = {}
         self.io_discovery = io_discovery and active
-        self.io_pending: set[tuple[NativePath, IoEndpoint]] = set()
-        self.io_attempted: set[NativePath] = set()
+        self.io_pending: set[tuple[Tn4Path, IoEndpoint]] = set()
+        self.io_attempted: set[Tn4Path] = set()
         self.io_seeds = {
             path: frozenset(endpoints)
             for path, endpoints in (io_endpoints or {}).items()
         }
         self.capture_index = 0
         self.capture_advanced = asyncio.Event()
-        self.reading_status: set[NativePath] = set()
+        self.reading_status: set[Tn4Path] = set()
         self.snow = SnowWatch(self.state, self._queue) if include_snow else None
         self.configuration = (
             ConfigurationWatch(
@@ -264,7 +273,7 @@ class _Watch:
         )
         self.on_native = on_native
         self.count = 0
-        self.epochs: dict[NativePath, int] = {}
+        self.epochs: dict[Tn4Path, int] = {}
         self.retry_hints: dict[_DeviceJob, _ModeHint] = {}
         self.on_change = on_change
         self.queues = {p: _PortQueue(p) for p in sorted(ports)} if active else {}
@@ -274,9 +283,9 @@ class _Watch:
         self.discover_plant = self.discover and plant_settings
         self.check_port_subnets = self.discover and check_port_subnets
         self.discover_subnets = False
-        self.enrolled: set[NativePath] = set()
+        self.enrolled: set[Tn4Path] = set()
         self.stale_after = stale_after
-        self.deadlines: OrderedDict[NativePath, float] = OrderedDict()
+        self.deadlines: OrderedDict[Tn4Path, float] = OrderedDict()
         for p in sorted(paths or ()):
             if active:
                 self._enroll(p)
@@ -284,7 +293,7 @@ class _Watch:
             for endpoint in sorted(endpoints):
                 self._queue_io(path, endpoint)
 
-    def _queue(self, path: NativePath, block: _Read) -> None:
+    def _queue(self, path: Tn4Path, block: _Read) -> None:
         if not path.node and not isinstance(block, IoEndpoint):
             return
         if (q := self.queues.get(path.port)) is not None:
@@ -313,7 +322,7 @@ class _Watch:
                 priority = _Priority.BULK
             q.add((path, block), priority=priority)
 
-    def _invalidate(self, path: NativePath) -> None:
+    def _invalidate(self, path: Tn4Path) -> None:
         self.identities.pop(path, None)
         if self.configuration is not None:
             self.configuration.discard(path)
@@ -335,7 +344,7 @@ class _Watch:
             self.statuses = {k: b for k, b in self.statuses.items() if k[0] != path}
             self.io_reads = {k: r for k, r in self.io_reads.items() if k[0] != path}
 
-    def _enroll(self, path: NativePath) -> None:
+    def _enroll(self, path: Tn4Path) -> None:
         if path not in self.enrolled:
             self.enrolled.add(path)
             if (
@@ -380,7 +389,7 @@ class _Watch:
             ):
                 queue.request_master(urgent=True)
 
-    def _observe_plant(self, frame: NativeFrame) -> None:
+    def _observe_plant(self, frame: Tn4Frame) -> None:
         if self.discover_subnets and frame.message_id == MASTER_PRESENT:
             subnets = self.state.master_subnets(frame.port)
             if len(subnets) == 1:
@@ -400,18 +409,18 @@ class _Watch:
             if (
                 queue.master_probe is None
                 and not queue.has_master_map
-                and "truncated" not in frame.decoded
+                and not isinstance(frame.message.observation, TruncatedPayload)
             ):
                 queue.request_master(urgent=self.check_port_subnets)
 
-    def _fresh(self, path: NativePath, now: float) -> None:
+    def _fresh(self, path: Tn4Path, now: float) -> None:
         if self.stale_after is not None:
             self.deadlines[path] = now + self.stale_after
             self.deadlines.move_to_end(path)
 
     def _retire(
         self,
-        path: NativePath,
+        path: Tn4Path,
         *,
         reidentify: bool = False,
         notify: bool,
@@ -426,7 +435,7 @@ class _Watch:
         if notify and self.on_native is not None:
             self.on_native(path, self.state)
 
-    def _updated(self, path: NativePath) -> None:
+    def _updated(self, path: Tn4Path) -> None:
         before = self.current.get(path)
         current = self.state.climate(path)
         previous = self.identities.get(path)
@@ -471,7 +480,7 @@ class _Watch:
         if self.on_native is not None:
             self.on_native(path, self.state)
 
-    def _local_io_candidate(self, path: NativePath) -> IoEndpoint | None:
+    def _local_io_candidate(self, path: Tn4Path) -> IoEndpoint | None:
         if path in self.io_attempted or self.io_seeds.get(path):
             return None
         endpoint = local_io_endpoint(self.state.block(path, 0))
@@ -491,17 +500,17 @@ class _Watch:
                 return endpoint
         return None
 
-    def _queue_io(self, path: NativePath, endpoint: IoEndpoint) -> None:
+    def _queue_io(self, path: Tn4Path, endpoint: IoEndpoint) -> None:
         key = (path, endpoint)
         if key not in self.io_pending:
             self.io_pending.add(key)
             self._queue(path, endpoint)
 
-    def _discover_local_io(self, sender: NativePath, frame: NativeFrame) -> None:
+    def _discover_local_io(self, sender: Tn4Path, frame: Tn4Frame) -> None:
         if not self.io_discovery:
             return
         if self.discover and frame.message_id == MASTER_PRESENT:
-            paths: Iterable[NativePath] = self.identities
+            paths: Iterable[Tn4Path] = self.identities
         elif frame.message_id == BLOCK_REPORT and self.state.block(sender, 0) is frame:
             paths = (sender,)
         else:
@@ -513,7 +522,7 @@ class _Watch:
     def _capture_gap(
         self,
         record: CaptureGap,
-        changed: tuple[NativePath, ...],
+        changed: tuple[Tn4Path, ...],
     ) -> None:
         if self.snow is not None:
             self.snow.capture_gap(record)
@@ -527,7 +536,7 @@ class _Watch:
                 self._retire(path, reidentify=True, notify=path in known)
 
     def observe(self, record: CaptureRecord, now: float) -> None:
-        if isinstance(record, NativeFrame):
+        if isinstance(record, Tn4Frame):
             self.capture_index = record.capture_index
             self.capture_advanced.set()
             if not record.usable_for_state:
@@ -536,15 +545,15 @@ class _Watch:
             self.capture_advanced.set()
         io = (
             record.io_report
-            if self.io_discovery and isinstance(record, NativeFrame)
+            if self.io_discovery and isinstance(record, Tn4Frame)
             else None
         )
         old_io = (
-            self.state.io_directory(NativePath.from_frame(record), io.endpoint)
-            if io is not None and isinstance(record, NativeFrame)
+            self.state.io_directory(Tn4Path.from_frame(record), io.endpoint)
+            if io is not None and isinstance(record, Tn4Frame)
             else None
         )
-        moved = isinstance(record, NativeFrame) and record.message_id == TAKING_ADDRESS
+        moved = isinstance(record, Tn4Frame) and record.message_id == TAKING_ADDRESS
         prior_paths = set(self.state.paths) if moved else set()
         changed = (
             self.reader.observe(record)
@@ -556,9 +565,9 @@ class _Watch:
         if isinstance(record, CaptureGap):
             self._capture_gap(record, changed)
             return
-        if not isinstance(record, NativeFrame):
+        if not isinstance(record, Tn4Frame):
             return
-        sender = NativePath.from_frame(record)
+        sender = Tn4Path.from_frame(record)
         self._observe_plant(record)
         if moved:
             for path in changed:
@@ -577,8 +586,8 @@ class _Watch:
             data = record.message.payload
             if len(data) > _UPDATE_HEADER:
                 block = int.from_bytes(data[2:4], "little")
-                target = NativePath(record.port, data[0], data[1] & 31)
-                if "truncated" not in record.decoded:
+                target = Tn4Path(record.port, data[0], data[1] & 31)
+                if not isinstance(record.message.observation, TruncatedPayload):
                     if target in self.current and block in MODE_BLOCKS:
                         self._queue(target, block)
                     if self.snow is not None:
@@ -625,8 +634,8 @@ class _Watch:
                 and not groups.transmit_pending,
             )
 
-    def _retry_on_air(self, frame: NativeFrame) -> None:
-        path = NativePath.from_frame(frame)
+    def _retry_on_air(self, frame: Tn4Frame) -> None:
+        path = Tn4Path.from_frame(frame)
         if path.port not in self.queues or self.state.air_frame(path) is not frame:
             return
         block = 0 if self.state.identity(path) is None else HEATING_SETUP
@@ -640,7 +649,7 @@ class _Watch:
 
     async def _wait_io_evidence(
         self,
-        path: NativePath,
+        path: Tn4Path,
         epoch: int,
         answer: NativeStatusBatch,
     ) -> bool:
@@ -653,11 +662,11 @@ class _Watch:
     async def _read_io(
         self,
         stream: BridgeStream | OrderedNormalReads,
-        path: NativePath,
+        path: Tn4Path,
         endpoint: IoEndpoint,
         before: IoDirectory | None,
         epoch: int,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
     ) -> TxResult | None:
         async def request(query: NativeStatusQuery) -> NativeStatusBatch:
@@ -713,7 +722,7 @@ class _Watch:
         self,
         stream: BridgeStream | OrderedNormalReads,
         queue: _PortQueue,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
     ) -> None:
         if (reader := self.reader) is None:
@@ -754,7 +763,7 @@ class _Watch:
         stream: BridgeStream | OrderedNormalReads,
         queue: _PortQueue,
         job: _MasterProbe,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
     ) -> None:
         if queue.master_probe is not job or queue.has_master_map:
@@ -831,10 +840,10 @@ class _Watch:
         self,
         stream: BridgeStream | OrderedNormalReads,
         reader: ConfigurationReader,
-        path: NativePath,
+        path: Tn4Path,
         block: _Read,
         epoch: int,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
     ) -> None:
         if isinstance(block, tuple):
@@ -921,7 +930,7 @@ async def _run_watch(
     stream: ObservationStream,
     watch: _Watch,
     *,
-    source: NativeAddress | None,
+    source: Tn4Address | None,
     duration: float | None,
     timeout: float,
     on_record: Callable[[CaptureRecord], None] | None,
@@ -1003,10 +1012,10 @@ async def _run_watch(
 
 async def watch_native(
     stream: ObservationStream,
-    paths: Iterable[NativePath] | None = None,
+    paths: Iterable[Tn4Path] | None = None,
     *,
     ports: Iterable[int] | None = None,
-    source: NativeAddress | None = _HOST,
+    source: Tn4Address | None = _HOST,
     duration: float | None = None,
     timeout: float = 20,
     stale_after: float | None = None,
@@ -1016,9 +1025,9 @@ async def watch_native(
     plant_settings: bool = True,
     setpoint_settings: bool = True,
     io_discovery: bool = True,
-    io_endpoints: Mapping[NativePath, Iterable[IoEndpoint]] | None = None,
+    io_endpoints: Mapping[Tn4Path, Iterable[IoEndpoint]] | None = None,
     check_port_subnets: bool = False,
-    on_change: Callable[[NativePath, NativeState], None] | None = None,
+    on_change: Callable[[Tn4Path, Tn4State], None] | None = None,
     on_record: Callable[[CaptureRecord], None] | None = None,
 ) -> NativeWatchResult:
     """Discover reporting peers and read their configuration, or follow explicit paths.
@@ -1107,9 +1116,9 @@ async def watch_native(
 
 async def watch_climate(
     stream: ObservationStream,
-    paths: Iterable[NativePath] | None = None,
+    paths: Iterable[Tn4Path] | None = None,
     *,
-    source: NativeAddress | None = _HOST,
+    source: Tn4Address | None = _HOST,
     duration: float | None = None,
     timeout: float = 20,
     on_change: Callable[[ClimateChange], None] | None = None,

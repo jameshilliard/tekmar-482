@@ -19,7 +19,7 @@ finish its multi-frame reply without it. Normal mode supplies that ACK.
 For humidity, omit the CLI selector to address a thermostat with both 486
 node masks (`NativeStatusQuery.humidity_for_node(subnet, node)`). Passing a
 single selector retains the 483 five-byte query. For constructing a native
-indexed block request, `NativeBlockQuery.request_compact(source)` uses the
+indexed block request, `Tn4BlockQuery.request_compact(source)` uses the
 486 short selector when its layout is known; ordinary reads keep their
 existing wire format.
 

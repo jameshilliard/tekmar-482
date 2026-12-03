@@ -7,10 +7,10 @@ from tekmar_tn4 import (
     GatewayAccess,
     GroupReport,
     LineReportKind,
-    NativePath,
     NativeScene,
-    NativeState,
     SceneReport,
+    Tn4Path,
+    Tn4State,
 )
 from tekmar_tn4.cli import build_parser
 from tekmar_tn4.cli_native_watch import watch_all_from_args
@@ -19,16 +19,16 @@ from tekmar_tn4.raw import CaptureGap, RawDispatcher
 from .native_fixtures import TEST_PATH, extended_rx, frame, identity
 
 if TYPE_CHECKING:
-    from tekmar_tn4.packet import Packet
+    from tekmar_tn4.protocol.packet import Packet
 
-_MASTER = NativePath(0, TEST_PATH.subnet, 0)
+_MASTER = Tn4Path(0, TEST_PATH.subnet, 0)
 
 
 class LineStateTests(unittest.TestCase):
     def test_last_observation_by_source_and_wire_group(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         group = LineReportKind.SETPOINT_GROUP
-        other = NativePath(1, TEST_PATH.subnet, TEST_PATH.node)
+        other = Tn4Path(1, TEST_PATH.subnet, TEST_PATH.node)
         assert not state.line_report(TEST_PATH, group, group=4)
         assert not state.paths
         for path, data in (
@@ -56,7 +56,7 @@ class LineStateTests(unittest.TestCase):
         assert not state.line_reports
 
     def test_queries_and_announcements_do_not_imply_settings(self) -> None:
-        state = NativeState([_MASTER])
+        state = Tn4State([_MASTER])
         for mid, data in ((0x200, b"\xf3"), (0x317, b""), (0x21F, b"\x01\x01")):
             assert not state.observe(frame(mid, data, _MASTER))
         assert not state.paths
@@ -80,13 +80,13 @@ class LineStateTests(unittest.TestCase):
         assert not state.climate(_MASTER)
 
     def test_source_replacement_clears_reports_without_relabeling_them(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity())
         state.observe(frame(0x2EF, b"\x02"))
         state.observe(frame(0x2EF, b"\x01", _MASTER))
         state.observe(identity(number=101901))
         assert not state.line_reports_for(TEST_PATH)
-        moved = NativePath(TEST_PATH.port, TEST_PATH.subnet, 3)
+        moved = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 3)
         state.observe(frame(0x30F, b"\x10"))
         state.observe(frame(0x010, b"\x07\x02\xff", moved))
         state.observe(
@@ -103,7 +103,7 @@ class LineWatchTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         stream = RawDispatcher(tx.put, 32)
         await self.enterAsyncContext(stream.receiving(idle.get))
-        other = NativePath(TEST_PATH.port, TEST_PATH.subnet, 3)
+        other = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 3)
         for f in (
             frame(0x200, b"\x03"),
             frame(0x20F, bytes.fromhex("08 01 ca")),

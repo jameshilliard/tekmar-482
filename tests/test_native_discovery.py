@@ -2,25 +2,25 @@ import asyncio
 import unittest
 
 from tekmar_tn4 import (
+    DeviceIdentity,
     DeviceKind,
     DiscoveredDevice,
-    NativeAddress,
-    NativeFrame,
-    NativeIdentity,
     NativeInventory,
-    NativeMessage,
-    NativeTargets,
     Packet,
     ProtocolError,
+    Tn4Address,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Targets,
     TxStatus,
     discover_native,
 )
 from tekmar_tn4.raw import RawDispatcher
 
 
-def frame(port: int, node: int, block: bytes, *, mid: int = 0x2E7) -> NativeFrame:
-    message = NativeMessage(mid, NativeAddress(0x15, node), block)
-    return NativeFrame(port, 12, message.to_bytes())
+def frame(port: int, node: int, block: bytes, *, mid: int = 0x2E7) -> Tn4Frame:
+    message = Tn4Message(mid, Tn4Address(0x15, node), block)
+    return Tn4Frame(port, 12, message.to_bytes())
 
 
 def identity(number: int, j: int) -> bytes:
@@ -29,10 +29,10 @@ def identity(number: int, j: int) -> bytes:
 
 class NativeInventoryTests(unittest.TestCase):
     def test_software_version_uses_identity_revision_not_tn4(self) -> None:
-        assert NativeIdentity(1, 1234, 2, 5).software_version == "J1234C"
-        assert NativeIdentity(10599181, 24068, 2, 1).software_version == "J1118C"
-        assert NativeIdentity(1, 1234, None, 5).software_version is None
-        assert NativeIdentity(1, 1234, 26, 5).software_version is None
+        assert DeviceIdentity(1, 1234, 2, 5).software_version == "J1234C"
+        assert DeviceIdentity(10599181, 24068, 2, 1).software_version == "J1118C"
+        assert DeviceIdentity(1, 1234, None, 5).software_version is None
+        assert DeviceIdentity(1, 1234, 26, 5).software_version is None
         assert DiscoveredDevice(7, version=123402).software_version == "J1234C"
         assert DiscoveredDevice(7, version=123426).software_version is None
         assert DiscoveredDevice(7, 10599181, 2406802).software_version == "J1118C"
@@ -134,23 +134,23 @@ class NativeInventoryTests(unittest.TestCase):
             assert device.is_known_type is (model is not None)
 
     def test_multi_node_request_has_no_reserved_padding_bit(self) -> None:
-        src = NativeAddress(0, 0)
-        query = NativeMessage.request_block(
+        src = Tn4Address(0, 0)
+        query = Tn4Message.request_block(
             0,
             source=src,
-            target=NativeTargets(0x15),
+            target=Tn4Targets(0x15),
             argument=0,
         )
         assert query.payload == bytes.fromhex("0000 15 ffffff7f 00000000")
-        some = NativeTargets(0x12, (1 << 30) | 5)
-        assert NativeMessage.request_block(
+        some = Tn4Targets(0x12, (1 << 30) | 5)
+        assert Tn4Message.request_block(
             2,
             source=src,
             target=some,
         ).payload == bytes.fromhex("02001205000040")
         for mask in (0, -1, 1 << 31):
             with self.assertRaises(ValueError):
-                NativeTargets(0, mask)
+                Tn4Targets(0, mask)
 
 
 class NativeScanTests(unittest.IsolatedAsyncioTestCase):
@@ -159,7 +159,7 @@ class NativeScanTests(unittest.IsolatedAsyncioTestCase):
         self.tx: asyncio.Queue[bytes] = asyncio.Queue()
         self.stream = RawDispatcher(self.tx.put, 8)
 
-    def deliver(self, sample: NativeFrame) -> None:
+    def deliver(self, sample: Tn4Frame) -> None:
         self.stream.feed(
             Packet(1, bytes((0, sample.port, 12, 0, 0, 0)) + sample.body + bytes(1)),
         )

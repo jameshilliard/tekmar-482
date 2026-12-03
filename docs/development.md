@@ -7,15 +7,18 @@ uv run pre-commit install
 
 ## Development checks
 
+See the [layer map](architecture.md) for protocol boundaries and how a captured
+message becomes a device reading.
+
 The client owns the Python wire decoders in
-[`tekmar_tn4.native_payloads`](../src/tekmar_tn4/native_payloads/).
+[`tekmar_tn4.protocol.tn4.payloads`](../src/tekmar_tn4/protocol/tn4/payloads/).
 The dashboard imports them; firmware development tools inspect framing without
 interpreting application payloads. Only the firmware identity record and the
 gateway diagnostics ABI are synchronized from the pinned firmware submodule
 because its image build and standalone board tools also use them.
 
 Use frozen dataclasses for wire records with known fields, and enums for
-known identifiers. For example, `NativeMessage.block_report` returns a
+known identifiers. For example, `Tn4Message.block_report` returns a
 `BlockReportHeader`; an indexed report with a missing selector is not the
 same as selector zero. Use mappings for registries and dynamic field displays,
 not as the interface between a parser and a consumer that needs a known field.

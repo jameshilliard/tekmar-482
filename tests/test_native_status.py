@@ -3,10 +3,6 @@ import unittest
 
 from tekmar_tn4 import (
     FailureReason,
-    NativeAddress,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeMessage,
     NativeStatusQuery,
     Packet,
     ProtocolError,
@@ -14,20 +10,24 @@ from tekmar_tn4 import (
     SnowmeltRole,
     StatusRequest,
     TekmarError,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
     TxStatus,
     read_snowmelt_status,
 )
 from tekmar_tn4.raw import RawDispatcher
 
-_HOST = NativeAddress(0, 0)
-_PEER = NativeAddress(0x23, 6)
+_HOST = Tn4Address(0, 0)
+_PEER = Tn4Address(0x23, 6)
 _SNOW = NativeStatusQuery.snowmelt(SnowmeltRole.ZONE, 3, bytes.fromhex("23221922"))
 _CLOCK = NativeStatusQuery(StatusRequest.CLOCK)
 
 
 class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
     def test_486_broadcast_request_is_a_raw_multi_peer_operation(self) -> None:
-        message = NativeMessage.request_snowmelt_broadcast(source=_HOST)
+        message = Tn4Message.request_snowmelt_broadcast(source=_HOST)
         self.assertEqual(
             message.to_bytes(),
             bytes.fromhex(
@@ -42,11 +42,11 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         self.stream = RawDispatcher(self.tx.put, 32)
         await self.enterAsyncContext(self.stream.receiving(rx.get))
 
-    async def sent(self) -> NativeMessage:
+    async def sent(self) -> Tn4Message:
         async with asyncio.timeout(2):
             data = await self.tx.get()
         assert data[:2] == b"\0\x02"
-        return NativeMessage.from_bytes(data[6:])
+        return Tn4Message.from_bytes(data[6:])
 
     def result(self, *outcome: int) -> None:
         self.stream.feed(Packet(1, bytes([2, 2, *outcome])))
@@ -57,11 +57,11 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         payload: str,
         *,
         port: int = 2,
-        peer: NativeAddress = _PEER,
-    ) -> NativeFrame:
-        body = NativeMessage(mid, peer, bytes.fromhex(payload)).to_bytes()
+        peer: Tn4Address = _PEER,
+    ) -> Tn4Frame:
+        body = Tn4Message(mid, peer, bytes.fromhex(payload)).to_bytes()
         self.stream.feed(Packet(1, bytes([0, port, 9, 0, 0, 0]) + body + bytes(1)))
-        return NativeFrame(port, 9, body)
+        return Tn4Frame(port, 9, body)
 
     async def test_snowmelt_collects_distinct_keys_from_one_reporting_peer(
         self,
@@ -74,7 +74,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         self.capture(0x17E, "19 03 230001 220002 190003")
         self.result(TxStatus.FAILED, FailureReason.NO_ACK)
         self.capture(0x17E, "19 01 230001", port=1)
-        self.capture(0x17E, "19 01 230001", peer=NativeAddress(_PEER.subnet, 5))
+        self.capture(0x17E, "19 01 230001", peer=Tn4Address(_PEER.subnet, 5))
         self.capture(
             0x17E,
             "11 01 230001",
@@ -87,7 +87,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         last = self.capture(
             0x17E,
             "19 02 190001 230101",
-            peer=NativeAddress(_PEER.subnet, 38),
+            peer=Tn4Address(_PEER.subnet, 38),
         )
         batch = await task
         assert batch.answered and batch.complete and not batch.missing_keys
@@ -111,7 +111,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
             "32200009 23 00000400 40000000",
         )
         self.result(TxStatus.ACK)
-        self.capture(0x323, "00002a001020", peer=NativeAddress(_PEER.subnet, 5))
+        self.capture(0x323, "00002a001020", peer=Tn4Address(_PEER.subnet, 5))
         report = self.capture(0x323, "00002a001020")
         assert (await task).reports == (report,)
 
@@ -125,7 +125,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         assert (await self.sent()).to_bytes() == bytes.fromhex("17f00003 1701ff")
         self.result(TxStatus.ACK)
         self.capture(0x17E, "11 01 38 3412")
-        self.capture(0x17E, "19 01 38 3412", peer=NativeAddress(_PEER.subnet, 7))
+        self.capture(0x17E, "19 01 38 3412", peer=Tn4Address(_PEER.subnet, 7))
         first = self.capture(0x17E, "19 01 38 3412")
         updated = self.capture(0x17E, "19 01 38 7856")
         last = self.capture(0x17E, "19 01 30 0100")
@@ -151,7 +151,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         query = NativeStatusQuery.gateway_access()
         task = asyncio.create_task(self.stream.read_status(2, query, source=_HOST))
         await self.sent()
-        prior = self.capture(0x200, "00", peer=NativeAddress(_PEER.subnet, 7))
+        prior = self.capture(0x200, "00", peer=Tn4Address(_PEER.subnet, 7))
         self.result(TxStatus.ACK)
         reply = self.capture(0x200, "02")
         async with asyncio.timeout(2):
@@ -171,7 +171,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
             self.capture(0x200, "01", peer=_HOST)
             self.capture(0x200, "03", peer=_PEER)
             self.capture(0x200, "02", port=1)
-            self.capture(0x200, "02", peer=NativeAddress(3, 2))
+            self.capture(0x200, "02", peer=Tn4Address(3, 2))
             self.result(TxStatus.ACK)
             frame = self.capture(0x200, f"{flag:02x}")
             batch = await task
@@ -207,7 +207,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
         self.capture(
             0x1F5,
             "a581 1002 414243444546 010400",
-            peer=NativeAddress(0x23, 7),
+            peer=Tn4Address(0x23, 7),
         )
         self.capture(0x1F5, "a582 1002 414243444546 010500")
         last = self.capture(0x1F5, "a581 1002 414243444546 010600")
@@ -232,11 +232,11 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ProtocolError, "native read already"):
                 await self.stream.read_block(
                     2,
-                    NativeBlockQuery(_PEER, 0),
+                    Tn4BlockQuery(_PEER, 0),
                     source=_HOST,
                 )
             with self.assertRaisesRegex(ProtocolError, "native read already"):
-                await self.stream.send(2, NativeMessage.request_clock(source=_HOST))
+                await self.stream.send(2, Tn4Message.request_clock(source=_HOST))
             if cancel:
                 task.cancel()
                 with self.assertRaises(asyncio.CancelledError):
@@ -267,7 +267,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
                 (0xD0, f"d00001{app:02x}"),
                 (id_block, f"{id_block:02x}000102"),
             ):
-                assert await self.sent() == NativeBlockQuery(_PEER, block).request(
+                assert await self.sent() == Tn4BlockQuery(_PEER, block).request(
                     _HOST,
                 )
                 self.result(TxStatus.ACK)
@@ -300,7 +300,7 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         for block, payload in ((0xD0, "d0000101"), (0xC0, "c0000103")):
-            assert await self.sent() == NativeBlockQuery(_PEER, block).request(_HOST)
+            assert await self.sent() == Tn4BlockQuery(_PEER, block).request(_HOST)
             self.result(TxStatus.ACK)
             self.capture(0x2E7, payload)
         assert (await self.sent()).to_bytes() == bytes.fromhex("17f00003 1701ff")
@@ -317,10 +317,10 @@ class NativeStatusTests(unittest.IsolatedAsyncioTestCase):
                 all_keys=True,
             ),
         )
-        assert await self.sent() == NativeBlockQuery(_PEER, 0xD0).request(_HOST)
+        assert await self.sent() == Tn4BlockQuery(_PEER, 0xD0).request(_HOST)
         self.result(TxStatus.ACK)
         self.capture(0x2E7, "d0000104")
-        assert await self.sent() == NativeBlockQuery(_PEER, 0xC1).request(_HOST)
+        assert await self.sent() == Tn4BlockQuery(_PEER, 0xC1).request(_HOST)
         self.result(TxStatus.ACK)
         self.capture(0x2E7, "c1000103")
         with self.assertRaisesRegex(ValueError, "configured snowmelt zone"):

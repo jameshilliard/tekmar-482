@@ -10,10 +10,7 @@ from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     FailureReason,
-    NativeAddress,
-    NativeBlockQuery,
     NativeField,
-    NativeMessage,
     NativePortBusyError,
     NativeWriteStatus,
     ProtocolError,
@@ -21,6 +18,9 @@ from tekmar_tn4 import (
     ScheduleEvent,
     ScheduleTarget,
     TekmarTn4Client,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Message,
     TxStatus,
 )
 from tekmar_tn4.cli import build_parser, run
@@ -33,7 +33,7 @@ _KEY = "02120100000003000000"
 _EDIT = "021201030000000703010409000409"
 _OLD = "6e712846030007010409"
 _NEW = "6e712846030007000409"
-_QUERY = NativeBlockQuery(NativeAddress(0x12, 33), 3)
+_QUERY = Tn4BlockQuery(Tn4Address(0x12, 33), 3)
 _CHANGES = {NativeField.MODE_SETTING: 0}
 
 
@@ -54,12 +54,12 @@ class NormalEditTests(unittest.IsolatedAsyncioTestCase):
     async def test_normal_weekend_schedule_edit_accepts_compact_confirmation(
         self,
     ) -> None:
-        target = NativeAddress(0x23, 5)
+        target = Tn4Address(0x23, 5)
 
         def read(block_id: int, values: bytes) -> tuple[str, str]:
             block_bytes = block_id.to_bytes(2, "little")
             key = "012310000000" + block_bytes.hex() + "0000"
-            msg = NativeMessage(0x2E7, target, block_bytes + values)
+            msg = Tn4Message(0x2E7, target, block_bytes + values)
             return (
                 "010ff04b54" + key,
                 "040ff04b54" + key + " 020ff04b5401000101000000" + msg.to_bytes().hex(),

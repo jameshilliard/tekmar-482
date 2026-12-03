@@ -3,7 +3,7 @@
 ## First connection
 
 ```python
-from tekmar_tn4 import BridgeClient, GatewayEndpoint, NativeFrame, open_gateway
+from tekmar_tn4 import BridgeClient, GatewayEndpoint, Tn4Frame, open_gateway
 
 async def read_frame() -> None:
     endpoint = GatewayEndpoint.tcp("192.0.2.10", 3001)
@@ -13,7 +13,7 @@ async def read_frame() -> None:
         async with bridge.stream() as stream:
             while True:
                 frame = await stream.read()
-                if isinstance(frame, NativeFrame):
+                if isinstance(frame, Tn4Frame):
                     print(frame.port, frame.message_id, frame.decoded)
                     break
         print(stream.diagnostics)
@@ -29,10 +29,10 @@ state, native frames and receiver summaries. See the firmware's
 and [binary UART protocol](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tpck-bridge.md).
 
 `SnowmeltMessage` and `ModeSyncMessage` are native header ID enums.
-`NATIVE_MESSAGE_NAMES` includes name-only entries; their payload is retained
+`TN4_MESSAGE_NAMES` includes name-only entries; their payload is retained
 as `opaque_hex`, not guessed.
 
-`NativeMessage.destination_nodes` lists explicit native destinations for
+`Tn4Message.destination_nodes` lists explicit native destinations for
 block operations and the seven stage demand, purge and override commands.
 An empty tuple means the bitmap selected no nodes; `None` means the message
 doesn't establish a native destination. Group IDs, I/O payload endpoints
@@ -57,7 +57,7 @@ also has a known zero-product/J1161 pair. Raw identification fields
 remain available in captures. A supported J of zero is a corrupt
 identification, not a missing field or evidence of a replacement.
 Block `00` also carries the Z revision and maximum tN4 protocol version.
-`NativeIdentity.software_version` combines J and Z as a label such as
+`DeviceIdentity.software_version` combines J and Z as a label such as
 `J1234C` when both are known; `DiscoveredDevice.software_version` does
 the same for the stock DeviceVersion word. The tN4 version is separate.
 Normal inventory can also label identified reset controls, mixing
@@ -103,7 +103,7 @@ open Normal session. `await peers.read()` returns peer frames, invalid
 receptions, or an ordered loss notice. Gateway transmissions, early-start
 frames and tRPC packets are not peer updates. A `GatewayTraceGap` gives
 the affected ports and the total number of lost gateway records; an ordinary
-`CaptureGap` indicates host backlog. Feed gaps to `NativeState.observe()`
+`CaptureGap` indicates host backlog. Feed gaps to `Tn4State.observe()`
 as well as frames: an address or a group master could have changed.
 The trace mask is restored on exit, including cancellation. Older firmware
 without ordered loss notices is rejected, not silently switched into Raw.
@@ -248,7 +248,7 @@ literal, and type `0x01` service `0x00` carries a port, four timestamp
 bytes, and the native body. A host send puts zero in the timestamp field.
 `BridgeClient.stream()` opts into extended transmit results and diagnostic
 records. Its RX and invalid-frame payloads match Normal trace, including
-the RX flags after the native body (`NativeFrame.rx_flags`). Extended Raw
+the RX flags after the native body (`Tn4Frame.rx_flags`). Extended Raw
 marks the gateway's own transmissions with `RxFlag.LOCAL_ECHO`. They remain
 visible in captures but never count as peer identity, state or readback.
 Base Raw has no origin bit; Normal trace already omits local echoes. Normal keeps
@@ -256,7 +256,7 @@ stock TPCK framing and uses type `0xD0` for its gateway-to-host traces.
 
 **Gateway traffic counters.** With `BridgeFeature.TRAFFIC_COUNTS`, use
 `BridgeManagement(client).traffic` in Normal mode or `stream.traffic` in
-Raw mode. Await `traffic.port(port)` or `traffic.device(NativePath(...))`,
+Raw mode. Await `traffic.port(port)` or `traffic.device(Tn4Path(...))`,
 or enumerate `async for device in traffic.devices()`. These read the gateway's
 saturating 64-bit counters since boot, including time without a host. RX
 excludes local echoes; invalid RX and unaddressed TX remain port totals.
@@ -344,10 +344,10 @@ from a frame observed on that line. These are not tRPC decimal addresses:
 ```python
 import asyncio
 
-from tekmar_tn4 import NativeAddress, NativeBlockQuery
+from tekmar_tn4 import Tn4Address, Tn4BlockQuery
 
-source = NativeAddress(0, 0)  # Host-supplied gateway address.
-query = NativeBlockQuery(frame.message.source, 0x10)
+source = Tn4Address(0, 0)  # Host-supplied gateway address.
+query = Tn4BlockQuery(frame.message.source, 0x10)
 async with asyncio.timeout(20):
     report = await stream.read_block(frame.port, query, source=source)
 print(report.decoded)
@@ -355,7 +355,7 @@ print(report.decoded)
 
 `read_block()` waits for a new report from that port, subnet and node for
 the requested block. Indexed blocks require a selector, including zero;
-for example, `NativeBlockQuery(peer, SnowmeltBlock.SLAB_HIGH, selector=0)`.
+for example, `Tn4BlockQuery(peer, SnowmeltBlock.SLAB_HIGH, selector=0)`.
 No records are taken from the normal capture stream. One block read can
 be pending per port. Choose an application deadline: some physical
 controllers take over ten seconds to report. There is no request ID, so
@@ -366,12 +366,12 @@ cannot complete a read for a particular selector.
 
 Keep the full source node from a report for diagnostics. For an addressed
 write, the 483's block writer and the original 482 address the five-bit
-node, not its lock flag. `NativeMessage.update_block()` makes this conversion
+node, not its lock flag. `Tn4Message.update_block()` makes this conversion
 and rejects node zero; it does not change the caller's source address.
 
 The shared decoder covers all 166 addressed block layouts registered in
 the 483 SW 11 reference. For example, on a 402,
-`NativeBlockQuery(peer, 0x44, selector=129)` reads the DHW pump's
+`Tn4BlockQuery(peer, 0x44, selector=129)` reads the DHW pump's
 `pump_hours`; selector 0 reads the primary pump. Check that the field
 is present before using it: an unsupported byte is not zero hours.
 The firmware's [addressed block catalog](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/tn4-blocks.md)
@@ -385,7 +385,7 @@ setpoint on a thermostat:
 ```python
 from tekmar_tn4 import NativeField, NativeWriteStatus, WritableBlock, celsius_to_dege
 
-query = NativeBlockQuery(peer, WritableBlock.HEATING_SETPOINTS)
+query = Tn4BlockQuery(peer, WritableBlock.HEATING_SETPOINTS)
 result = await stream.write_block(
     port, query, {NativeField.WAKE: celsius_to_dege(20)}, source=source
 )
@@ -403,11 +403,11 @@ retry. The client serializes edits on the same port, but tN4 does not
 lock out another device or a manual change.
 
 When editing a device selected from a monitor snapshot, pass its
-`NativeIdentity` as `expected_identity` to the edit method. For example,
+`DeviceIdentity` as `expected_identity` to the edit method. For example,
 look up `state.identity(route.preferred)` after confirming that the route
 has a preferred path. The edit reads block zero from that same physical
 port. Missing or conflicting identity fields raise
-`NativeIdentityMismatchError` before any update. This verifies observed
+`DeviceIdentityMismatchError` before any update. This verifies observed
 identity fields; it does not distinguish two units with identical product
 and revision numbers.
 
@@ -454,10 +454,10 @@ tekmar-tn4 read-block 2 0x12 3 0x00 --also-node 5 7 --tcp 192.0.2.10:3001 --json
 ```
 
 `await BridgeManagement(client).read_block(port, query)` returns the peer's
-full timestamped `NativeFrame` on an open Normal session. It needs neither
+full timestamped `Tn4Frame` on an open Normal session. It needs neither
 tracing nor tHA reporting. Distinct ports can read concurrently; a second
 read on an occupied port is rejected. Silence is a timeout, not an empty
-block. Use `read_block_group(port, NativeBlockQuery(NativeTargets(subnet, mask), block))`
+block. Use `read_block_group(port, Tn4BlockQuery(Tn4Targets(subnet, mask), block))`
 to read multiple peers with **one** on-wire request. Node 1 is bit 0;
 node 31 is bit 30. The gateway waits ten seconds to send, then ten seconds
 between distinct peer replies; duplicates never extend the wait. For a slow
@@ -526,21 +526,21 @@ tx = await manager.send_stage_command(3, StageCommand.START_PURGE, selection)
 
 `None` means the gateway expired the command before transmission. For
 an explicitly Raw session, build the same payload with
-`NativeMessage.stage_command(command, selection, source=source, priority=0)`
+`Tn4Message.stage_command(command, selection, source=source, priority=0)`
 and pass it to `stream.send`.
 
 ## Service frames
 
 The 483 references define base layouts for CalibrationMode,
 CycleLengthRequest, MixingModuleUpdate, NetworkTestMode and NetworkTestTime.
-Build an exact frame with the corresponding `NativeMessage` constructor,
+Build an exact frame with the corresponding `Tn4Message` constructor,
 supplying the native source and priority. For example, this **encodes only**:
 
 ```python
-from tekmar_tn4 import NativeAddress, NativeMessage
+from tekmar_tn4 import Tn4Address, Tn4Message
 
-frame = NativeMessage.cycle_length_request(
-    3, 0x20, source=NativeAddress(0x43, 7), priority=2,
+frame = Tn4Message.cycle_length_request(
+    3, 0x20, source=Tn4Address(0x43, 7), priority=2,
 )
 print(frame.to_bytes().hex())
 ```

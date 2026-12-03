@@ -7,14 +7,9 @@ from tekmar_tn4 import (
     FailureReason,
     GatewayTraceGap,
     InvalidCapture,
-    NativeAddress,
-    NativeBlockQuery,
-    NativeFrame,
     NativeInventory,
-    NativeMessage,
     NativePortBusyError,
     NativeStatusQuery,
-    NativeTargets,
     NativeTransmitError,
     Packet,
     PortError,
@@ -23,6 +18,11 @@ from tekmar_tn4 import (
     RejectReason,
     RxFlag,
     SnowmeltBlock,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Targets,
     TxResult,
     TxStatus,
 )
@@ -43,8 +43,8 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
     async def test_queued_reads_expire_without_sending_or_stealing_terminal(
         self,
     ) -> None:
-        host = NativeAddress(0, 0)
-        query = NativeBlockQuery(NativeAddress(0x42, 3), 3)
+        host = Tn4Address(0, 0)
+        query = Tn4BlockQuery(Tn4Address(0x42, 3), 3)
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             previous = asyncio.create_task(self.stream.send(1, _BODY))
             await self.tx.get()
@@ -95,7 +95,7 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
             base.feed(Packet(1, capture))
             assert await base.read() == CaptureGap(1)
             frame = await base.read()
-            assert isinstance(frame, NativeFrame) and frame.rx_flags is None
+            assert isinstance(frame, Tn4Frame) and frame.rx_flags is None
             for extended in (capture + bytes(1), bytes.fromhex("020400")):
                 with self.assertRaisesRegex(ProtocolError, "extension"):
                     base.feed(Packet(1, extended))
@@ -108,9 +108,9 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
     async def test_timing_faults_are_capture_only_and_no_ack_is_still_evidence(
         self,
     ) -> None:
-        host, peer = NativeAddress(0, 0), NativeAddress(0x42, 3)
-        query = NativeBlockQuery(peer, 3)
-        body = NativeMessage(0x2E7, peer, bytes.fromhex("030005010003")).to_bytes()
+        host, peer = Tn4Address(0, 0), Tn4Address(0x42, 3)
+        query = Tn4BlockQuery(peer, 3)
+        body = Tn4Message(0x2E7, peer, bytes.fromhex("030005010003")).to_bytes()
         prefix = bytes.fromhex("0001 00000000")
         inventory = NativeInventory()
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
@@ -120,7 +120,7 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
             for flags in (RxFlag.ACK | RxFlag.EARLY_START, RxFlag.LOCAL_ECHO, 0x80):
                 self.stream.feed(Packet(1, prefix + body + bytes([flags])))
                 frame = await self.stream.read()
-                assert isinstance(frame, NativeFrame) and frame.rx_flags == flags
+                assert isinstance(frame, Tn4Frame) and frame.rx_flags == flags
                 assert inventory.observe(frame) is None
                 assert not task.done()
             self.stream.feed(Packet(1, prefix + body + bytes(1)))
@@ -131,10 +131,10 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_an_affected_gateway_gap_interrupts_an_admitted_read(
         self,
     ) -> None:
-        query = NativeBlockQuery(NativeAddress(0x42, 3), 3)
+        query = Tn4BlockQuery(Tn4Address(0x42, 3), 3)
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             task = asyncio.create_task(
-                self.stream.read_block_group(1, query, source=NativeAddress(0, 0)),
+                self.stream.read_block_group(1, query, source=Tn4Address(0, 0)),
             )
             await self.tx.get()
 
@@ -159,11 +159,11 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
     async def test_group_accepts_each_selected_node_once_after_tx_result(
         self,
     ) -> None:
-        host = NativeAddress(0, 0)
-        query = NativeBlockQuery(NativeTargets(0x24, 0b101), 0x44, 129)
+        host = Tn4Address(0, 0)
+        query = Tn4BlockQuery(Tn4Targets(0x24, 0b101), 0x44, 129)
 
         def report(port: int, node: int, value: bytes) -> None:
-            body = NativeMessage(0x2E7, NativeAddress(0x24, node), b"\x44\0" + value)
+            body = Tn4Message(0x2E7, Tn4Address(0x24, node), b"\x44\0" + value)
             self.deliver(0, port, 0, 0, 0, 0, *body.to_bytes(), 0)
 
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
@@ -200,8 +200,8 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
     async def test_group_deadline_distinguishes_missing_peer_from_missing_tx(
         self,
     ) -> None:
-        host = NativeAddress(0, 0)
-        query = NativeBlockQuery(NativeTargets(8, 3), 0x15)
+        host = Tn4Address(0, 0)
+        query = Tn4BlockQuery(Tn4Targets(8, 3), 0x15)
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             for lost_tx in (False, True):
                 task = asyncio.create_task(
@@ -210,7 +210,7 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
                 await self.tx.get()
                 if not lost_tx:
                     self.deliver(2, 0, TxStatus.ACK)
-                msg = NativeMessage(0x2E7, NativeAddress(8, 2), bytes.fromhex("150000"))
+                msg = Tn4Message(0x2E7, Tn4Address(8, 2), bytes.fromhex("150000"))
                 self.deliver(0, 0, 8, 0, 0, 0, *msg.to_bytes(), 0)
                 batch = await task
                 assert batch.tx_result == (
@@ -229,9 +229,9 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
     async def test_block_reports_are_copied_not_consumed_or_taken_from_backlog(
         self,
     ) -> None:
-        peer, host = NativeAddress(0x12, 3), NativeAddress(0, 0)
-        query = NativeBlockQuery(peer, SnowmeltBlock.SNOW_ICE_SENSOR_TYPE, 0)
-        body = NativeMessage(0x2E7, peer, bytes.fromhex("7a00030003")).to_bytes()
+        peer, host = Tn4Address(0x12, 3), Tn4Address(0, 0)
+        query = Tn4BlockQuery(peer, SnowmeltBlock.SNOW_ICE_SENSOR_TYPE, 0)
+        body = Tn4Message(0x2E7, peer, bytes.fromhex("7a00030003")).to_bytes()
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             self.stream.feed(Packet(1, bytes((0, 1, 0, 0, 0, 0)) + body + bytes(1)))
             first = asyncio.create_task(self.stream.read_block(1, query, source=host))
@@ -247,19 +247,19 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
             # No link ACK; an actual matching report still counts.
             self.deliver(2, 2, 2, 1)
             self.deliver(0, 2, 1, 0, 0, 0, *body, 0)
-            assert await other == NativeFrame(2, 1, body)
+            assert await other == Tn4Frame(2, 1, body)
             assert not first.done()
             self.deliver(0, 1, 2, 0, 0, 0, *body[:-2], 1, 4, 0)  # Different sensor.
             self.deliver(0, 1, 3, 0, 0, 0, *body, 0)
-            assert await first == NativeFrame(1, 3, body)
+            assert await first == Tn4Frame(1, 3, body)
             assert await self.stream.read() == CaptureGap(2)
             wrong = await self.stream.read()
-            assert isinstance(wrong, NativeFrame) and wrong.decoded["sensor_id"] == 1
-            assert await self.stream.read() == NativeFrame(1, 3, body)
+            assert isinstance(wrong, Tn4Frame) and wrong.decoded["sensor_id"] == 1
+            assert await self.stream.read() == Tn4Frame(1, 3, body)
 
     async def test_block_timeout_and_rejection_leave_no_report_waiter(self) -> None:
-        host = NativeAddress(0, 0)
-        query = NativeBlockQuery(NativeAddress(0, 4), SnowmeltBlock.MELT_SETPOINT)
+        host = Tn4Address(0, 0)
+        query = Tn4BlockQuery(Tn4Address(0, 4), SnowmeltBlock.MELT_SETPOINT)
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             task = asyncio.create_task(self.stream.read_block(0, query, source=host))
             await self.tx.get()
@@ -282,14 +282,14 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
                     self.stream.read_block(0, query, source=host),
                 )
                 await self.tx.get()
-                peer = NativeAddress(0, 4)
-                report = NativeMessage(0x2E7, peer, bytes([query.block_id, 0, 1, 5]))
+                peer = Tn4Address(0, 4)
+                report = Tn4Message(0x2E7, peer, bytes([query.block_id, 0, 1, 5]))
                 self.deliver(0, 0, 0, 0, 0, 0, *report.to_bytes(), 0)
                 self.deliver(2, 0, status, reason)
                 with self.assertRaises(NativeTransmitError) as ctx:
                     await task
                 assert ctx.exception.result == TxResult(0, status, reason)
-                assert isinstance(await self.stream.read(), NativeFrame)
+                assert isinstance(await self.stream.read(), Tn4Frame)
             hanging = asyncio.create_task(self.stream.read_block(0, query, source=host))
             await self.tx.get()
             self.deliver(2, 0, 0)
@@ -374,7 +374,7 @@ class RawTests(unittest.IsolatedAsyncioTestCase):
             self.deliver(2, 4, 0)
             assert await pending == TxResult(4, TxStatus.ACK)
             assert await self.stream.read() == CaptureGap(2)
-            assert await self.stream.read() == NativeFrame(0, 2, _BODY)
+            assert await self.stream.read() == Tn4Frame(0, 2, _BODY)
             assert await self.stream.read() == InvalidCapture(0, 4, 2, 3, b"\xa0")
 
     async def test_disconnect_or_bad_result_wakes_all_waiters(self) -> None:

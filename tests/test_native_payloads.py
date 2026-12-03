@@ -5,20 +5,31 @@ from __future__ import annotations
 import unittest
 from datetime import UTC, datetime, time
 
-from tekmar_tn4.native_payloads import DECODERS, MESSAGE_NAMES, decode_payload, details
-from tekmar_tn4.native_payloads.climate import (
+from tekmar_tn4.protocol.tn4 import Tn4Address, Tn4Message
+from tekmar_tn4.protocol.tn4.payloads import (
+    DECODERS,
+    MESSAGE_NAMES,
+    decode_payload,
+    details,
+)
+from tekmar_tn4.protocol.tn4.payloads.climate import (
     AirGroupTargets,
     AirStatus,
     AirTarget,
     ThermostatConfiguration,
 )
-from tekmar_tn4.native_payloads.climate import (
+from tekmar_tn4.protocol.tn4.payloads.climate import (
     ThermostatMode as Mode,
 )
-from tekmar_tn4.native_payloads.codec import Fields, Reader
-from tekmar_tn4.native_payloads.faults import NetworkFault, SensorCircuit
-from tekmar_tn4.native_payloads.io import IoEndpoint, IoReport, IoType, io_terminal
-from tekmar_tn4.native_payloads.line import (
+from tekmar_tn4.protocol.tn4.payloads.codec import Fields, Reader
+from tekmar_tn4.protocol.tn4.payloads.faults import NetworkFault, SensorCircuit
+from tekmar_tn4.protocol.tn4.payloads.io import (
+    IoEndpoint,
+    IoReport,
+    IoType,
+    io_terminal,
+)
+from tekmar_tn4.protocol.tn4.payloads.line import (
     ClockReport,
     GatewayAccess,
     GroupReport,
@@ -34,7 +45,7 @@ from tekmar_tn4.native_payloads.line import (
     group_command,
     line_report,
 )
-from tekmar_tn4.native_payloads.plant import (
+from tekmar_tn4.protocol.tn4.payloads.plant import (
     BoilerChillerOutput,
     HeatPumpOutput,
     MixingPresent,
@@ -45,18 +56,17 @@ from tekmar_tn4.native_payloads.plant import (
     StageBits,
     StageCounts,
 )
-from tekmar_tn4.native_payloads.products import (
+from tekmar_tn4.protocol.tn4.payloads.products import (
     NativeProduct,
     block_selectors,
     identify_product,
 )
-from tekmar_tn4.native_payloads.queries import (
-    NativeStatusQuery,
-    ReplyPart,
-    StatusRequest,
+from tekmar_tn4.protocol.tn4.payloads.scenes import (
+    NativeScene,
+    SceneReport,
+    SceneResponse,
 )
-from tekmar_tn4.native_payloads.scenes import NativeScene, SceneReport, SceneResponse
-from tekmar_tn4.native_payloads.schedules import (
+from tekmar_tn4.protocol.tn4.payloads.schedules import (
     DailyEvents,
     LocalScheduleOverride,
     ScheduleBinding,
@@ -65,18 +75,18 @@ from tekmar_tn4.native_payloads.schedules import (
     ScheduleProfile,
     ScheduleStatus,
 )
-from tekmar_tn4.native_payloads.sensors import (
+from tekmar_tn4.protocol.tn4.payloads.sensors import (
     SensorRole as R,
 )
-from tekmar_tn4.native_payloads.sensors import (
+from tekmar_tn4.protocol.tn4.payloads.sensors import (
     SensorSlot,
     ThermostatSensors,
 )
-from tekmar_tn4.native_payloads.setpoint import (
+from tekmar_tn4.protocol.tn4.payloads.setpoint import (
     SetpointStatus,
     SetpointTargets,
 )
-from tekmar_tn4.native_payloads.snowmelt import (
+from tekmar_tn4.protocol.tn4.payloads.snowmelt import (
     SnowmeltAddress,
     SnowmeltApplication,
     SnowmeltOperatingState,
@@ -85,7 +95,7 @@ from tekmar_tn4.native_payloads.snowmelt import (
     SnowmeltRole,
     WaterDetection,
 )
-from tekmar_tn4.native_payloads.thermostat import (
+from tekmar_tn4.protocol.tn4.payloads.thermostat import (
     FanDuctStatus,
     FanSetup,
     HumiditySetup,
@@ -94,10 +104,10 @@ from tekmar_tn4.native_payloads.thermostat import (
     TargetSlot,
     TargetTable,
 )
-from tekmar_tn4.native_payloads.thermostat import (
+from tekmar_tn4.protocol.tn4.payloads.thermostat import (
     ThermostatTarget as T,
 )
-from tekmar_tn4.native_payloads.water import (
+from tekmar_tn4.protocol.tn4.payloads.water import (
     BoilerMaximum,
     HeatSource,
     LoopAssignment,
@@ -108,13 +118,24 @@ from tekmar_tn4.native_payloads.water import (
     StageDemand,
     StageSelection,
 )
-from tekmar_tn4.native_payloads.writes import (
+from tekmar_tn4.protocol.tn4.payloads.writes import (
     BlockPatch,
     WritableBlock,
 )
-from tekmar_tn4.native_payloads.writes import (
+from tekmar_tn4.protocol.tn4.payloads.writes import (
     NativeField as F,
 )
+from tekmar_tn4.protocol.tn4.queries import (
+    NativeStatusQuery,
+    ReplyPart,
+    StatusRequest,
+)
+
+from .native_fixtures import identity_report
+
+
+def status_message(message_id: int, subnet: int, payload: bytes) -> Tn4Message:
+    return Tn4Message(message_id, Tn4Address(subnet, 1), payload)
 
 
 def decode(mid: int, hex_bytes: str) -> Fields:
@@ -1197,9 +1218,9 @@ class PayloadTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 NativeStatusQuery(StatusRequest.GATEWAY_ACCESS, payload)
         for payload in (b"", b"\x01", b"\x03"):
-            self.assertIsNone(query.match(0x200, 0, payload))
+            self.assertIsNone(query.match(status_message(0x200, 0, payload)))
         for payload in (b"\x00", b"\x02", b"\xf2\xff"):
-            self.assertIsNotNone(query.match(0x200, 0, payload))
+            self.assertIsNotNone(query.match(status_message(0x200, 0, payload)))
         for cycle in (0, 1):
             for purge in (False, True):
                 for target in ZoneTargetMode:
@@ -1354,7 +1375,7 @@ class PayloadTests(unittest.TestCase):
         for tektra, part, last in ((105103, 1213, 13), (104401, 1215, 2)):
             for z, monday in ((0, 1), (last, 1), (last + 1, 0)):
                 profile = ScheduleProfile.from_identification(
-                    {"product_number": tektra, "j_number": part, "z_number": z},
+                    identity_report(tektra, part, z),
                 )
                 for block in range(0x10, 0x14):
                     patch = BlockPatch.from_fields(block, {F.MONDAY: 35}).for_schedule(
@@ -1368,7 +1389,7 @@ class PayloadTests(unittest.TestCase):
             for invalid_z in (None, 26, 255):
                 with self.assertRaisesRegex(ValueError, "revision"):
                     ScheduleProfile.from_identification(
-                        {"product_number": tektra, "z_number": invalid_z},
+                        identity_report(tektra, z=invalid_z),
                     ).wire_day(0x13, 0)
 
     def test_protect_early_schedule_masters_and_only_known_edit_codes(self) -> None:
@@ -1390,7 +1411,7 @@ class PayloadTests(unittest.TestCase):
         for number in (99201, 99202):
             for z in (0, 10, None):
                 profile = ScheduleProfile.from_identification(
-                    {"product_number": number, "z_number": z},
+                    identity_report(number, z=z),
                 )
                 for before, mask, changes in (
                     ("020103010000", 15, {F.NUM_DAILY_EVENTS: 2}),
@@ -1402,7 +1423,7 @@ class PayloadTests(unittest.TestCase):
                             profile,
                         ).apply(mask, bytes.fromhex(before))
             profile = ScheduleProfile.from_identification(
-                {"product_number": number, "z_number": 11},
+                identity_report(number, z=11),
             )
             patch = BlockPatch.from_fields(0xF, {F.NUM_DAILY_EVENTS: 2}).for_schedule(
                 profile,
@@ -1573,21 +1594,25 @@ class PayloadTests(unittest.TestCase):
                 self.assertEqual(query.kind, req)
                 self.assertEqual(query.payload, bytes.fromhex(payload))
                 self.assertEqual(
-                    query.match(reply, 0x12, bytes.fromhex(body)),
+                    query.match(status_message(reply, 0x12, bytes.fromhex(body))),
                     ReplyPart(frozenset([item]), count),
                 )
-                self.assertIsNone(query.match(req, 0x12, query.payload))
+                self.assertIsNone(query.match(status_message(req, 0x12, query.payload)))
                 empty = (
                     ReplyPart(frozenset([0]), 1)
                     if query.kind is StatusRequest.MASTER
                     else None
                 )
-                self.assertEqual(query.match(reply, 0x12, b""), empty)
+                self.assertEqual(query.match(status_message(reply, 0x12, b"")), empty)
         self.assertEqual(decode(0x3FF, ""), {})
         self.assertEqual(decode(0x3FF, "00"), {"boiler_subnet": 0})
-        self.assertIsNone(NativeStatusQuery.humidity(5, 4).match(0x323, 6, bytes(6)))
         self.assertIsNone(
-            NativeStatusQuery.io(1, 2, 3).match(0x1F3, 0, bytes([1, 2, 4, 0, 0, 0])),
+            NativeStatusQuery.humidity(5, 4).match(status_message(0x323, 6, bytes(6))),
+        )
+        self.assertIsNone(
+            NativeStatusQuery.io(1, 2, 3).match(
+                status_message(0x1F3, 0, bytes([1, 2, 4, 0, 0, 0])),
+            ),
         )
 
     def test_snowmelt_query_address_count_order_and_application(self) -> None:
@@ -1599,13 +1624,17 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(req.payload.hex(), "590423221b22")
         payload = bytes.fromhex("61 03 220002 229901 1b0103 230000")
         self.assertEqual(
-            req.match(0x17E, 0, payload),
+            req.match(status_message(0x17E, 0, payload)),
             ReplyPart(frozenset([0x22, 0x1B]), 3),
         )
-        self.assertIsNone(req.match(0x17E, 0, b"\x59" + payload[1:]))
-        self.assertIsNone(req.match(0x17E, 0, b"\x62" + payload[1:]))
-        self.assertIsNone(req.match(0x17E, 0, bytes.fromhex("6102230000")))
-        self.assertIsNone(req.match(0x17E, 0, bytes.fromhex("6101190000")))
+        self.assertIsNone(req.match(status_message(0x17E, 0, b"\x59" + payload[1:])))
+        self.assertIsNone(req.match(status_message(0x17E, 0, b"\x62" + payload[1:])))
+        self.assertIsNone(
+            req.match(status_message(0x17E, 0, bytes.fromhex("6102230000"))),
+        )
+        self.assertIsNone(
+            req.match(status_message(0x17E, 0, bytes.fromhex("6101190000"))),
+        )
         for app, keys in enumerate(
             (
                 "19221b232d2a29",
@@ -1636,11 +1665,15 @@ class PayloadTests(unittest.TestCase):
         self.assertTrue(scan.is_snowmelt_scan)
         self.assertEqual(scan.keys, b"")
         self.assertEqual(
-            scan.match(0x17E, 0, bytes.fromhex("0902010000190200")),
+            scan.match(status_message(0x17E, 0, bytes.fromhex("0902010000190200"))),
             ReplyPart(frozenset((1, 0x19)), 0),
         )
-        self.assertIsNone(scan.match(0x17E, 0, bytes.fromhex("0a01010000")))
-        self.assertIsNone(scan.match(0x17E, 0, bytes.fromhex("1101010000")))
+        self.assertIsNone(
+            scan.match(status_message(0x17E, 0, bytes.fromhex("0a01010000"))),
+        )
+        self.assertIsNone(
+            scan.match(status_message(0x17E, 0, bytes.fromhex("1101010000"))),
+        )
         for payload in (
             bytes.fromhex("070119"),
             bytes.fromhex("0702ff19"),

@@ -6,8 +6,8 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tekmar_tn4.native_payloads.layouts import BLOCK_SELECTORS
-from tekmar_tn4.native_payloads.writes import BlockPatch, WritableBlock
+from tekmar_tn4.protocol.tn4.payloads.layouts import BLOCK_SELECTORS
+from tekmar_tn4.protocol.tn4.payloads.writes import BlockPatch, WritableBlock
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -27,9 +27,9 @@ from .decoding import (
     decode_percent,
     decode_setback,
 )
-from .native_identity import _software_version
-from .native_payloads.products import corrected_identification, identify_product
-from .native_payloads.thermostat import fan_step
+from .devices.identity import _software_version
+from .protocol.tn4.payloads.products import corrected_identification, identify_product
+from .protocol.tn4.payloads.thermostat import fan_step
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

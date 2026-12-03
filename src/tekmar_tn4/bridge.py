@@ -25,10 +25,10 @@ from .management import (
     decode_firmware_info,
     unpack_diagnostic,
 )
-from .packet import TYPE_TN4, TYPE_TRPC, Packet
+from .protocol.packet import TYPE_TN4, TYPE_TRPC, Packet
+from .protocol.tpck import TpckParser, serialize
+from .protocol.trpc import TrpcMethod, TrpcService
 from .raw import BaseRawDispatcher, PortDiagnostic, RawDispatcher
-from .tpck import TpckParser, serialize
-from .trpc import TrpcMethod, TrpcService
 from .wire_trace import current_observer
 
 if TYPE_CHECKING:

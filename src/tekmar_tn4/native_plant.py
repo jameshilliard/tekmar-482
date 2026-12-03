@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol
 
-from .native_payloads.codec import Reader
-from .native_payloads.plant import (
+from .protocol.tn4.payloads.codec import Reader
+from .protocol.tn4.payloads.plant import (
     MIXING_PRESENT,
     MIXING_REPORT,
     PLANT_OUTPUT,
@@ -14,7 +14,7 @@ from .native_payloads.plant import (
     MixingReport,
     PlantOutput,
 )
-from .native_payloads.water import (
+from .protocol.tn4.payloads.water import (
     BOILER_MAXIMUM,
     GENERAL_DEMAND,
     RELAY_HEARTBEAT,
@@ -30,8 +30,8 @@ from .native_payloads.water import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .native import NativeFrame
-    from .native_payloads.codec import Fields
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.codec import Fields
 
 PLANT_REPORTS = frozenset(
     (
@@ -59,7 +59,7 @@ class WaterSample[T: WaterValue]:
 
 
 def read_sample[T: WaterValue](
-    frame: NativeFrame,
+    frame: Tn4Frame,
     decode: Callable[[Reader], T],
 ) -> WaterSample[T]:
     reader = Reader(frame.message.payload)
@@ -87,7 +87,7 @@ class PlantEquipment:
     boiler_maximum: WaterSample[BoilerMaximum] | None = None
     cycle: WaterSample[WaterCycle] | None = None
 
-    def observe(self, frame: NativeFrame) -> PlantEquipment:
+    def observe(self, frame: Tn4Frame) -> PlantEquipment:
         mid = frame.message_id
         if mid == PLANT_OUTPUT:
             output = read_sample(frame, PlantOutput.read)

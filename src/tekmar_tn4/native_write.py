@@ -7,21 +7,22 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from .native import NativeBlockQuery, NativeMessage
-from .native_identity import NativeIdentity, check_identity
-from .native_payloads.climate import (
+from .devices.identity import DeviceIdentity, check_identity
+from .protocol.tn4.message import Tn4BlockQuery, Tn4Message
+from .protocol.tn4.payloads.climate import (
     HEATING_SETUP,
     ThermostatConfiguration,
     ThermostatMode,
 )
-from .native_payloads.codec import require_type
-from .native_payloads.schedules import SETUP_BLOCK, SINGLE_WEEK, ScheduleProfile
-from .native_payloads.writes import BlockPatch, NativeField
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.schedules import SETUP_BLOCK, SINGLE_WEEK, ScheduleProfile
+from .protocol.tn4.payloads.writes import BlockPatch, NativeField
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from .native import NativeAddress, NativeFrame, NativeTargets
+    from .protocol.tn4.message import Tn4Address, Tn4Frame, Tn4Targets
+    from .protocol.tn4.payloads.observations import IdentityBlock
     from .raw import NativeBlockBatch, TxResult
 
 
@@ -40,8 +41,8 @@ class NativeWriteStatus(StrEnum):
 @dataclass(frozen=True, slots=True)
 class NativeWriteResult:
     status: NativeWriteStatus
-    before: NativeFrame
-    proposed: NativeMessage
+    before: Tn4Frame
+    proposed: Tn4Message
     tx_result: TxResult | None = None
     readback: NativeBlockBatch | None = None
     guard_result: TxResult | None = None
@@ -58,46 +59,49 @@ class BlockDelivery:
 class NativeBlockEditor:
     """Callbacks borrowed only while the dispatcher owns the physical port."""
 
-    source: NativeAddress
-    read: Callable[[NativeBlockQuery], Awaitable[NativeBlockBatch]]
+    source: Tn4Address
+    read: Callable[[Tn4BlockQuery], Awaitable[NativeBlockBatch]]
     update: Callable[
-        [NativeBlockQuery, NativeFrame, NativeMessage],
+        [Tn4BlockQuery, Tn4Frame, Tn4Message],
         Awaitable[BlockDelivery],
     ]
     timeout: float
-    expected_identity: NativeIdentity | None = None
+    expected_identity: DeviceIdentity | None = None
 
     async def identification(
         self,
-        target: NativeAddress | NativeTargets,
-    ) -> dict[str, str | int | float]:
-        report = (await self.read(NativeBlockQuery(target, 0))).require_report()
-        fields = report.decoded
-        check_identity(self.expected_identity, fields)
-        return fields
+        target: Tn4Address | Tn4Targets,
+    ) -> IdentityBlock:
+        report = (await self.read(Tn4BlockQuery(target, 0))).require_report()
+        block = report.message.identity_block
+        check_identity(self.expected_identity, block)
+        if block is None:
+            msg = "device did not supply a usable identification block"
+            raise ValueError(msg)
+        return block
 
     async def write_mode(
         self,
-        target: NativeAddress,
+        target: Tn4Address,
         mode: ThermostatMode,
         *,
         preview: bool,
     ) -> NativeWriteResult:
         require_type(mode, ThermostatMode)
-        identity = NativeIdentity.from_report(await self.identification(target))
+        identity = DeviceIdentity.from_report(await self.identification(target))
         product = identity.product if identity else None
         if identity is None or product is None or product.family != "thermostat":
             msg = "mode adjustment requires an identified thermostat"
             raise ValueError(msg)
         blocks = {}
         for b in mode.setup_dependencies(product):
-            batch = await self.read(NativeBlockQuery(target, b))
+            batch = await self.read(Tn4BlockQuery(target, b))
             if batch.tx_result is None:
                 msg = "no terminal result for thermostat setup read"
                 raise TimeoutError(msg)
             if batch.reports and batch.tx_result.completed_frame:
                 blocks[b] = batch.reports[0].decoded
-        query = NativeBlockQuery(target, HEATING_SETUP)
+        query = Tn4BlockQuery(target, HEATING_SETUP)
         before = (await self.read(query)).require_report()
         blocks[HEATING_SETUP] = before.decoded
         config = ThermostatConfiguration.from_blocks(product, identity.z_number, blocks)
@@ -112,12 +116,12 @@ class NativeBlockEditor:
 
     async def write(
         self,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         patch: BlockPatch,
         *,
         preview: bool,
         profile: ScheduleProfile | None = None,
-        before: NativeFrame | None = None,
+        before: Tn4Frame | None = None,
     ) -> NativeWriteResult:
         is_schedule = query.block_id in SINGLE_WEEK or query.block_id == SETUP_BLOCK
         if is_schedule:
@@ -143,17 +147,17 @@ class NativeBlockEditor:
 
 async def _write_verified_block(
     patch: BlockPatch,
-    before: NativeFrame,
+    before: Tn4Frame,
     *,
-    source: NativeAddress,
+    source: Tn4Address,
     read: Callable[[], Awaitable[NativeBlockBatch]],
-    send: Callable[[NativeMessage], Awaitable[BlockDelivery]],
+    send: Callable[[Tn4Message], Awaitable[BlockDelivery]],
     timeout: float,
     preview: bool,
 ) -> NativeWriteResult:
     payload = before.message.payload
     body = patch.apply(payload[2], payload[3:])
-    proposed = NativeMessage.update_block(
+    proposed = Tn4Message.update_block(
         patch.block,
         body,
         source=source,

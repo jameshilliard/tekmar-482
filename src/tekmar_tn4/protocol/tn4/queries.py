@@ -1,15 +1,16 @@
-"""Read-only native status exchanges from the 483 SW 11 registries and models."""
+"""Read-only tN4 status requests and their reply matching rules."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import TYPE_CHECKING
 
-from . import decode_payload
-from .codec import require_type
-from .io import IO_DISCOVER, IO_DISCOVERY, IO_REPLY, IO_REQUEST
-from .line import ACCESS_STATUS, GatewayAccess, LineReportKind
-from .snowmelt import (
+from .payloads.codec import require_type
+from .payloads.io import IO_DISCOVER, IO_DISCOVERY, IO_REPLY, IO_REQUEST
+from .payloads.line import ACCESS_STATUS, GatewayAccess, LineReportKind
+from .payloads.observations import TruncatedPayload
+from .payloads.snowmelt import (
     SNOW_REPORT,
     SNOW_REQUEST,
     SNOW_SCAN_KEY,
@@ -18,6 +19,13 @@ from .snowmelt import (
     SnowmeltApplication,
     SnowmeltRole,
 )
+
+if TYPE_CHECKING:
+    from .message import Tn4Message
+
+_SNOW_QUERY_PREFIX = 2
+_SNOW_KEY_COUNTS = range(1, (1 << 6) - _SNOW_QUERY_PREFIX)
+_LAST_THERMOSTAT_NODE = 24
 
 
 class StatusRequest(IntEnum):
@@ -74,8 +82,8 @@ class NativeStatusQuery:
         require_type(self.payload, bytes)
         if self.kind is StatusRequest.SNOWMELT:
             if (
-                not 3 <= len(self.payload) <= 63
-                or self.payload[1] != len(self.payload) - 2
+                len(self.payload) - _SNOW_QUERY_PREFIX not in _SNOW_KEY_COUNTS
+                or self.payload[1] != len(self.payload) - _SNOW_QUERY_PREFIX
             ):
                 msg = "a snowmelt request needs 1..61 ordered keys"
                 raise ValueError(msg)
@@ -113,7 +121,7 @@ class NativeStatusQuery:
         keys: bytes,
     ) -> NativeStatusQuery:
         address = SnowmeltAddress(role, number)
-        if not isinstance(keys, bytes) or not 1 <= len(keys) <= 61:
+        if not isinstance(keys, bytes) or len(keys) not in _SNOW_KEY_COUNTS:
             msg = "a snowmelt request needs 1..61 ordered keys"
             raise ValueError(msg)
         return cls(
@@ -179,10 +187,14 @@ class NativeStatusQuery:
     @classmethod
     def humidity_for_node(cls, subnet: int, node: int) -> NativeStatusQuery:
         """Select a thermostat in both address numbering schemes."""
-        if not 1 <= node <= 24:
+        if not 1 <= node <= _LAST_THERMOSTAT_NODE:
             msg = "expected a thermostat node in 1..24"
             raise ValueError(msg)
-        return cls.humidity(subnet, 1 << (24 - node), direct_selector=1 << node)
+        return cls.humidity(
+            subnet,
+            1 << (_LAST_THERMOSTAT_NODE - node),
+            direct_selector=1 << node,
+        )
 
     @property
     def keys(self) -> bytes:
@@ -199,17 +211,13 @@ class NativeStatusQuery:
             and self.payload[0] & 7 == SNOW_SCAN_ROLE
         )
 
-    def match(
-        self,
-        message_id: int,
-        source_subnet: int,
-        data: bytes,
-    ) -> ReplyPart | None:
-        if message_id != self.kind.reply_id or "truncated" in decode_payload(
-            message_id,
-            data,
+    def match(self, message: Tn4Message) -> ReplyPart | None:
+        if message.message_id != self.kind.reply_id or isinstance(
+            message.observation,
+            TruncatedPayload,
         ):
             return None
+        data = message.payload
         if self.kind is StatusRequest.GATEWAY_ACCESS and GatewayAccess(data[0]).request:
             return None  # The query and reply share an ID; ignore query echoes.
         if self.kind is StatusRequest.SNOWMELT:
@@ -230,6 +238,9 @@ class NativeStatusQuery:
                 return None
             count = data[3] if self.kind is StatusRequest.IO_DISCOVERY else 1
             return ReplyPart(frozenset([data[2]]), count)
-        if self.kind is StatusRequest.HUMIDITY and source_subnet != self.payload[0]:
+        if (
+            self.kind is StatusRequest.HUMIDITY
+            and message.source.subnet != self.payload[0]
+        ):
             return None
         return ReplyPart(frozenset([0]), 1)

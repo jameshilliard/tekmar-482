@@ -3,20 +3,14 @@ import unittest
 
 from tekmar_tn4 import (
     CaptureGap,
+    DeviceIdentity,
+    DeviceIdentityMismatchError,
     FanDuctStatus,
     FloorLimit,
     HeatingStageSetup,
     HeatPumpSetup,
-    NativeAddress,
     NativeBlockBatch,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeIdentity,
-    NativeIdentityMismatchError,
-    NativeMessage,
-    NativePath,
     NativeSnapshot,
-    NativeState,
     NativeWriteStatus,
     Packet,
     RoomLimit,
@@ -24,6 +18,12 @@ from tekmar_tn4 import (
     TargetSlot,
     ThermostatTarget,
     ThermostatTargetChange,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     TxResult,
     TxStatus,
     watch_native,
@@ -34,7 +34,7 @@ from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 _MODERN = 105102  # 553
 _LEGACY_FAN = 99203  # 544
 _HEAT_ONLY = 102301  # 527
@@ -42,19 +42,19 @@ _T = ThermostatTarget
 _S = TargetSlot
 
 
-def _report(b: int, data: str, path: NativePath = TEST_PATH) -> NativeFrame:
+def _report(b: int, data: str, path: Tn4Path = TEST_PATH) -> Tn4Frame:
     return block(b, bytes.fromhex(data), path)
 
 
-def _update(target: ThermostatTarget, path: NativePath = TEST_PATH) -> NativeFrame:
+def _update(target: ThermostatTarget, path: Tn4Path = TEST_PATH) -> Tn4Frame:
     return frame(
         0x2DF,
         bytes([path.subnet, path.node, target, 0]) + bytes(5),
-        NativePath(path.port, 0, 0),
+        Tn4Path(path.port, 0, 0),
     )
 
 
-def _air(target: int, current: int = 0x600) -> NativeFrame:
+def _air(target: int, current: int = 0x600) -> Tn4Frame:
     return frame(
         0x36F,
         bytes([1, 1, target]) + current.to_bytes(2, "little") + bytes(3),
@@ -63,7 +63,7 @@ def _air(target: int, current: int = 0x600) -> NativeFrame:
 
 class AdjustmentTests(unittest.TestCase):
     def test_equipment_setup_is_reported_configuration_not_relay_state(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         for b, data in (
             (1, "13 02 8b 06"),
@@ -104,7 +104,7 @@ class AdjustmentTests(unittest.TestCase):
             frame(
                 0x2DF,
                 bytes([TEST_PATH.subnet, TEST_PATH.node, 1, 0, 2, 0, 1, 0, 4]),
-                NativePath(TEST_PATH.port, 0, 0),
+                Tn4Path(TEST_PATH.port, 0, 0),
             ),
         )
         assert state.thermostats[0].setup.stage_setup is None
@@ -113,7 +113,7 @@ class AdjustmentTests(unittest.TestCase):
         assert not state.thermostats
 
     def test_fan_delay_change_does_not_retire_stored_target(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         state.observe(_report(8, "13 04 00 03"))
         state.observe(_report(9, "01 25"))
@@ -130,7 +130,7 @@ class AdjustmentTests(unittest.TestCase):
         assert SlabStatus(0, 42, 1530).temperature_f == 68
 
     def test_floor_reassignment_discards_old_operating_sample(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         floor = _report(0x0D, "03 01 02")
         slab = frame(0x26F, bytes.fromhex("00 2a fa05"))
@@ -145,7 +145,7 @@ class AdjustmentTests(unittest.TestCase):
         assert state.observe(slab) == (TEST_PATH,)
 
     def test_physical_slots_units_off_masks_and_limits(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         for b, data in (
             (5, "15 2a 28 ff"),
@@ -191,7 +191,7 @@ class AdjustmentTests(unittest.TestCase):
         assert not state.thermostats[0].adjustments.limits
 
     def test_554_minimum_heat_limit_uses_the_reported_slots(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         assert (
             RoomLimit.MINIMUM_ROOM_HEAT
@@ -210,7 +210,7 @@ class AdjustmentTests(unittest.TestCase):
         assert RoomLimit.MINIMUM_ROOM_HEAT not in settings.missing_blocks
 
     def test_floor_limit_reports_are_independent_of_room_limits(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         assert set(FloorLimit) <= set(state.thermostats[0].adjustments.missing_blocks)
         state.observe(_report(0x56, "11 00 28"))
@@ -224,7 +224,7 @@ class AdjustmentTests(unittest.TestCase):
         assert not set(FloorLimit).intersection(settings.missing_blocks)
 
     def test_operating_reports_never_become_stored_settings(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODERN))
         fan = frame(0x25F, bytes.fromhex("db 1206 1306"))
         slab = frame(0x26F, bytes.fromhex("09 2a 0006"))
@@ -264,8 +264,8 @@ class AdjustmentTests(unittest.TestCase):
         assert not state.observe(frame(0x323, bytes.fromhex("ff 00 00 0000 00")))
 
     def test_gate_transitions_and_updates_are_device_scoped(self) -> None:
-        other = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
-        state = NativeState()
+        other = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
+        state = Tn4State()
         for p in (other, TEST_PATH):
             state.observe(identity(_MODERN, path=p))
             for b, data in (
@@ -287,7 +287,7 @@ class AdjustmentTests(unittest.TestCase):
         assert not state.thermostats
 
     def test_legacy_floor_role_changes_are_not_sensor_noise(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(100103, 2))  # early 538 uses the sensor1 status word
         state.observe(_report(0x17, "07 00 1e01"))
         self.assertTrue(state.thermostats[0].adjustments.floor_configured)
@@ -304,7 +304,7 @@ class AdjustmentTests(unittest.TestCase):
             tuple(
                 NativeBlockBatch(
                     TEST_PATH.port,
-                    NativeBlockQuery(TEST_PATH.address, b),
+                    Tn4BlockQuery(TEST_PATH.address, b),
                     TxResult(TEST_PATH.port, TxStatus.ACK),
                     (f,),
                 )
@@ -341,7 +341,7 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(idle.get))
 
-    def rx(self, f: NativeFrame) -> None:
+    def rx(self, f: Tn4Frame) -> None:
         self.stream.feed(
             extended_rx(f),
         )
@@ -349,14 +349,14 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
     def ack(self) -> None:
         self.stream.feed(Packet(1, bytes([2, TEST_PATH.port, 0])))
 
-    async def sent(self) -> NativeMessage:
+    async def sent(self) -> Tn4Message:
         async with asyncio.timeout(1):
             raw = await self.tx.get()
         assert raw[:2] == bytes([0, TEST_PATH.port])
-        return NativeMessage.from_bytes(raw[6:])
+        return Tn4Message.from_bytes(raw[6:])
 
     async def query(self, b: int) -> None:
-        assert await self.sent() == NativeBlockQuery(TEST_PATH.address, b).request(
+        assert await self.sent() == Tn4BlockQuery(TEST_PATH.address, b).request(
             _HOST,
         )
         self.ack()
@@ -443,7 +443,7 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
                     TEST_PATH.address,
                     change,
                     source=_HOST,
-                    expected_identity=NativeIdentity(_LEGACY_FAN, None, 1, None),
+                    expected_identity=DeviceIdentity(_LEGACY_FAN, None, 1, None),
                     preview=preview,
                 ),
             )
@@ -467,7 +467,7 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
             assert result.proposed.payload[4:] == expected and self.tx.empty()
 
     async def test_route_edit_requires_fresh_identity_fields(self) -> None:
-        expected = NativeIdentity(_MODERN, 1222, 1, None)
+        expected = DeviceIdentity(_MODERN, 1222, 1, None)
         for ident in (
             identity(_MODERN),  # No J number.
             _report(0, "3f 8e9a01 0000 01"),  # Explicit corrupt J number.
@@ -485,7 +485,7 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
             )
             await self.query(0)
             self.rx(ident)
-            with self.assertRaises(NativeIdentityMismatchError):
+            with self.assertRaises(DeviceIdentityMismatchError):
                 await task
             assert self.tx.empty()
 

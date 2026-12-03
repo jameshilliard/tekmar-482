@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from typing import TYPE_CHECKING
 
-from tekmar_tn4 import NativePath, NativeState, NetworkFault, SensorCircuit
+from tekmar_tn4 import NetworkFault, SensorCircuit, Tn4Path, Tn4State
 from tekmar_tn4.cli import build_parser
 from tekmar_tn4.cli_native_watch import watch_all_from_args
 from tekmar_tn4.decoding import decode_network_error, decoded_to_dict
@@ -11,14 +11,14 @@ from tekmar_tn4.raw import CaptureGap, InvalidCapture, RawDispatcher
 from .native_fixtures import TEST_PATH, extended_rx, frame, identity
 
 if TYPE_CHECKING:
-    from tekmar_tn4.packet import Packet
+    from tekmar_tn4.protocol.packet import Packet
 
-_MASTER = NativePath(0, TEST_PATH.subnet, 0)
+_MASTER = Tn4Path(0, TEST_PATH.subnet, 0)
 
 
 class FaultStateTests(unittest.TestCase):
     def test_sources_repeats_extensions_and_explicit_clear(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         sample = bytes.fromhex("8fe1 aa")
         assert state.fault_report(TEST_PATH) is None
         assert state.observe(frame(0x3D7, sample, stamp=0xFFFFFFFA)) == (TEST_PATH,)
@@ -43,14 +43,14 @@ class FaultStateTests(unittest.TestCase):
         assert not state.fault_reports
 
     def test_identity_replacement_and_address_move_forget_the_source(self) -> None:
-        state = NativeState([TEST_PATH])
+        state = Tn4State([TEST_PATH])
         state.observe(identity())
         sample = frame(0x3D7, bytes.fromhex("0988"))
         assert state.observe(sample) == (TEST_PATH,)
         state.observe(identity(number=101901))
         assert state.fault_report(TEST_PATH) is None
         state.observe(sample)
-        moved = NativePath(TEST_PATH.port, TEST_PATH.subnet, 3)
+        moved = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 3)
         state.observe(
             frame(0x3E7, bytes([TEST_PATH.subnet, TEST_PATH.node | 32]), moved),
         )
@@ -65,7 +65,7 @@ class FaultWatchTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         stream = RawDispatcher(tx.put, 32)
         await self.enterAsyncContext(stream.receiving(idle.get))
-        new = NativePath(TEST_PATH.port, TEST_PATH.subnet, 3)
+        new = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 3)
         for f in (
             frame(0x3D7, bytes.fromhex("0988")),
             frame(0x3D7, bytes.fromhex("0988"), stamp=5),

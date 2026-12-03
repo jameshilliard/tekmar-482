@@ -1,27 +1,31 @@
-"""Native tN4 addressing, messages and addressed block operations."""
+"""tN4 bus addressing, messages and addressed block operations."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import time
 from enum import IntFlag
+from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
-from .constants import TN4_PORTS
-from .native_payloads import (
+from tekmar_tn4.constants import TN4_PORTS
+from tekmar_tn4.units import celsius_to_degh, degh_to_celsius
+
+from .payloads import (
     BLOCK_SELECTORS,
     H_UNAVAILABLE,
     MESSAGE_NAMES,
     SNOW_SLAB_TARGETS,
     SnowmeltBlock,
-    decode_payload,
+    decode_observation,
+    observation_fields,
 )
-from .native_payloads.climate import AIR_GROUP_CONFIG, AirGroupConfiguration
-from .native_payloads.codec import Reader, ShortPayloadError, require_type
-from .native_payloads.faults import NETWORK_ERROR, NetworkFault
-from .native_payloads.io import IO_CHANGE, IO_DISCOVERY, IO_REPLY, IoReport
-from .native_payloads.line import (
+from .payloads.climate import AIR_GROUP_CONFIG, AirGroupConfiguration
+from .payloads.codec import Reader, ShortPayloadError, require_type
+from .payloads.faults import NETWORK_ERROR, NetworkFault
+from .payloads.io import IO_CHANGE, IO_DISCOVERY, IO_REPLY, IoReport
+from .payloads.line import (
     CLOCK_REPORT,
     GROUP_REPORT,
     GROUP_UPDATE,
@@ -32,34 +36,43 @@ from .native_payloads.line import (
     group_command,
     line_report,
 )
-from .native_payloads.plant import (
+from .payloads.observations import (
+    BLOCK_REPORT,
+    AmbiguousBlock,
+    BlockReportHeader,
+    BlockSlots,
+    HumidityObservation,
+    IdentityBlock,
+    Tn4Observation,
+    TruncatedPayload,
+)
+from .payloads.plant import (
     MIXING_UPDATE,
     PLANT_OUTPUT,
     MixingUpdate,
     PlantOutput,
 )
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
-from .native_payloads.scenes import SCENE_REPORT, NativeScene, SceneReport
-from .native_payloads.schedules import (
+from .payloads.scenes import SCENE_REPORT, NativeScene, SceneReport
+from .payloads.schedules import (
     SCHEDULE_STATUS,
     ScheduleEvent,
     ScheduleProfile,
     ScheduleStatus,
 )
-from .native_payloads.service import (
+from .payloads.service import (
     CALIBRATION_MODE,
     CYCLE_LENGTH_REQUEST,
     NETWORK_TEST_MODE,
     NETWORK_TEST_TIME,
 )
-from .native_payloads.setpoint import SETPOINT_STATUS, SetpointStatus
-from .native_payloads.snowmelt import (
+from .payloads.setpoint import SETPOINT_STATUS, SetpointStatus
+from .payloads.snowmelt import (
     SNOW_BROADCAST_DESTINATION,
     SNOW_BROADCAST_KEYS,
     SNOW_REPORT,
     SnowmeltReport,
 )
-from .native_payloads.thermostat import (
+from .payloads.thermostat import (
     FAN_STATUS,
     HUMIDITY_STATUS,
     SLAB_STATUS,
@@ -67,17 +80,17 @@ from .native_payloads.thermostat import (
     HumidityStatus,
     SlabStatus,
 )
-from .native_payloads.water import StageCommand, StageSelection
-from .units import celsius_to_degh, degh_to_celsius
+from .payloads.water import StageCommand, StageSelection
+from .queries import NativeStatusQuery, StatusRequest
 
-NATIVE_MESSAGE_NAMES = MappingProxyType(MESSAGE_NAMES)
+TN4_MESSAGE_NAMES = MappingProxyType(MESSAGE_NAMES)
 
 if TYPE_CHECKING:
     from calendar import Day
     from collections.abc import Callable
     from datetime import datetime
 
-    from .native_payloads.line import LineValue
+    from .payloads.line import LineValue
 
 _HEADER = 4
 _MAX_PAYLOAD = 63
@@ -86,7 +99,6 @@ _BLOCK_REQUEST_PREFIX = 7
 _BLOCK_UPDATE_PREFIX = 4
 _REQUEST = 0x2D7
 _UPDATE = 0x2DF
-_REPORT = 0x2E7
 _BLOCK_HEADER = 3
 _WORD_MASK = 0b11
 _SINGLE = 0x10
@@ -104,7 +116,7 @@ def _uint(value: int, width: int) -> int:
 
 
 @dataclass(frozen=True, slots=True)
-class NativeAddress:
+class Tn4Address:
     """Subnet and six-bit wire node, not the decimal tRPC device address."""
 
     subnet: int
@@ -138,7 +150,7 @@ class NativeAddress:
 
 
 @dataclass(frozen=True, slots=True)
-class NativeTargets:
+class Tn4Targets:
     """A block request can address any subset of nodes 1..31 on one subnet."""
 
     subnet: int
@@ -160,30 +172,10 @@ def native_body_size(body: bytes) -> int:
     return _HEADER + (body[_HEADER - 1] & _MAX_PAYLOAD if len(body) >= _HEADER else 0)
 
 
-type BlockKey = tuple[int, int | None]
-
-
-@dataclass(frozen=True, slots=True)
-class BlockReportHeader:
-    """Addressed report identity; an indexed report may omit its selector."""
-
-    block_id: int
-    support_mask: int
-    selector: int | None
-
-    @property
-    def key(self) -> BlockKey:
-        return self.block_id, self.selector
-
-    @property
-    def identifiable(self) -> bool:
-        return self.selector is not None or self.block_id not in BLOCK_SELECTORS
-
-
-@dataclass(frozen=True, slots=True)
-class NativeMessage:
+@dataclass(frozen=True)
+class Tn4Message:
     message_id: int
-    source: NativeAddress
+    source: Tn4Address
     payload: bytes
     priority: int = 1
 
@@ -210,13 +202,13 @@ class NativeMessage:
             raise ValueError(msg)
         return cls(
             header >> 20 & 1023,
-            NativeAddress(header >> 12 & 255, header >> 6 & 63),
+            Tn4Address(header >> 12 & 255, header >> 6 & 63),
             body[_HEADER:],
             header >> 30,
         )
 
     @classmethod
-    def request_status(cls, query: NativeStatusQuery, *, source: NativeAddress) -> Self:
+    def request_status(cls, query: NativeStatusQuery, *, source: Tn4Address) -> Self:
         """Build a read-only status request at the 483 gateway's native priority."""
         return cls(query.kind, source, query.payload, priority=0)
 
@@ -226,7 +218,7 @@ class NativeMessage:
         command: StageCommand,
         selection: StageSelection,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int,
     ) -> Self:
         """Build one native stage command without sending it or assuming a response."""
@@ -238,7 +230,7 @@ class NativeMessage:
         cls,
         mode: int,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int,
     ) -> Self:
         """Encode the reported wire mode value; do not assume a device supports it."""
@@ -250,7 +242,7 @@ class NativeMessage:
         air_group_id: int,
         requested_length_raw: int,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int,
     ) -> Self:
         """Build a cycle request with an air-group ID, not a destination node."""
@@ -263,7 +255,7 @@ class NativeMessage:
         mode: int,
         expected_duration_raw: int,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int,
     ) -> Self:
         """Build a network test frame with the original duration word."""
@@ -278,7 +270,7 @@ class NativeMessage:
         cls,
         additional_time_raw: int,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int,
     ) -> Self:
         """Build a network test extension using the wire time word."""
@@ -289,7 +281,7 @@ class NativeMessage:
     def mixing_module_update(
         cls,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int,
         output_mode: int,
         cooling_logic: bool,
@@ -309,13 +301,13 @@ class NativeMessage:
         return cls(MIXING_UPDATE, source, payload, priority)
 
     @classmethod
-    def scene_report(cls, scene: NativeScene, *, source: NativeAddress) -> Self:
+    def scene_report(cls, scene: NativeScene, *, source: Tn4Address) -> Self:
         """Announce a scene to one line at the 483's priority and duration."""
         require_type(scene, NativeScene)
         return cls(SCENE_REPORT, source, scene.payload(), priority=0)
 
     @classmethod
-    def request_clock(cls, *, source: NativeAddress) -> Self:
+    def request_clock(cls, *, source: Tn4Address) -> Self:
         """Ask for a native clock report on one line, not for a gateway clock."""
         return cls.request_status(NativeStatusQuery(StatusRequest.CLOCK), source=source)
 
@@ -324,7 +316,7 @@ class NativeMessage:
         cls,
         value: datetime,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         dst: bool | None = None,
         dst_mode: int | None = None,
         priority: int = 1,
@@ -339,7 +331,7 @@ class NativeMessage:
         group_id: int,
         *,
         enabled: bool,
-        source: NativeAddress,
+        source: Tn4Address,
         priority: int = 1,
     ) -> Self:
         """Build a native group update for a single Raw port; no destination node."""
@@ -355,7 +347,7 @@ class NativeMessage:
         cls,
         adjustment: ZoneSyncAdjustment,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
     ) -> Self:
         """Announce all three zone settings in the 483 test-settings layout."""
         return cls(ZONE_ADJUSTMENT, source, adjustment.payload, priority=0)
@@ -364,7 +356,7 @@ class NativeMessage:
     def request_snowmelt_status(
         cls,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         zone_type: int,
         zone_id: int,
         keys: bytes,
@@ -379,7 +371,7 @@ class NativeMessage:
         )
 
     @classmethod
-    def request_snowmelt_broadcast(cls, *, source: NativeAddress) -> Self:
+    def request_snowmelt_broadcast(cls, *, source: Tn4Address) -> Self:
         """Build the 486's read-only all-zone 17F request for a Raw stream.
 
         Replies may come from multiple peers; the single-peer status collector
@@ -398,8 +390,8 @@ class NativeMessage:
         cls,
         block_id: int,
         *,
-        source: NativeAddress,
-        target: NativeAddress | NativeTargets,
+        source: Tn4Address,
+        target: Tn4Address | Tn4Targets,
         argument: int | None = None,
     ) -> Self:
         payload = (
@@ -417,8 +409,8 @@ class NativeMessage:
         block_id: int,
         data: bytes,
         *,
-        source: NativeAddress,
-        target: NativeAddress,
+        source: Tn4Address,
+        target: Tn4Address,
     ) -> Self:
         destination = bytes((target.subnet, target.block_node))
         block = _uint(block_id, 16).to_bytes(2, "little")
@@ -440,41 +432,57 @@ class NativeMessage:
             return None
 
     @property
-    def destination_nodes(self) -> tuple[NativeAddress, ...] | None:
+    def destination_nodes(self) -> tuple[Tn4Address, ...] | None:
         """Explicit native node targets in wire order, or None if not established."""
         data = self.payload
         if self.message_id == _REQUEST and len(data) >= _BLOCK_REQUEST_PREFIX:
             mask = int.from_bytes(data[3:_BLOCK_REQUEST_PREFIX], "little")
             return tuple(
-                NativeAddress(data[2], i + 1)
+                Tn4Address(data[2], i + 1)
                 for i in range(_BLOCK_NODE_MASK)
                 if mask & (1 << i)
             )
         if self.message_id == _UPDATE and len(data) >= _BLOCK_UPDATE_PREFIX:
             node = data[1] & _BLOCK_NODE_MASK
-            return (NativeAddress(data[0], node),) if node else None
+            return (Tn4Address(data[0], node),) if node else None
         if (selection := self.stage_selection) is not None:
-            return tuple(NativeAddress(selection.subnet, n) for n in selection.nodes)
+            return tuple(Tn4Address(selection.subnet, n) for n in selection.nodes)
         return None
 
     @property
     def decoded(self) -> dict[str, str | int | float]:
-        return decode_payload(self.message_id, self.payload)
+        return observation_fields(self.observation)
+
+    @cached_property
+    def observation(self) -> Tn4Observation:
+        """Decode on first use; capture and forwarding need only the original bytes."""
+        return decode_observation(self.message_id, self.payload)
 
     @property
     def block_report(self) -> BlockReportHeader | None:
-        data = self.payload
-        if self.message_id != _REPORT or len(data) < _BLOCK_HEADER:
+        if self.message_id != BLOCK_REPORT:
             return None
-        block = int.from_bytes(data[:2], "little")
-        support = data[2]
-        spec = BLOCK_SELECTORS.get(block)
-        selector = (
-            data[_BLOCK_HEADER] & spec.mask
-            if spec is not None and support & 1 and len(data) > _BLOCK_HEADER
-            else None
-        )
-        return BlockReportHeader(block, support, selector)
+        value = self.observation
+        if isinstance(value, IdentityBlock):
+            return value.slots.header
+        if isinstance(value, (BlockSlots, AmbiguousBlock, TruncatedPayload)):
+            return value.header
+        return None
+
+    @property
+    def identity_block(self) -> IdentityBlock | None:
+        value = self.observation
+        return value if isinstance(value, IdentityBlock) else None
+
+    @property
+    def block_slots(self) -> BlockSlots | None:
+        """Only unambiguous, fully received slot data is usable for state."""
+        if self.message_id != BLOCK_REPORT:
+            return None
+        value = self.observation
+        if isinstance(value, IdentityBlock):
+            return value.slots
+        return value if isinstance(value, BlockSlots) else None
 
 
 class RxFlag(IntFlag):
@@ -484,7 +492,7 @@ class RxFlag(IntFlag):
 
 
 @dataclass(frozen=True, slots=True)
-class NativeFrame:
+class Tn4Frame:
     port: int
     timestamp_ms: int
     body: bytes
@@ -492,10 +500,10 @@ class NativeFrame:
     capture_index: int = field(default=0, kw_only=True, compare=False, repr=False)
     # Base captures and synthesized frames do not carry these observations.
     rx_flags: RxFlag | None = field(default=None, kw_only=True, compare=False)
-    message: NativeMessage = field(init=False, repr=False, compare=False)
+    message: Tn4Message = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "message", NativeMessage.from_bytes(self.body))
+        object.__setattr__(self, "message", Tn4Message.from_bytes(self.body))
 
     @property
     def usable_for_state(self) -> bool:
@@ -581,14 +589,15 @@ class NativeFrame:
 
     @property
     def thermostat_output(self) -> FanDuctStatus | SlabStatus | HumidityStatus | None:
+        if self.message_id == HUMIDITY_STATUS:
+            value = self.message.observation
+            return value.status if isinstance(value, HumidityObservation) else None
         r = Reader(self.message.payload)
         try:
             if self.message_id == FAN_STATUS:
                 return FanDuctStatus.read(r)
             if self.message_id == SLAB_STATUS:
                 return SlabStatus.read(r)
-            if self.message_id == HUMIDITY_STATUS:
-                return HumidityStatus.read(r)
         except ShortPayloadError:
             return None
         return None
@@ -605,10 +614,10 @@ class NativeFrame:
 
 
 @dataclass(frozen=True, slots=True)
-class NativeBlockQuery:
+class Tn4BlockQuery:
     """An addressed read with a known selector layout, independent of the host port."""
 
-    target: NativeAddress | NativeTargets
+    target: Tn4Address | Tn4Targets
     block_id: int
     selector: int | None = None
 
@@ -624,15 +633,15 @@ class NativeBlockQuery:
             msg = f"block {self.block_id:#x} requires {spec.field} in 0..{spec.mask}"
             raise ValueError(msg)
 
-    def request(self, source: NativeAddress) -> NativeMessage:
-        return NativeMessage.request_block(
+    def request(self, source: Tn4Address) -> Tn4Message:
+        return Tn4Message.request_block(
             self.block_id,
             source=source,
             target=self.target,
             argument=self.selector or 0,
         )
 
-    def request_compact(self, source: NativeAddress) -> NativeMessage:
+    def request_compact(self, source: Tn4Address) -> Tn4Message:
         """Build a 486-style poll; only verified short selector layouts are allowed."""
         if self.selector is None:
             tail = b"\x00"
@@ -641,14 +650,14 @@ class NativeBlockQuery:
         else:
             msg = f"no verified compact selector for block {self.block_id:#x}"
             raise ValueError(msg)
-        prefix = NativeMessage.request_block(
+        prefix = Tn4Message.request_block(
             self.block_id,
             source=source,
             target=self.target,
         )
         return replace(prefix, payload=prefix.payload + tail)
 
-    def matches(self, message: NativeMessage) -> bool:
+    def matches(self, message: Tn4Message) -> bool:
         """Match the reporting node and payload; the stream checks the physical port."""
         report = message.block_report
         node = message.source.node & 31
@@ -660,8 +669,7 @@ class NativeBlockQuery:
             or not (self.target.request_mask() & (1 << (node - 1)))
         ):
             return False
-        decoded = message.decoded
-        if "truncated" in decoded or decoded.get("block_layout") == "ambiguous":
+        if not isinstance(message.observation, (BlockSlots, IdentityBlock)):
             return False
         return self.selector is None or report.selector == self.selector
 
@@ -671,7 +679,7 @@ class SnowmeltSetpoint:
     """One complete native slab target report; changing it does not enable a group."""
 
     port: int
-    target: NativeAddress
+    target: Tn4Address
     block: SnowmeltBlock
     raw: int
 
@@ -683,10 +691,10 @@ class SnowmeltSetpoint:
         _uint(self.raw, 16)
 
     @classmethod
-    def from_frame(cls, frame: NativeFrame) -> Self:
+    def from_frame(cls, frame: Tn4Frame) -> Self:
         data = frame.message.payload
         if (
-            frame.message_id != _REPORT
+            frame.message_id != BLOCK_REPORT
             or len(data) != _BLOCK_HEADER + 2
             or data[2] != _WORD_MASK
         ):
@@ -738,9 +746,9 @@ class SnowmeltSetpoint:
         self,
         value: float | None,
         *,
-        source: NativeAddress,
-    ) -> NativeMessage:
-        return NativeMessage.update_block(
+        source: Tn4Address,
+    ) -> Tn4Message:
+        return Tn4Message.update_block(
             self.block,
             self.encode_celsius(value).to_bytes(2, "little"),
             source=source,
@@ -777,7 +785,7 @@ class WeeklyEvent:
     """One complete reported weekly event block, not a whole device schedule."""
 
     port: int
-    target: NativeAddress
+    target: Tn4Address
     event: ScheduleEvent
     days: bytes
     selector: int | None = None
@@ -794,14 +802,14 @@ class WeeklyEvent:
     @classmethod
     def from_frame(
         cls,
-        frame: NativeFrame,
+        frame: Tn4Frame,
         *,
         profile: ScheduleProfile = _UNIDENTIFIED_SCHEDULE,
     ) -> Self:
         message = frame.message
         block = int.from_bytes(message.payload[:2], "little")
         multi = block in range(_MULTI, _MULTI + len(ScheduleEvent))
-        if message.message_id != _REPORT or not (
+        if message.message_id != BLOCK_REPORT or not (
             multi or block in range(_SINGLE, _SINGLE + len(ScheduleEvent))
         ):
             msg = "expected a weekly event block report"
@@ -832,20 +840,20 @@ class WeeklyEvent:
         days[day] = schedule_slot(value)
         return replace(self, days=bytes(days))
 
-    def request(self, source: NativeAddress) -> NativeMessage:
-        return NativeMessage.request_block(
+    def request(self, source: Tn4Address) -> Tn4Message:
+        return Tn4Message.request_block(
             self.block_id,
             source=source,
             target=self.target,
             argument=None if self.selector is None else self.selector & 7,
         )
 
-    def update(self, source: NativeAddress) -> NativeMessage:
+    def update(self, source: Tn4Address) -> Tn4Message:
         prefix = b"" if self.selector is None else bytes([self.selector])
         wire = bytearray(_DAYS)
         for day, raw in enumerate(self.days):
             wire[self.profile.wire_day(self.block_id, day)] = raw
-        return NativeMessage.update_block(
+        return Tn4Message.update_block(
             self.block_id,
             prefix + bytes(wire),
             source=source,

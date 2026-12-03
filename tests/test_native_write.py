@@ -3,26 +3,26 @@ import unittest
 
 from tekmar_tn4 import (
     FailureReason,
-    NativeAddress,
-    NativeBlockQuery,
     NativeField,
-    NativeMessage,
-    NativeTargets,
     NativeTransmitError,
     NativeWriteResult,
     NativeWriteStatus,
     Packet,
     ProtocolError,
     RejectReason,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Message,
+    Tn4Targets,
     TxResult,
     TxStatus,
     WritableBlock,
 )
 from tekmar_tn4.raw import RawDispatcher
 
-_PEER = NativeAddress(0x12, 3)
-_HOST = NativeAddress(0, 0)
-_QUERY = NativeBlockQuery(_PEER, WritableBlock.HEATING_SETPOINTS)
+_PEER = Tn4Address(0x12, 3)
+_HOST = Tn4Address(0, 0)
+_QUERY = Tn4BlockQuery(_PEER, WritableBlock.HEATING_SETPOINTS)
 _BODY = bytes.fromhex("2122232425")
 _PATCHED = bytes.fromhex("3122232425")
 
@@ -56,7 +56,7 @@ class NativeWriteTests(unittest.IsolatedAsyncioTestCase):
         self.stream.feed(Packet(1, bytes([2, port, *status])))
 
     def report(self, body: bytes, *, support: int = 31, port: int = 1) -> None:
-        msg = NativeMessage(0x2E7, _PEER, bytes([5, 0, support]) + body)
+        msg = Tn4Message(0x2E7, _PEER, bytes([5, 0, support]) + body)
         self.stream.feed(
             Packet(1, bytes([0, port, 7, 0, 0, 0]) + msg.to_bytes() + bytes(1)),
         )
@@ -74,7 +74,7 @@ class NativeWriteTests(unittest.IsolatedAsyncioTestCase):
         self.report(body, support=support)
 
     async def expect_update(self, body: bytes = _PATCHED) -> None:
-        expected = NativeMessage.update_block(5, body, source=_HOST, target=_PEER)
+        expected = Tn4Message.update_block(5, body, source=_HOST, target=_PEER)
         async with asyncio.timeout(2):
             assert await self.tx.get() == bytes([0, 1]) + bytes(4) + expected.to_bytes()
 
@@ -82,8 +82,8 @@ class NativeWriteTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         for query, field in (
-            (NativeBlockQuery(_PEER, 0x15), NativeField.WAKE),
-            (NativeBlockQuery(NativeTargets(0x12, 3), 5), NativeField.WAKE),
+            (Tn4BlockQuery(_PEER, 0x15), NativeField.WAKE),
+            (Tn4BlockQuery(Tn4Targets(0x12, 3), 5), NativeField.WAKE),
             (_QUERY, NativeField.HOURS),
         ):
             with self.subTest(query=query, field=field), self.assertRaises(ValueError):

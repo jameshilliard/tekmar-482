@@ -11,15 +11,15 @@ from tekmar_tn4 import (
     ErrorReporting,
     ErrorSource,
     GatewayErrorCounter,
-    NativeFrame,
     Packet,
     ProtocolError,
     TekmarTn4Client,
+    Tn4Frame,
     TxResult,
     TxStatus,
 )
 from tekmar_tn4.cli import build_parser, run
-from tekmar_tn4.tpck import serialize
+from tekmar_tn4.protocol.tpck import serialize
 
 from .test_bridge import listen, management
 from .test_management import Script
@@ -223,7 +223,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
                 stream.error_reporting.watch([ErrorSource.PORT_1]) as events,
             ):
                 assert await stream.send(1, body) == TxResult(1, TxStatus.ACK)
-                assert await stream.read() == NativeFrame(0, 0, body)
+                assert await stream.read() == Tn4Frame(0, 0, body)
                 assert (await anext(events)).count == (1 << 32) + 1
 
     async def test_cli_attaches_to_raw_without_selecting_mode_or_setting_acks(

@@ -13,10 +13,6 @@ from tekmar_tn4 import (
     BridgeManagement,
     CaptureGap,
     ConnectionClosedError,
-    NativeAddress,
-    NativeBlockQuery,
-    NativeFrame,
-    NativePath,
     NativePortBusyError,
     NativeStatusQuery,
     NormalPeerCapture,
@@ -26,6 +22,10 @@ from tekmar_tn4 import (
     StatusRequest,
     TekmarTn4Client,
     ThermostatMode,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Path,
     watch_climate,
     watch_native,
 )
@@ -36,7 +36,7 @@ from .test_normal_block import Wire
 from .test_peer_capture import restore, start, trace
 
 if TYPE_CHECKING:
-    from tekmar_tn4 import NativeState
+    from tekmar_tn4 import Tn4State
 
 _CAP = "0101f04b54"
 _SUPPORT = "0401f04b54070005bf2e"  # Ordered active reads without subnet discovery.
@@ -45,11 +45,11 @@ _MODE = "03354000000003000000"
 _PLANT = 104103
 
 
-def record(peer: NativeFrame) -> Packet:
+def record(peer: Tn4Frame) -> Packet:
     return trace("00 03 01000000 " + peer.body.hex() + " 01")
 
 
-def end(wire: Wire, peer: NativeFrame) -> None:
+def end(wire: Wire, peer: Tn4Frame) -> None:
     wire.feed("020ff04b54 030000 01000000 " + peer.body.hex())
 
 
@@ -67,7 +67,7 @@ async def admit_read(wire: Wire, keys: set[tuple[int, int]]) -> tuple[int, int]:
     return port, block_id
 
 
-def plant_report(wire: Wire, f: NativeFrame, *, traced: bool = True) -> None:
+def plant_report(wire: Wire, f: Tn4Frame, *, traced: bool = True) -> None:
     if traced:
         wire.queue_packet(trace(f"00 {f.port:02x} 01000000 {f.body.hex()} 01"))
     wire.feed(f"020ff04b54 {f.port:02x}0000 01000000 " + f.body.hex())
@@ -138,7 +138,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_plant_probe_does_not_overtake_a_queued_mode_read(self) -> None:
         wire = Wire()
-        plant = NativePath(3, 0x56, 0)
+        plant = Tn4Path(3, 0x56, 0)
         mode = block(3, bytes.fromhex("0101"))
 
         async def gateway() -> None:
@@ -184,7 +184,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
         wire = Wire()
         room_samples: set[int | None] = set()
 
-        def observe(path: NativePath, state: NativeState) -> None:
+        def observe(path: Tn4Path, state: Tn4State) -> None:
             climate = state.climate(path)
             if climate is not None and climate.sensors.room is not None:
                 room_samples.add(climate.sensors.room.average_raw)
@@ -234,11 +234,11 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         wire = Wire()
-        other = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
-        moved = NativePath(3, TEST_PATH.subnet, 8)
+        other = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
+        moved = Tn4Path(3, TEST_PATH.subnet, 8)
         product = 200003  # An identified product without a known configuration profile.
 
-        def announce(f: NativeFrame) -> None:
+        def announce(f: Tn4Frame) -> None:
             wire.queue_packet(trace(f"00 {f.port:02x} 01000000 {f.body.hex()} 01"))
 
         async def gateway() -> None:
@@ -248,9 +248,9 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             )  # Capture includes a port the watcher does not select.
             await wire.expect(_CAP)
             wire.feed(_SUPPORT)
-            announce(frame(0x3FF, b"", NativePath(1, TEST_PATH.subnet, 7)))
-            announce(frame(0x3FF, b"", NativePath(2, TEST_PATH.subnet, 0)))
-            announce(frame(0x17E, b"\x09\x01", NativePath(3, TEST_PATH.subnet, 5)))
+            announce(frame(0x3FF, b"", Tn4Path(1, TEST_PATH.subnet, 7)))
+            announce(frame(0x3FF, b"", Tn4Path(2, TEST_PATH.subnet, 0)))
+            announce(frame(0x17E, b"\x09\x01", Tn4Path(3, TEST_PATH.subnet, 5)))
             announce(frame(0x3FF, b"\x35", TEST_PATH))
             announce(frame(0x3FF, b"\x35", other))
             announce(frame(0x3FF, b"\x35", TEST_PATH))
@@ -270,7 +270,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([1, 2, 3]) as link:
                 result = await watch_native(link, ports=[2, 3], duration=0.23)
-        assert result.state.paths == (NativePath(2, TEST_PATH.subnet, 0), other, moved)
+        assert result.state.paths == (Tn4Path(2, TEST_PATH.subnet, 0), other, moved)
         assert result.state.identity(TEST_PATH) is None
         assert result.state.identity(other) == result.state.identity(moved) is not None
         assert {
@@ -286,7 +286,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
         expired = asyncio.Event()
         events: list[int | None] = []
 
-        def changed(path: NativePath, state: NativeState) -> None:
+        def changed(path: Tn4Path, state: Tn4State) -> None:
             assert path == TEST_PATH and state.dropped == 0
             if (product := state.identity(path)) is not None:
                 events.append(product.product_number)
@@ -321,7 +321,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
                 waiting = asyncio.create_task(
                     manager.read_block_group(
                         3,
-                        NativeBlockQuery(TEST_PATH.address, 0),
+                        Tn4BlockQuery(TEST_PATH.address, 0),
                         wait_for_edits=True,
                     ),
                 )
@@ -357,7 +357,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
         peers.finish()
         with self.assertRaises(ConnectionClosedError):
             await closed
-        assert isinstance(await peers.read(), NativeFrame)
+        assert isinstance(await peers.read(), Tn4Frame)
         await peers.wait_consumed()
 
     async def test_normal_mode_read_accepts_only_current_path_after_trace(self) -> None:
@@ -367,8 +367,8 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_port_gap_retires_only_that_ports_in_flight_reads(self) -> None:
         wire = Wire()
-        paths = {p: NativePath(p, TEST_PATH.subnet, TEST_PATH.node) for p in (2, 3)}
-        changes: list[tuple[NativePath, bool]] = []
+        paths = {p: Tn4Path(p, TEST_PATH.subnet, TEST_PATH.node) for p in (2, 3)}
+        changes: list[tuple[Tn4Path, bool]] = []
 
         async def gateway() -> None:
             await start(wire, "0c")
@@ -432,7 +432,7 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             if change == "gap":
                 wire.queue_packet(trace("05 08 0100000000000000"))
             elif change == "move":
-                move = frame(0x3E7, bytes.fromhex("3507"), NativePath(3, 0x35, 8))
+                move = frame(0x3E7, bytes.fromhex("3507"), Tn4Path(3, 0x35, 8))
                 wire.queue_packet(record(move))
             end(wire, heat)
             if change != "none":
@@ -471,9 +471,9 @@ class NormalWatchTests(unittest.IsolatedAsyncioTestCase):
             tasks.create_task(gateway())
             async with BridgeManagement(client).native_session([3]) as link:
                 with self.assertRaisesRegex(ValueError, "gateway source"):
-                    await watch_climate(link, [TEST_PATH], source=NativeAddress(1, 1))
+                    await watch_climate(link, [TEST_PATH], source=Tn4Address(1, 1))
                 with self.assertRaisesRegex(ValueError, "captured ports"):
-                    await watch_climate(link, [NativePath(1, 3, 5)])
+                    await watch_climate(link, [Tn4Path(1, 3, 5)])
                 with self.assertRaisesRegex(ProtocolError, "ordered native results"):
                     await watch_climate(link, [TEST_PATH])
             with self.assertRaises(ConnectionClosedError):

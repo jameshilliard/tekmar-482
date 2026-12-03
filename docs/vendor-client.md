@@ -169,10 +169,10 @@ applied it. A rejection raises `ProtocolError`; timeout returns `None`.
 There is no Normal-mode clock read or report. Discovery and dumps do not
 manufacture a live clock from the last accepted write.
 
-In Raw mode, `NativeMessage.request_clock(source=...)` builds a native 317
+In Raw mode, `Tn4Message.request_clock(source=...)` builds a native 317
 for one line. Listen for 31F frames and use the frame's port and source to
 identify the responding clock; a link ACK is not a clock reading.
-`NativeMessage.clock_report(value, source=...)` builds the five-byte 482
+`Tn4Message.clock_report(value, source=...)` builds the five-byte 482
 payload. Supply **local civil time**: the encoder subtracts a daylight
 hour before encoding the date, weekday and hour. A timezone-aware value
 can supply the DST adjustment; use `dst=True` for an explicitly daylight

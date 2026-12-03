@@ -7,36 +7,36 @@ from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING
 
-from .native import NativeBlockQuery, NativeMessage, SnowmeltSetpoint
-from .native_identity import NativeIdentity
-from .native_payloads.codec import require_type
-from .native_payloads.layouts import SNOW_SLAB_TARGETS
-from .native_payloads.layouts import SnowmeltBlock as Block
-from .native_payloads.line import GROUP_IDS
-from .native_payloads.queries import NativeStatusQuery
-from .native_payloads.snowmelt import (
-    SnowmeltApplication,
-    SnowmeltOperatingState,
-    SnowmeltRole,
-)
-from .native_payloads.snowmelt import (
-    SnowmeltKey as Key,
-)
-from .native_payloads.writes import BlockPatch, NativeField
+from .devices.identity import DeviceIdentity
 from .native_snowmelt import (
     SNOW_GROUP_BLOCKS,
     SNOW_GROUP_KEYS,
     SnowmeltConfiguration,
     SnowmeltGroups,
 )
+from .protocol.tn4.message import SnowmeltSetpoint, Tn4BlockQuery, Tn4Message
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.layouts import SNOW_SLAB_TARGETS
+from .protocol.tn4.payloads.layouts import SnowmeltBlock as Block
+from .protocol.tn4.payloads.line import GROUP_IDS
+from .protocol.tn4.payloads.snowmelt import (
+    SnowmeltApplication,
+    SnowmeltOperatingState,
+    SnowmeltRole,
+)
+from .protocol.tn4.payloads.snowmelt import (
+    SnowmeltKey as Key,
+)
+from .protocol.tn4.payloads.writes import BlockPatch, NativeField
+from .protocol.tn4.queries import NativeStatusQuery
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from .native import NativeAddress, NativeFrame
-    from .native_payloads.snowmelt import SnowmeltAddress
     from .native_status import NativeStatusBatch
     from .native_write import NativeBlockEditor, NativeWriteResult
+    from .protocol.tn4.message import Tn4Address, Tn4Frame
+    from .protocol.tn4.payloads.snowmelt import SnowmeltAddress
     from .raw import TxResult
 
 
@@ -93,7 +93,7 @@ class SnowmeltGroupResult:
     enabled: bool
     group: int
     zone: int
-    message: NativeMessage
+    message: Tn4Message
     tx_result: TxResult | None = None
     readback: NativeStatusBatch | None = None
 
@@ -120,9 +120,9 @@ class SnowmeltGroupResult:
 
 async def _reported_application(
     editor: NativeBlockEditor,
-    target: NativeAddress,
-) -> tuple[NativeFrame, SnowmeltApplication]:
-    identity = NativeIdentity.from_report(await editor.identification(target))
+    target: Tn4Address,
+) -> tuple[Tn4Frame, SnowmeltApplication]:
+    identity = DeviceIdentity.from_report(await editor.identification(target))
     if (
         identity is None
         or not identity.product
@@ -131,7 +131,7 @@ async def _reported_application(
         msg = "operation requires an identified snowmelt control"
         raise ValueError(msg)
     frame = (
-        await editor.read(NativeBlockQuery(target, Block.APPLICATION_MODE))
+        await editor.read(Tn4BlockQuery(target, Block.APPLICATION_MODE))
     ).require_report()
     setup = SnowmeltConfiguration.from_blocks({(Block.APPLICATION_MODE, None): frame})
     if (app := setup.application) is None or not app.control_writes_supported:
@@ -143,7 +143,7 @@ async def _reported_application(
 async def _reported_groups(
     editor: NativeBlockEditor,
     read_status: Callable[[NativeStatusQuery], Awaitable[NativeStatusBatch]],
-    target: NativeAddress,
+    target: Tn4Address,
     address: SnowmeltAddress,
 ) -> SnowmeltGroups | None:
     status = await read_status(
@@ -162,9 +162,9 @@ async def _reported_groups(
 
     # A controller may not return both status keys. Read both blocks instead
     # of combining a partial status reply with a separate configuration read.
-    blocks: dict[tuple[int, int | None], NativeFrame] = {
+    blocks: dict[tuple[int, int | None], Tn4Frame] = {
         (block, None): (
-            await editor.read(NativeBlockQuery(target, block))
+            await editor.read(Tn4BlockQuery(target, block))
         ).require_report()
         for block in SNOW_GROUP_BLOCKS
     }
@@ -180,9 +180,9 @@ async def _reported_groups(
 
 async def apply_snowmelt_group(
     editor: NativeBlockEditor,
-    send: Callable[[NativeMessage], Awaitable[TxResult | None]],
+    send: Callable[[Tn4Message], Awaitable[TxResult | None]],
     read_status: Callable[[NativeStatusQuery], Awaitable[NativeStatusBatch]],
-    target: NativeAddress,
+    target: Tn4Address,
     operation: SnowmeltOperation,
     *,
     enabled: bool,
@@ -201,8 +201,8 @@ async def apply_snowmelt_group(
         msg = "invalid expected snowmelt zone"
         raise ValueError(msg)
 
-    async def read(block: int) -> NativeFrame:
-        return (await editor.read(NativeBlockQuery(target, block))).require_report()
+    async def read(block: int) -> Tn4Frame:
+        return (await editor.read(Tn4BlockQuery(target, block))).require_report()
 
     application, _ = await _reported_application(editor, target)
     zone = await read(Block.ZONE_ID)
@@ -230,7 +230,7 @@ async def apply_snowmelt_group(
             f"differs from expected group {expected_group}"
         )
         raise ValueError(msg)
-    message = NativeMessage.setpoint_group(
+    message = Tn4Message.setpoint_group(
         group,
         enabled=enabled,
         source=editor.source,
@@ -271,7 +271,7 @@ async def apply_snowmelt_group(
 
 async def edit_snowmelt_setpoint(
     editor: NativeBlockEditor,
-    target: NativeAddress,
+    target: Tn4Address,
     block: Block,
     celsius: float | None,
     *,
@@ -291,7 +291,7 @@ async def edit_snowmelt_setpoint(
         msg = "configured snowmelt application changed"
         raise ValueError(msg)
 
-    query = NativeBlockQuery(target, block)
+    query = Tn4BlockQuery(target, block)
     before = (await editor.read(query)).require_report()
     raw = SnowmeltSetpoint.from_frame(before).encode_celsius(celsius)
     patch = BlockPatch.from_fields(block, {NativeField.SLAB_TARGET: raw})

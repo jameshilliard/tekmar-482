@@ -12,7 +12,7 @@ from .constants import (
     ThaSetback,
     ThaValue,
 )
-from .native_payloads.faults import NetworkFault
+from .protocol.tn4.payloads.faults import NetworkFault
 from .units import celsius_to_fahrenheit, dege_to_celsius, degh_to_celsius
 
 if TYPE_CHECKING:

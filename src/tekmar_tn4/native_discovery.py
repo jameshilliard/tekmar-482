@@ -9,23 +9,23 @@ from typing import TYPE_CHECKING
 
 from ._capture import GatewayTraceGap
 from ._observation import capture_ports
+from .devices.identity import DeviceIdentity
 from .exceptions import ConnectionClosedError
-from .native import NativeAddress, NativeFrame, NativeMessage, NativeTargets
-from .native_identity import NativeIdentity
-from .native_payloads.water import MASTER_PRESENT
 from .normal_trace import NormalNativeSession, NormalPeerCapture
+from .protocol.tn4.message import Tn4Address, Tn4Frame, Tn4Message, Tn4Targets
+from .protocol.tn4.payloads.water import MASTER_PRESENT
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from .native_payloads.io import IoEndpoint
+    from .protocol.tn4.payloads.io import IoEndpoint
     from .raw import CaptureRecord, RawLink, TxResult
 
 _MOVE = 0x3E7
 _MOVE_HEADER = 2
 _NODE_BITS = 31
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +33,8 @@ class NativeDevice:
     """One observed receive path, retaining the latest wire node lock flag."""
 
     port: int
-    address: NativeAddress
-    identity: NativeIdentity | None = None
+    address: Tn4Address
+    identity: DeviceIdentity | None = None
     reported_blocks: frozenset[int] = frozenset()
     reported_selectors: frozenset[tuple[int, int]] = frozenset()
     io_endpoints: frozenset[IoEndpoint] = frozenset()
@@ -66,7 +66,7 @@ class NativeInventory:
                     if frame.affects(key[0]):
                         del routes[key]
             return None
-        if not isinstance(frame, NativeFrame) or not frame.usable_for_state:
+        if not isinstance(frame, Tn4Frame) or not frame.usable_for_state:
             return None
         node = frame.node & _NODE_BITS
         key = (frame.port, frame.subnet, node)
@@ -96,14 +96,16 @@ class NativeInventory:
             else NativeDevice(frame.port, frame.message.source)
         )
         if (report := frame.message.block_report) is not None and report.support_mask:
-            fields = frame.decoded
-            if "truncated" not in fields and fields.get("block_layout") != "ambiguous":
+            if frame.message.block_slots is not None:
                 block = report.block_id
                 current = device.identity
                 blocks = device.reported_blocks
                 selectors = device.reported_selectors
                 if block == 0:
-                    identity = NativeIdentity.from_report(fields, current)
+                    identity = DeviceIdentity.from_report(
+                        frame.message.identity_block,
+                        current,
+                    )
                     if current is not None and (
                         identity is None or identity.merge(current) is None
                     ):
@@ -170,7 +172,7 @@ class _SubnetProbes:
         self,
         link: RawLink | NormalNativeSession,
         port: int,
-        sender: NativeAddress,
+        sender: Tn4Address,
     ) -> None:
         while (subnet := await self.queues[port].get()) is not None and self.accepting:
             key = port, subnet
@@ -178,10 +180,10 @@ class _SubnetProbes:
             if isinstance(link, NormalNativeSession):
                 self.outcomes[key] = await link.management.discover_subnet(port, subnet)
             else:
-                request = NativeMessage.request_block(
+                request = Tn4Message.request_block(
                     0,
                     source=sender,
-                    target=NativeTargets(subnet),
+                    target=Tn4Targets(subnet),
                     argument=0,
                 )
                 self.outcomes[key] = await link.send(port, request)
@@ -198,7 +200,7 @@ async def discover_native(
     stream: RawLink | NormalPeerCapture | NormalNativeSession,
     *,
     duration: float = 30,
-    source: NativeAddress | None = _HOST,
+    source: Tn4Address | None = _HOST,
     subnets: Iterable[tuple[int, int]] = (),
     on_record: Callable[[CaptureRecord], None] | None = None,
 ) -> NativeDiscovery:
@@ -230,7 +232,7 @@ async def discover_native(
                 "an explicit discovery subnet needs active discovery on a captured port"
             )
             raise ValueError(msg)
-        probes.enqueue(port, NativeTargets(subnet).subnet)
+        probes.enqueue(port, Tn4Targets(subnet).subnet)
 
     async def receive() -> None:
         while True:
@@ -243,7 +245,7 @@ async def discover_native(
                 # request a previously completed probe again after the gap.
                 probes.lost(record)
             elif (
-                isinstance(record, NativeFrame)
+                isinstance(record, Tn4Frame)
                 and record.usable_for_state
                 and source is not None
                 and (

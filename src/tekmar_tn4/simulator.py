@@ -10,9 +10,8 @@ from pathlib import Path
 from typing import Any, Self
 
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
-from .packet import TYPE_TRPC, Packet
-from .transport import PacketTransport
-from .trpc import (
+from .protocol.packet import TYPE_TRPC, Packet
+from .protocol.trpc import (
     TrpcMethodId,
     TrpcPacket,
     TrpcService,
@@ -21,6 +20,7 @@ from .trpc import (
     service_from_name,
     service_id,
 )
+from .transport import PacketTransport
 
 _TRACE_REPLAY_CLOSED = "trace replay transport closed"
 

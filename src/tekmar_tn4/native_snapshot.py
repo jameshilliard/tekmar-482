@@ -8,36 +8,36 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
-from .native import NativeAddress, NativeBlockQuery, NativeTargets
+from .devices.state import Tn4Path, Tn4State
 from .native_discovery import NativeInventory
 from .native_io import local_io_endpoint, recover_io_directory
-from .native_payloads import SnowmeltBlock
-from .native_payloads.io import IoEndpoint
-from .native_payloads.products import AVAILABILITY_FIELDS, block_selectors
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
 from .native_schedule import ScheduleDirectory
 from .native_sensors import ThermostatSensorMonitor
-from .native_state import NativePath, NativeState
+from .protocol.tn4.message import Tn4Address, Tn4BlockQuery, Tn4Targets
+from .protocol.tn4.payloads import SnowmeltBlock
+from .protocol.tn4.payloads.io import IoEndpoint
+from .protocol.tn4.payloads.products import AVAILABILITY_FIELDS, block_selectors
+from .protocol.tn4.queries import NativeStatusQuery, StatusRequest
 from .raw import RejectReason, TxStatus
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterable
 
+    from .devices.identity import DeviceIdentity
+    from .devices.state import NativeClimate
     from .native_discovery import NativeDevice
-    from .native_identity import NativeIdentity
     from .native_io import IoDirectory, IoDirectoryRead
     from .native_operating_policy import NativeOperatingPolicy
-    from .native_payloads.products import NativeProduct
     from .native_peer_link import PeerLinkCounters
     from .native_plant_registers import PlantRegisters
     from .native_sensors import SensorObservation
     from .native_setpoint import NativeSetpointControl
     from .native_snowmelt import NativeSnowmelt
-    from .native_state import NativeClimate
     from .native_status import NativeStatusBatch
+    from .protocol.tn4.payloads.products import NativeProduct
     from .raw import NativeBlockBatch, NativeReader
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,33 +70,33 @@ class NativeSnapshot:
         return self.observed_state().setpoint_controls
 
     @property
-    def plant_configurations(self) -> tuple[tuple[NativePath, PlantRegisters], ...]:
+    def plant_configurations(self) -> tuple[tuple[Tn4Path, PlantRegisters], ...]:
         return self.observed_state().plant_configurations
 
     @property
-    def io_directories(self) -> tuple[tuple[NativePath, IoDirectory], ...]:
+    def io_directories(self) -> tuple[tuple[Tn4Path, IoDirectory], ...]:
         return self.observed_state().io_directories
 
     @property
-    def peer_links(self) -> tuple[tuple[NativePath, PeerLinkCounters], ...]:
+    def peer_links(self) -> tuple[tuple[Tn4Path, PeerLinkCounters], ...]:
         return self.observed_state().peer_links
 
     @property
     def operating_policies(
         self,
-    ) -> tuple[tuple[NativePath, NativeOperatingPolicy], ...]:
+    ) -> tuple[tuple[Tn4Path, NativeOperatingPolicy], ...]:
         return self.observed_state().operating_policies
 
-    def observed_state(self) -> NativeState:
+    def observed_state(self) -> Tn4State:
         """Project the reports from the scan without issuing further requests."""
-        state = NativeState()
+        state = Tn4State()
         for batch in self.blocks:
             for frame in batch.reports:
                 state.observe(frame)
         io_by_discovery = {read.discovery: read for read in self.io_reads}
         for status in self.statuses:
             if status.query.kind is StatusRequest.IO_DISCOVERY and status.peer:
-                path = NativePath(status.port, status.peer.subnet, status.peer.node)
+                path = Tn4Path(status.port, status.peer.subnet, status.peer.node)
                 before = state.io_directory(path, IoEndpoint(*status.query.payload))
                 io = io_by_discovery.get(status)
                 state.reconcile_io(
@@ -140,7 +140,7 @@ def _queries(
     subnet: int,
     *,
     availability_only: bool,
-) -> Iterable[NativeBlockQuery]:
+) -> Iterable[Tn4BlockQuery]:
     masks: dict[tuple[int, int | None], int] = {}
     for peer in peers:
         for block in peer.blocks:
@@ -150,8 +150,8 @@ def _queries(
                 key = (block, selector)
                 masks[key] = masks.get(key, 0) | peer.device.address.request_mask()
     for block, selector in sorted(masks, key=lambda k: (k[0], k[1] or 0)):
-        yield NativeBlockQuery(
-            NativeTargets(subnet, masks[block, selector]),
+        yield Tn4BlockQuery(
+            Tn4Targets(subnet, masks[block, selector]),
             block,
             selector,
         )
@@ -160,14 +160,14 @@ def _queries(
 @dataclass(frozen=True, slots=True)
 class _Reader:
     stream: NativeReader
-    source: NativeAddress
+    source: Tn4Address
     timeout: float
     attempts: int
 
     async def read(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
     ) -> AsyncIterator[NativeBlockBatch]:
         for _ in range(self.attempts):
             batch = await self.stream.read_block_group(
@@ -189,7 +189,7 @@ class _Reader:
                 return
             query = replace(
                 query,
-                target=NativeTargets(query.target.subnet, batch.missing_mask),
+                target=Tn4Targets(query.target.subnet, batch.missing_mask),
             )
 
 
@@ -204,7 +204,7 @@ async def _read_subnet(
     mask = sum(p.device.address.request_mask() for p in peers.values())
     async for identity in reader.read(
         port,
-        NativeBlockQuery(NativeTargets(subnet, mask), 0),
+        Tn4BlockQuery(Tn4Targets(subnet, mask), 0),
     ):
         yield identity
         for frame in identity.reports:
@@ -235,7 +235,7 @@ async def read_native_devices(
     stream: NativeReader,
     devices: Iterable[NativeDevice],
     *,
-    source: NativeAddress = _HOST,
+    source: Tn4Address = _HOST,
     timeout: float = DEFAULT_BLOCK_TIMEOUT,
     attempts: int = 2,
     on_batch: Callable[[NativeBlockBatch], None] | None = None,
@@ -297,9 +297,9 @@ async def read_native_devices(
 
 @dataclass(frozen=True, slots=True)
 class _StatusQuery:
-    peer: NativeAddress | None
+    peer: Tn4Address | None
     query: NativeStatusQuery
-    identity: NativeIdentity | None = None
+    identity: DeviceIdentity | None = None
 
 
 def _status_queries(
@@ -308,7 +308,7 @@ def _status_queries(
     *,
     include_line_status: bool,
 ) -> dict[int, list[_StatusQuery]]:
-    state = NativeState()
+    state = Tn4State()
     inventory = NativeInventory(devices)
     busy: set[int] = set()
     active: set[int] = set()
@@ -346,7 +346,7 @@ def _status_queries(
     for peer in inventory.devices:
         if peer.port in busy:
             continue
-        path = NativePath(peer.port, peer.address.subnet, peer.address.node)
+        path = Tn4Path(peer.port, peer.address.subnet, peer.address.node)
         endpoints = peer.io_endpoints
         if not endpoints and (candidate := local_io_endpoint(state.block(path, 0))):
             endpoints = frozenset({candidate})
@@ -379,7 +379,7 @@ async def read_native_snapshot(
     stream: NativeReader,
     devices: Iterable[NativeDevice],
     *,
-    source: NativeAddress = _HOST,
+    source: Tn4Address = _HOST,
     timeout: float = DEFAULT_BLOCK_TIMEOUT,
     attempts: int = 2,
     include_line_status: bool = False,
@@ -402,7 +402,7 @@ async def read_native_snapshot(
         queries: list[_StatusQuery],
     ) -> tuple[list[NativeStatusBatch], list[IoDirectoryRead]]:
         async def read(
-            peer: NativeAddress | None,
+            peer: Tn4Address | None,
             query: NativeStatusQuery,
         ) -> NativeStatusBatch:
             batch = await stream.read_status(

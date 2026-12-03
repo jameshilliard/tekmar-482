@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .exceptions import ProtocolError
+from tekmar_tn4.exceptions import ProtocolError
 
 TYPE_GENERAL = 0
 TYPE_TN4 = 1

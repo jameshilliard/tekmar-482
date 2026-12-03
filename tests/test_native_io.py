@@ -5,22 +5,22 @@ from unittest.mock import patch
 
 from tekmar_tn4 import (
     CaptureGap,
+    DeviceIdentity,
     IoDirectory,
     IoDirectoryRead,
     IoEndpoint,
-    NativeAddress,
     NativeBlockBatch,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeIdentity,
     NativeInventory,
-    NativeMessage,
-    NativePath,
     NativeSnapshot,
-    NativeState,
     NativeStatusBatch,
     NativeStatusQuery,
     Packet,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     TxResult,
     TxStatus,
     discover_native,
@@ -38,7 +38,7 @@ from tests.native_fixtures import block, extended_rx, frame, identity
 END = IoEndpoint(0x43, 0xA5)
 OTHER = IoEndpoint(0x43, 0x85)
 LOCAL = IoEndpoint(PATH.subnet, PATH.node)
-NEIGHBOR = NativePath(PATH.port, PATH.subnet, PATH.node + 1)
+NEIGHBOR = Tn4Path(PATH.port, PATH.subnet, PATH.node + 1)
 LABEL = bytes.fromhex("410042caff00")
 ACK = TxResult(PATH.port, TxStatus.ACK)
 
@@ -49,10 +49,10 @@ def value(
     *,
     kind: int = 1,
     endpoint: IoEndpoint = END,
-    path: NativePath = PATH,
+    path: Tn4Path = PATH,
     mid: int = 0x1F2,
     stamp: int = 1,
-) -> NativeFrame:
+) -> Tn4Frame:
     data = bytes([endpoint.subnet, endpoint.node, ch, kind]) + raw.to_bytes(2, "little")
     return frame(mid, data, path, stamp=stamp)
 
@@ -64,13 +64,13 @@ def discover(
     raw: int = 1,
     kind: int = 1,
     endpoint: IoEndpoint = END,
-    path: NativePath = PATH,
-) -> NativeFrame:
+    path: Tn4Path = PATH,
+) -> Tn4Frame:
     data = bytes([endpoint.subnet, endpoint.node, ch, count]) + LABEL + bytes([kind])
     return frame(0x1F5, data + raw.to_bytes(2, "little") + b"\xe4", path)
 
 
-def batch(*frames: NativeFrame, tx: TxResult | None = ACK) -> NativeStatusBatch:
+def batch(*frames: Tn4Frame, tx: TxResult | None = ACK) -> NativeStatusBatch:
     c = StatusCollector(NativeStatusQuery.io(END.subnet, END.node), PATH.address)
     for f in frames:
         c.observe(f)
@@ -86,9 +86,9 @@ def channel_reply(channel: int, *, kind: int = 1) -> NativeStatusBatch:
     return c.batch(PATH.port, ACK)
 
 
-def locked_identity() -> NativeFrame:
+def locked_identity() -> Tn4Frame:
     report = identity(105102)
-    msg = replace(report.message, source=NativeAddress(PATH.subnet, PATH.node | 32))
+    msg = replace(report.message, source=Tn4Address(PATH.subnet, PATH.node | 32))
     return replace(report, body=msg.to_bytes())
 
 
@@ -139,7 +139,7 @@ class IoDirectoryTests(unittest.TestCase):
                 assert not IoDirectoryRead(primary, (rejected,)).directory.complete
 
     def test_supplement_does_not_prune_or_replace_newer_channel_types(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         original = batch(discover(7, 2), discover(8, 2))
         state.reconcile_io(original, before=None)
         before = state.io_directory(PATH, END)
@@ -190,7 +190,7 @@ class IoDirectoryTests(unittest.TestCase):
         assert not IoDirectory.from_batch(batch()).channels
 
     def test_partial_refresh_never_prunes_and_newer_telemetry_wins(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for f in (discover(2, 3), discover(4, 3), discover(6, 3)):
             state.observe(f)
         first = state.io_directory(PATH, END)
@@ -226,7 +226,7 @@ class IoDirectoryTests(unittest.TestCase):
         )
 
     def test_removal_filters_terminal_names_and_endpoint_discovery(self) -> None:
-        state = NativeState([PATH])
+        state = Tn4State([PATH])
         inv = NativeInventory()
         for f in (
             identity(105102),
@@ -259,8 +259,8 @@ class IoDirectoryTests(unittest.TestCase):
         assert state.observe(CaptureGap(4)) == (PATH,) and not state.io_directories
 
     def test_same_channel_numbers_on_two_ports_and_two_payload_nodes(self) -> None:
-        state = NativeState()
-        second = NativePath(1, PATH.subnet, PATH.node)
+        state = Tn4State()
+        second = Tn4Path(1, PATH.subnet, PATH.node)
         for path, endpoint, raw in ((PATH, END, 3), (PATH, OTHER, 5), (second, END, 7)):
             state.observe(value(2, raw, kind=8, path=path, endpoint=endpoint))
         assert {
@@ -268,7 +268,7 @@ class IoDirectoryTests(unittest.TestCase):
         } == {(PATH, END): 3, (PATH, OTHER): 5, (second, END): 7}
 
     def test_repeated_move_to_node_zero_keeps_new_route_evidence(self) -> None:
-        master = NativePath(PATH.port, PATH.subnet, 0)
+        master = Tn4Path(PATH.port, PATH.subnet, 0)
         move = frame(0x3E7, bytes([PATH.subnet, PATH.node]), master)
         inv = NativeInventory()
         inv.observe(value(1, 0))
@@ -288,13 +288,13 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         wire: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(wire.get))
 
-    async def send(self, port: int = PATH.port) -> NativeMessage:
+    async def send(self, port: int = PATH.port) -> Tn4Message:
         async with asyncio.timeout(2):
             data = await self.tx.get()
         assert data[:2] == bytes([0, port])
-        return NativeMessage.from_bytes(data[6:])
+        return Tn4Message.from_bytes(data[6:])
 
-    def rx(self, f: NativeFrame) -> None:
+    def rx(self, f: Tn4Frame) -> None:
         self.stream.feed(
             extended_rx(f),
         )
@@ -422,13 +422,13 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
                 setpoint_settings=False,
             ),
         )
-        self.rx(frame(0x3FF, b"", NativePath(PATH.port, PATH.subnet + 8, 0)))
+        self.rx(frame(0x3FF, b"", Tn4Path(PATH.port, PATH.subnet + 8, 0)))
         for path in (PATH, direct):
             for b in (3, 4, 0x97):
                 self.rx(block(b, b"\0", path))
             self.rx(identity(105102, path=path))
         # Both copies are already known when the actual local subnet appears.
-        self.rx(frame(0x3FF, b"", NativePath(direct.port, direct.subnet, 0)))
+        self.rx(frame(0x3FF, b"", Tn4Path(direct.port, direct.subnet, 0)))
         request = await self.send(direct.port)
         assert (request.message_id, request.payload) == (
             0x1F6,
@@ -532,10 +532,10 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         for paths, source, enabled in (
-            (None, NativeAddress(0, 0), True),
-            ([NEIGHBOR], NativeAddress(0, 0), True),
+            (None, Tn4Address(0, 0), True),
+            ([NEIGHBOR], Tn4Address(0, 0), True),
             ([PATH], None, True),
-            ([PATH], NativeAddress(0, 0), False),
+            ([PATH], Tn4Address(0, 0), False),
         ):
             with (
                 self.subTest(paths=paths, source=source, enabled=enabled),
@@ -554,7 +554,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         assert self.tx.empty()
 
     async def test_cli_reads_node_zero_endpoint_and_lists_silent_endpoint(self) -> None:
-        master = NativePath(PATH.port, 0x81, 0)
+        master = Tn4Path(PATH.port, 0x81, 0)
         args = build_parser().parse_args(
             [
                 "watch-native",
@@ -691,7 +691,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_repair_when_count_or_model_does_not_establish_candidates(
         self,
     ) -> None:
-        model = NativeIdentity(105102, 1222, 1, 1)
+        model = DeviceIdentity(105102, 1222, 1, 1)
         local = IoEndpoint(PATH.subnet, PATH.node)
         for endpoint, ch, count in ((END, 3, 6), (local, 3, 5), (local, 7, 6)):
             with self.subTest(endpoint=endpoint, channel=ch, count=count):
@@ -720,7 +720,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         class DelayedCapture(RawDispatcher):
             async def read(self) -> CaptureRecord:
                 record = await super().read()
-                if isinstance(record, NativeFrame) and record.message_id == 0x1F5:
+                if isinstance(record, Tn4Frame) and record.message_id == 0x1F5:
                     paused.set()
                     await release.wait()
                 return record
@@ -728,7 +728,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         self.stream = DelayedCapture(self.tx.put, 32)
         wire: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(wire.get))
-        master = NativePath(PATH.port, PATH.subnet, 0)
+        master = Tn4Path(PATH.port, PATH.subnet, 0)
         task = asyncio.create_task(watch_native(self.stream, [master], duration=0.16))
         self.rx(value(7, 0, path=master))
         assert (await self.send()).message_id == 0x1F6
@@ -783,7 +783,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
         inv.observe(identity(105102))
         info = NativeBlockBatch(
             PATH.port,
-            NativeBlockQuery(PATH.address, 0),
+            Tn4BlockQuery(PATH.address, 0),
             ACK,
             (identity(105102),),
         )
@@ -829,7 +829,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(report=report):
                 info = NativeBlockBatch(
                     PATH.port,
-                    NativeBlockQuery(PATH.address, 0),
+                    Tn4BlockQuery(PATH.address, 0),
                     ACK,
                     (report,) if report is not None else (),
                 )
@@ -845,7 +845,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         ready = asyncio.Event()
 
-        def changed(path: NativePath, state: NativeState) -> None:
+        def changed(path: Tn4Path, state: Tn4State) -> None:
             view = state.io_directory(path, END)
             if view and view.complete:
                 ready.set()
@@ -884,7 +884,7 @@ class IoExchangeTests(unittest.IsolatedAsyncioTestCase):
     async def test_node_zero_io_uses_the_payload_address_not_a_block_bitmap(
         self,
     ) -> None:
-        master = NativePath(PATH.port, 0x81, 0)
+        master = Tn4Path(PATH.port, 0x81, 0)
         inv = NativeInventory()
         inv.observe(value(15, 5, path=master))
         (device,) = inv.devices

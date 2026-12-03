@@ -3,12 +3,12 @@ import unittest
 
 from tekmar_tn4 import (
     GatewayTraceGap,
-    NativePath,
-    NativeState,
     Packet,
     PeerBusErrors,
     PeerBusEvents,
     PeerLinkCounters,
+    Tn4Path,
+    Tn4State,
 )
 from tekmar_tn4.cli import build_parser
 from tekmar_tn4.cli_native_watch import watch_all_from_args
@@ -16,12 +16,12 @@ from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 
-_OTHER = NativePath(0, TEST_PATH.subnet, TEST_PATH.node)
+_OTHER = Tn4Path(0, TEST_PATH.subnet, TEST_PATH.node)
 
 
 class PeerLinkStateTests(unittest.TestCase):
     def test_counts_keep_their_own_scope_and_mask(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         assert state.peer_link_counters(TEST_PATH) is None
         errors = block(0x48, bytes.fromhex("85 09ff05"))
         events = block(0x49, bytes.fromhex("1f 09 00 07 03 04 ca35"))
@@ -52,7 +52,7 @@ class PeerLinkStateTests(unittest.TestCase):
         assert not state.plant_configurations
 
     def test_partial_word_invalid_selector_and_new_address_assignment(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity())
         assert not state.observe(block(0x48, bytes.fromhex("04 20")))
         state.observe(block(0x62, bytes.fromhex("07 000000")))
@@ -63,12 +63,12 @@ class PeerLinkStateTests(unittest.TestCase):
         state.observe(identity(number=102002))
         assert not state.peer_links
         state.observe(zero)
-        moved = NativePath(TEST_PATH.port, TEST_PATH.subnet, 3)
+        moved = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 3)
         state.observe(frame(0x3E7, bytes([TEST_PATH.subnet, TEST_PATH.node]), moved))
         assert not state.peer_links
 
     def test_gap_forgets_only_the_affected_observations(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for p in (TEST_PATH, _OTHER):
             state.observe(block(0x49, bytes.fromhex("03 00 01"), p))
         assert state.observe(GatewayTraceGap(1, 1 << TEST_PATH.port)) == (TEST_PATH,)

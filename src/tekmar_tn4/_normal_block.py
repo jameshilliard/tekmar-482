@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 
 from .constants import TN4_PORTS
 from .exceptions import ProtocolError
-from .native import NativeFrame
-from .native_payloads import BLOCK_SELECTORS
 from .native_write import BlockDelivery, NativeWriteStatus
+from .protocol.tn4.message import Tn4Frame
+from .protocol.tn4.payloads import BLOCK_SELECTORS
 from .raw import FailureReason, NativeBlockBatch, RejectReason, TxResult, TxStatus
 
 if TYPE_CHECKING:
-    from .native import NativeBlockQuery, NativeMessage
+    from .protocol.tn4.message import Tn4BlockQuery, Tn4Message
 
 _READ_KEY = Struct("<BBIHBB")
 _EDIT_KEY = Struct("<BBBHBB")
@@ -69,7 +69,7 @@ def tx_outcome(port: int, code: int) -> TxResult | None:
     raise ProtocolError(msg)
 
 
-def _key(port: int, query: NativeBlockQuery, *, edit: bool) -> bytes:
+def _key(port: int, query: Tn4BlockQuery, *, edit: bool) -> bytes:
     if port not in TN4_PORTS:
         msg = "expected a physical port for a Normal block transfer"
         raise ValueError(msg)
@@ -91,8 +91,8 @@ def _key(port: int, query: NativeBlockQuery, *, edit: bool) -> bytes:
 @dataclass(slots=True)
 class BlockCollector:
     port: int
-    query: NativeBlockQuery
-    _reports: dict[int, NativeFrame] = field(default_factory=dict, init=False)
+    query: Tn4BlockQuery
+    _reports: dict[int, Tn4Frame] = field(default_factory=dict, init=False)
     _tx: TxResult | None = field(default=None, init=False)
 
     def key(self) -> bytes:
@@ -162,14 +162,14 @@ def _valid_failure(status: _Status, tx: TxResult | None) -> bool:
     )
 
 
-def peer_frame(port: int, body: bytes, *, timestamp_offset: int = 2) -> NativeFrame:
+def peer_frame(port: int, body: bytes, *, timestamp_offset: int = 2) -> Tn4Frame:
     start = timestamp_offset + _STAMP.size
     if len(body) < start:
         msg = "truncated Normal native frame result"
         raise ProtocolError(msg)
     (stamp,) = _STAMP.unpack_from(body, timestamp_offset)
     try:
-        return NativeFrame(port, stamp, body[start:])
+        return Tn4Frame(port, stamp, body[start:])
     except ValueError as err:
         msg = "invalid native frame in Normal result"
         raise ProtocolError(msg) from err
@@ -177,9 +177,9 @@ def peer_frame(port: int, body: bytes, *, timestamp_offset: int = 2) -> NativeFr
 
 def edit_key(
     port: int,
-    query: NativeBlockQuery,
-    before: NativeFrame,
-    proposed: NativeMessage,
+    query: Tn4BlockQuery,
+    before: Tn4Frame,
+    proposed: Tn4Message,
 ) -> bytes:
     payload = before.message.payload
     return (

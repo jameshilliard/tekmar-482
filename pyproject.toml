@@ -78,7 +78,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # Literal widths, masks and revision cutoffs are part of the native wire layouts.
-"src/tekmar_tn4/native_payloads/**" = ["PLR2004"]
+"src/tekmar_tn4/protocol/tn4/payloads/**" = ["PLR2004"]
 "tests/**" = [
   "PLR2004",
   "S101",

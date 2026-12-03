@@ -9,23 +9,24 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from .native import NativeAddress
-    from .native_identity import NativeIdentity
-    from .native_state import NativePath
+    from tekmar_tn4.protocol.tn4.message import Tn4Address
+
+    from .identity import DeviceIdentity
+    from .state import Tn4Path
 
 
 @dataclass(frozen=True, slots=True)
 class NativeDeviceRoutes:
     """Observed paths to one address, not a device-unique hardware identifier."""
 
-    address: NativeAddress
-    paths: tuple[NativePath, ...]
+    address: Tn4Address
+    paths: tuple[Tn4Path, ...]
     claiming_ports: tuple[int, ...]
-    preferred: NativePath | None
+    preferred: Tn4Path | None
     identity_conflict: bool
 
 
-def _conflict(identities: Iterable[NativeIdentity | None]) -> bool:
+def _conflict(identities: Iterable[DeviceIdentity | None]) -> bool:
     combined = None
     for identity in identities:
         if identity is None:
@@ -51,10 +52,10 @@ def _preferred_port(
 
 
 def device_routes(
-    observed: Iterable[tuple[NativePath, NativeIdentity | None]],
+    observed: Iterable[tuple[Tn4Path, DeviceIdentity | None]],
     claims: Mapping[int, tuple[int, ...]],
 ) -> tuple[NativeDeviceRoutes, ...]:
-    grouped: defaultdict[NativeAddress, dict[NativePath, NativeIdentity | None]] = (
+    grouped: defaultdict[Tn4Address, dict[Tn4Path, DeviceIdentity | None]] = (
         defaultdict(dict)
     )
     for path, identity in observed:

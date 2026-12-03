@@ -11,11 +11,11 @@ from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
     FailureReason,
-    NativeFrame,
-    NativePath,
     NormalPeerCapture,
     Packet,
     TekmarTn4Client,
+    Tn4Frame,
+    Tn4Path,
     read_water,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
@@ -36,7 +36,7 @@ _MIX_PUMPS = "03354000000050000000"
 _WATER = bytes.fromhex("bc07 00c0 9828 2211 fe")
 
 
-def peer(f: NativeFrame) -> Packet:
+def peer(f: Tn4Frame) -> Packet:
     return trace(
         f"00 {f.port:02x} "
         + f.timestamp_ms.to_bytes(4, "little").hex()
@@ -54,12 +54,12 @@ async def master_request(wire: Wire) -> None:
     wire.feed("0410f04b54" + _MASTER)
 
 
-def complete_master(wire: Wire, claim: NativeFrame) -> None:
+def complete_master(wire: Wire, claim: Tn4Frame) -> None:
     wire.feed("0210f04b54 0300 01000000 " + claim.body.hex())
     wire.feed("0210f04b54 030101")  # No link ACK, but the peer answered.
 
 
-async def block_reply(wire: Wire, key: str, reply: NativeFrame) -> None:
+async def block_reply(wire: Wire, key: str, reply: Tn4Frame) -> None:
     await wire.until_read(key)
     wire.feed("040ff04b54" + key)
     wire.queue_packet(peer(reply))
@@ -69,7 +69,7 @@ async def block_reply(wire: Wire, key: str, reply: NativeFrame) -> None:
 class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
     async def test_busy_port_expires_without_discarding_other_ports(self) -> None:
         wire = Wire()
-        healthy = NativePath(2, TEST_PATH.subnet, 0)
+        healthy = Tn4Path(2, TEST_PATH.subnet, 0)
 
         async def gateway() -> None:
             await start(wire, "0c")
@@ -158,7 +158,7 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
                         wire.queue_packet(trace("05 08 0100000000000000"))
                     elif case == "move":
                         wire.queue_packet(
-                            peer(frame(0x3E7, b"\x35\x07", NativePath(3, 0x35, 8))),
+                            peer(frame(0x3E7, b"\x35\x07", Tn4Path(3, 0x35, 8))),
                         )
                     elif case == "reassigned":
                         wire.queue_packet(peer(frame(0x3FF, b"\x24")))
@@ -179,7 +179,7 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
                     f = frame(
                         0x3CF,
                         _WATER,
-                        NativePath(p, TEST_PATH.subnet, TEST_PATH.node),
+                        Tn4Path(p, TEST_PATH.subnet, TEST_PATH.node),
                     )
                     peers.record(peer(f), outbound=False)
                 task = asyncio.create_task(
@@ -252,7 +252,7 @@ class NormalWaterTests(unittest.IsolatedAsyncioTestCase):
     async def test_cli_combines_claims_only_for_an_explicit_shared_network(
         self,
     ) -> None:
-        mix = NativePath(2, 0x46, 19)
+        mix = Tn4Path(2, 0x46, 19)
         slots = bytes([TEST_PATH.subnet, mix.subnet])
 
         async def gateway(wire: Wire) -> None:

@@ -8,10 +8,11 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
-from .native import NativeBlockQuery, schedule_slot, schedule_time
-from .native_payloads.codec import integer_field, require_type
-from .native_payloads.layouts import MULTI_WEEK
-from .native_payloads.schedules import (
+from .native_write import NativeWriteStatus
+from .protocol.tn4.message import Tn4BlockQuery, schedule_slot, schedule_time
+from .protocol.tn4.payloads.codec import integer_field, require_type
+from .protocol.tn4.payloads.layouts import MULTI_WEEK
+from .protocol.tn4.payloads.schedules import (
     DAY_NAMES,
     SETUP_BLOCK,
     SINGLE_WEEK,
@@ -21,19 +22,18 @@ from .native_payloads.schedules import (
     ScheduleEvent,
     ScheduleProfile,
 )
-from .native_payloads.writes import BlockPatch, NativeField
-from .native_write import NativeWriteStatus
+from .protocol.tn4.payloads.writes import BlockPatch, NativeField
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
     from datetime import time
     from enum import IntEnum
 
-    from .native import NativeAddress, NativeFrame
     from .native_write import NativeBlockEditor, NativeWriteResult
+    from .protocol.tn4.message import Tn4Address, Tn4Frame
     from .raw import NativeBlockBatch, NativeReader
 
-    type _Read = Callable[[NativeBlockQuery], Awaitable[NativeBlockBatch]]
+    type _Read = Callable[[Tn4BlockQuery], Awaitable[NativeBlockBatch]]
 
 _SYSTEMS = range(1, 5)
 _DISABLED_SLOT = 144
@@ -46,7 +46,7 @@ class ScheduleChannel(Enum):
 
 @dataclass(frozen=True, slots=True)
 class ScheduleTarget:
-    address: NativeAddress
+    address: Tn4Address
     channel: ScheduleChannel = ScheduleChannel.HEAT
     system: int | None = None
 
@@ -59,10 +59,10 @@ class ScheduleTarget:
             msg = "an indexed timer requires system 1..4, not a heating/cooling channel"
             raise ValueError(msg)
 
-    def query(self, event: ScheduleEvent) -> NativeBlockQuery:
+    def query(self, event: ScheduleEvent) -> Tn4BlockQuery:
         if self.system is None:
-            return NativeBlockQuery(self.address, SINGLE_WEEK.start + event)
-        return NativeBlockQuery(self.address, MULTI_WEEK.start + event, self.system - 1)
+            return Tn4BlockQuery(self.address, SINGLE_WEEK.start + event)
+        return Tn4BlockQuery(self.address, MULTI_WEEK.start + event, self.system - 1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +87,7 @@ def _known[E: IntEnum](kind: type[E], raw: int | None) -> E | None:
 class ScheduleConfiguration:
     target: ScheduleTarget
     profile: ScheduleProfile
-    setup: NativeFrame
+    setup: Tn4Frame
     binding_raw: int | None
     cycle_raw: int | None
     events_raw: int | None
@@ -114,7 +114,7 @@ class ScheduleConfiguration:
             return ()
         return self.daily_events.events
 
-    def header_matches(self, frame: NativeFrame) -> bool:
+    def header_matches(self, frame: Tn4Frame) -> bool:
         # All four timer rows repeat the selector, mastership, cycle and count.
         return (
             self.target.system is None
@@ -134,7 +134,7 @@ async def read_schedule_configuration(
     query = (
         target.query(ScheduleEvent.WAKE)
         if timer
-        else NativeBlockQuery(target.address, SETUP_BLOCK)
+        else Tn4BlockQuery(target.address, SETUP_BLOCK)
     )
     setup = await read(query)
     return _from_setup(profile, target, setup.require_report()), setup
@@ -143,7 +143,7 @@ async def read_schedule_configuration(
 def _from_setup(
     profile: ScheduleProfile,
     target: ScheduleTarget,
-    setup: NativeFrame,
+    setup: Tn4Frame,
 ) -> ScheduleConfiguration:
     fields = setup.decoded
     binding: int | None
@@ -181,8 +181,8 @@ def schedule_binding_field(
 class ScheduleRow:
     event: ScheduleEvent
     display_event: ScheduleEvent
-    query: NativeBlockQuery
-    report: NativeFrame | None
+    query: Tn4BlockQuery
+    report: Tn4Frame | None
     batch: NativeBlockBatch | None
     days: tuple[int | None, ...]
     matching_header: bool
@@ -205,8 +205,8 @@ class ScheduleRow:
 def _row(
     config: ScheduleConfiguration,
     event: ScheduleEvent,
-    query: NativeBlockQuery,
-    frame: NativeFrame | None,
+    query: Tn4BlockQuery,
+    frame: Tn4Frame | None,
     batch: NativeBlockBatch | None,
 ) -> ScheduleRow:
     matches = frame is not None and config.header_matches(frame)
@@ -289,8 +289,8 @@ def dependent_rows(key: ScheduleKey) -> tuple[ScheduleKey, ...]:
 
 def superseded_rows(
     key: ScheduleKey,
-    before: NativeFrame | None,
-    after: NativeFrame,
+    before: Tn4Frame | None,
+    after: Tn4Frame,
 ) -> tuple[ScheduleKey, ...]:
     """Only ownership, cycle or event count invalidate previously read weekdays."""
     if before is not None:
@@ -308,7 +308,7 @@ def superseded_rows(
 
 def schedule_configurations(
     profile: ScheduleProfile,
-    blocks: Mapping[ScheduleKey, NativeFrame],
+    blocks: Mapping[ScheduleKey, Tn4Frame],
 ) -> Iterable[ScheduleConfiguration]:
     timer = profile.product is not None and profile.product.model == "033"
     setups: Iterable[ScheduleKey] = (
@@ -334,7 +334,7 @@ def schedule_configurations(
 
 def schedules_from_reports(
     profile: ScheduleProfile,
-    blocks: Mapping[ScheduleKey, NativeFrame],
+    blocks: Mapping[ScheduleKey, Tn4Frame],
     reads: Mapping[ScheduleKey, NativeBlockBatch] | None = None,
 ) -> Iterable[NativeWeeklySchedule]:
     """Project confirmed reports; a passive calendar has no transmit results."""
@@ -353,7 +353,7 @@ def schedules_from_reports(
 @dataclass(slots=True)
 class _DeviceTables:
     profile: ScheduleProfile
-    blocks: dict[ScheduleKey, NativeFrame]
+    blocks: dict[ScheduleKey, Tn4Frame]
     reads: dict[ScheduleKey, NativeBlockBatch]
 
 
@@ -385,7 +385,9 @@ class ScheduleDirectory:
                 if block == 0:
                     # A new identification starts a new sample at this address.
                     devices[path] = _DeviceTables(
-                        ScheduleProfile.from_identification(frame.decoded),
+                        ScheduleProfile.from_identification(
+                            frame.message.identity_block,
+                        ),
                         {},
                         {},
                     )
@@ -442,12 +444,12 @@ async def read_weekly_schedule(
     port: int,
     target: ScheduleTarget,
     *,
-    source: NativeAddress,
+    source: Tn4Address,
     timeout: float = DEFAULT_BLOCK_TIMEOUT,
 ) -> NativeWeeklySchedule:
     """Read the local assignment, then only the active event rows owned here."""
 
-    async def read(query: NativeBlockQuery) -> NativeBlockBatch:
+    async def read(query: Tn4BlockQuery) -> NativeBlockBatch:
         return await stream.read_block_group(
             port,
             query,
@@ -455,8 +457,8 @@ async def read_weekly_schedule(
             timeout=timeout,
         )
 
-    identity = (await read(NativeBlockQuery(target.address, 0))).require_report()
-    profile = ScheduleProfile.from_identification(identity.decoded)
+    identity = (await read(Tn4BlockQuery(target.address, 0))).require_report()
+    profile = ScheduleProfile.from_identification(identity.message.identity_block)
     config, setup = await read_schedule_configuration(read, target, profile)
     rows = []
     for event in config.active_events:

@@ -17,14 +17,7 @@ from .models import (
     GatewaySnapshot,
     SetpointValues,
 )
-from .state import (
-    DEVICE_FIELDS,
-    DEVICE_METADATA_FIELDS,
-    GATEWAY_METHODS,
-    device_supports_method,
-    reconcile_runtime,
-)
-from .trpc import (
+from .protocol.trpc import (
     AddressFields,
     AddressSetbackFields,
     SetpointGroupFields,
@@ -32,13 +25,20 @@ from .trpc import (
     TrpcMethod,
     TrpcService,
 )
+from .state import (
+    DEVICE_FIELDS,
+    DEVICE_METADATA_FIELDS,
+    GATEWAY_METHODS,
+    device_supports_method,
+    reconcile_runtime,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from .models import DiscoveredDevice, DiscoveryResult
+    from .protocol.trpc import TrpcPacket
     from .session import ReportEvent, TekmarTn4Session
-    from .trpc import TrpcPacket
 
 
 _FLOOR_TEMPERATURE_VERSION = 3

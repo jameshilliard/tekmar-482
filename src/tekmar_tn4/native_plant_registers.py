@@ -6,16 +6,16 @@ from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING
 
-from .native_payloads.codec import integer_field
-from .native_payloads.products import (
+from .protocol.tn4.payloads.codec import integer_field
+from .protocol.tn4.payloads.products import (
     AVAILABILITY_FIELDS,
     INSTANCE_AVAILABILITY,
     block_selectors,
 )
 
 if TYPE_CHECKING:
-    from .native import BlockKey, NativeFrame
-    from .native_payloads.products import NativeProduct
+    from .protocol.tn4 import BlockKey, Tn4Frame
+    from .protocol.tn4.payloads.products import NativeProduct
 
 _PUMP_SETUP = 0x41
 _BOILER_ENERGY = 0x4B
@@ -98,7 +98,7 @@ class PlantRegisterReport:
     block: int
     selector: int | None
     payload: bytes
-    frame: NativeFrame = field(compare=False)
+    frame: Tn4Frame = field(compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +207,7 @@ class PlantRegisterBook:
             self._selection_changed(key[0], before, None, invalidate=True)
         self._expire(key)
 
-    def report(self, key: BlockKey, frame: NativeFrame) -> bool:
+    def report(self, key: BlockKey, frame: Tn4Frame) -> bool:
         block, selector = key
         old = self.reports.get(key)
         if block in AVAILABILITY_FIELDS:

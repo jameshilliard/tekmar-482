@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from .packet import Packet
+    from .protocol.packet import Packet
 
 type PacketObserver = Callable[[Packet, bool, bool], None]
 _observer = ContextVar[PacketObserver | None]("tekmar_packet_observer", default=None)

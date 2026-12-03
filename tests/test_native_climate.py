@@ -8,15 +8,15 @@ from tekmar_tn4 import (
     AirTarget,
     CaptureGap,
     ClimateChange,
-    NativeAddress,
-    NativeFrame,
-    NativeMessage,
-    NativePath,
-    NativeState,
     NativeWriteStatus,
     Packet,
     ThermostatMode,
     ThermostatTarget,
+    Tn4Address,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     watch_climate,
 )
 from tekmar_tn4.cli import build_parser
@@ -28,10 +28,10 @@ from tests.native_fixtures import block, extended_rx, frame, identity
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 
 
-def air(flags: int, temp: int = 0x600, path: NativePath = _PATH) -> NativeFrame:
+def air(flags: int, temp: int = 0x600, path: Tn4Path = _PATH) -> Tn4Frame:
     return frame(
         0x36F,
         bytes([1, flags, 45]) + temp.to_bytes(2, "little") + bytes(3),
@@ -39,11 +39,11 @@ def air(flags: int, temp: int = 0x600, path: NativePath = _PATH) -> NativeFrame:
     )
 
 
-def update(mode: int, path: NativePath = _PATH) -> NativeFrame:
+def update(mode: int, path: Tn4Path = _PATH) -> Tn4Frame:
     return frame(
         0x2DF,
         bytes([path.subnet, path.node, 3, 0, mode, 9, 4]),
-        NativePath(path.port, 0, 0),
+        Tn4Path(path.port, 0, 0),
     )
 
 
@@ -51,15 +51,15 @@ class StateTests(unittest.TestCase):
     def test_air_gate_follows_its_master_not_the_address_or_previous_group(
         self,
     ) -> None:
-        master = NativePath(2, _PATH.subnet, 3)
-        second = NativePath(2, _PATH.subnet, 4)
-        moved = NativePath(2, _PATH.subnet, 5)
+        master = Tn4Path(2, _PATH.subnet, 3)
+        second = Tn4Path(2, _PATH.subnet, 4)
+        moved = Tn4Path(2, _PATH.subnet, 5)
 
-        def exercise(selected: list[NativePath] | None) -> None:
-            state = NativeState(selected)
+        def exercise(selected: list[Tn4Path] | None) -> None:
+            state = Tn4State(selected)
             state.observe(identity())
 
-            def gate(path: NativePath, group: int) -> None:
+            def gate(path: Tn4Path, group: int) -> None:
                 state.observe(frame(0x377, bytes([0x20 | group]) + bytes(12), path))
 
             def target(group: int) -> AirTarget | None:
@@ -97,8 +97,8 @@ class StateTests(unittest.TestCase):
     def test_active_target_uses_unselected_master_without_adopting_its_path(
         self,
     ) -> None:
-        state = NativeState([_PATH])
-        other = NativePath((_PATH.port + 1) % 5, _PATH.subnet, _PATH.node)
+        state = Tn4State([_PATH])
+        other = Tn4Path((_PATH.port + 1) % 5, _PATH.subnet, _PATH.node)
         state.observe(identity())
         state.observe(air(3))
         (initial,) = state.thermostats
@@ -127,7 +127,7 @@ class StateTests(unittest.TestCase):
         }
 
     def test_evidence_not_echoes_or_demand(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         assert state.observe(air(3)) == (_PATH,)
         assert not state.thermostats
         assert state.observe(identity())
@@ -148,7 +148,7 @@ class StateTests(unittest.TestCase):
         assert reading["air_timestamp_ms"] == 1
 
     def test_master_cooling_target_tracks_the_cooling_period(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(105102))
         stored = block(6, bytes.fromhex("1f 30 30 32 34 36"))
         state.observe(stored)
@@ -171,7 +171,7 @@ class StateTests(unittest.TestCase):
         assert state.block(_PATH, 6) is None
 
     def test_air_group_configuration_is_separate_from_confirmed_setup(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity())
         state.observe(block(3, bytes.fromhex("07 01 04 03")))
         report = frame(0x36A, bytes.fromhex("e5 a3 99"))
@@ -200,13 +200,13 @@ class StateTests(unittest.TestCase):
         report = frame(0x377, bytes.fromhex("80000000000000000000000000"))
         assert report.decoded["reserved0"] == 1
         assert report.decoded["air_group_id"] == 0
-        state = NativeState()
+        state = Tn4State()
         state.observe(report)
         status = state.air_status(_PATH)
         assert status is not None and status.group_flags == 0x80
 
     def test_member_channels_keep_independent_samples_and_cli_values(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(105102))
         heat = frame(0x36F, bytes.fromhex("01 03 2d 0006 00 0000"), stamp=0xFFFFFFFE)
         cool = frame(0x36F, bytes.fromhex("21 05 50 0106 00 0000"), stamp=4)
@@ -233,7 +233,7 @@ class StateTests(unittest.TestCase):
         assert channels.heat.frame is heat and channels.cool.frame is repeat
 
     def test_air_channels_never_cross_a_group_or_role_change(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(105102))
         state.observe(air(3))
         state.observe(frame(0x36F, bytes.fromhex("22 05 50 0106 00 0000")))
@@ -255,8 +255,8 @@ class StateTests(unittest.TestCase):
         assert device.active_air_target is None
 
     def test_selectors_paths_and_identity_replacement(self) -> None:
-        state = NativeState()
-        other = NativePath(2, _PATH.subnet, _PATH.node)
+        state = Tn4State()
+        other = Tn4Path(2, _PATH.subnet, _PATH.node)
         for p in (_PATH, other):
             state.observe(identity(path=p))
             state.observe(air(3, path=p))
@@ -269,11 +269,11 @@ class StateTests(unittest.TestCase):
         assert state.block(_PATH, 0x5A, 0) is None and state.air_frame(_PATH) is None
         assert state.air_channels(_PATH) is None and state.air_channels(other)
         assert state.climate(_PATH) is None and state.climate(other) is not None
-        assert NativePath(2, _PATH.subnet, _PATH.node | 32) == other
+        assert Tn4Path(2, _PATH.subnet, _PATH.node | 32) == other
 
     def test_gap_and_repeated_move_do_not_transfer_old_occupants(self) -> None:
-        state = NativeState()
-        dest = NativePath(_PATH.port, 0x46, 8)
+        state = Tn4State()
+        dest = Tn4Path(_PATH.port, 0x46, 8)
         take = frame(0x3E7, bytes([_PATH.subnet, _PATH.node | 32]), dest)
         state.observe(identity())
         state.observe(air(3))
@@ -301,7 +301,7 @@ class ClimateSessionTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(idle.get))
 
-    def rx(self, f: NativeFrame) -> None:
+    def rx(self, f: Tn4Frame) -> None:
         self.stream.feed(
             extended_rx(f),
         )
@@ -309,10 +309,10 @@ class ClimateSessionTests(unittest.IsolatedAsyncioTestCase):
     def ack(self, port: int = _PATH.port) -> None:
         self.stream.feed(Packet(1, bytes([2, port, 0])))
 
-    async def sent(self, mid: int, b: int, path: NativePath = _PATH) -> NativeMessage:
+    async def sent(self, mid: int, b: int, path: Tn4Path = _PATH) -> Tn4Message:
         async with asyncio.timeout(1):
             data = await self.tx.get()
-        message = NativeMessage.from_bytes(data[6:])
+        message = Tn4Message.from_bytes(data[6:])
         assert data[:2] == bytes([0, path.port]) and message.message_id == mid
         if mid == 0x2D7:
             assert message.payload[2] == path.subnet
@@ -594,7 +594,7 @@ class ClimateSessionTests(unittest.IsolatedAsyncioTestCase):
         assert self.tx.empty()
 
     async def test_silent_port_does_not_block_another(self) -> None:
-        other = NativePath(4, 0x35, 2)
+        other = Tn4Path(4, 0x35, 2)
         watch = asyncio.create_task(
             watch_climate(
                 self.stream,
@@ -638,14 +638,14 @@ class ClimateSessionTests(unittest.IsolatedAsyncioTestCase):
                         await task
 
     async def test_passive_never_queries_and_filters_requested_paths(self) -> None:
-        self.rx(identity(path=NativePath(2, _PATH.subnet, _PATH.node)))
+        self.rx(identity(path=Tn4Path(2, _PATH.subnet, _PATH.node)))
         self.rx(identity())
         self.rx(block(3, bytes.fromhex("07 07 05 02")))
         result = await watch_climate(self.stream, [_PATH], source=None, duration=0.01)
         assert result.reads == 0 and self.tx.empty()
         (device,) = result.thermostats
         assert device.path == _PATH and device.setup.mode is ThermostatMode.BACKUP
-        for targets in ([], [NativePath(1, 0, 0)]):
+        for targets in ([], [Tn4Path(1, 0, 0)]):
             with self.assertRaises(ValueError):
                 await watch_climate(self.stream, targets)
         parsed = build_parser().parse_args(

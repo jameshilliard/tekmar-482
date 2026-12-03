@@ -201,21 +201,6 @@ def identify_product(
     return candidates[0] if len(candidates) == 1 else None
 
 
-def product_revision(
-    fields: Mapping[str, object],
-) -> tuple[NativeProduct | None, int | None]:
-    """Identify a device from supported identification fields; Z is zero-based A..Z."""
-    number, part, z = (
-        fields.get(k) for k in ("product_number", "j_number", "z_number")
-    )
-    product = (
-        identify_product(number, part if isinstance(part, int) else None)
-        if isinstance(number, int)
-        else None
-    )
-    return product, z if isinstance(z, int) and z in range(26) else None
-
-
 # 483 SW 11 and 485 J1237G read tables (554/670), including zero-mask rows.
 # 486 profiles supply 291/294/671 and additional 406 candidates. The extra
 # 553 blocks and 654 block CD are from addressed reads.

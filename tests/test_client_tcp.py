@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tekmar_tn4 import ConnectionClosedError, NullTransport, TekmarTn4Client
-from tekmar_tn4.tpck import TpckParser, serialize
+from tekmar_tn4.protocol.tpck import TpckParser, serialize
+from tekmar_tn4.protocol.trpc import TrpcMethod, TrpcPacket, TrpcService
 from tekmar_tn4.transport import _TpckProtocol
-from tekmar_tn4.trpc import TrpcMethod, TrpcPacket, TrpcService
 
 
 class ClientTcpTest(unittest.IsolatedAsyncioTestCase):

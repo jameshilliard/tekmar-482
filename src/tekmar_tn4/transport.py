@@ -8,12 +8,12 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
 from .exceptions import ConnectionClosedError, ProtocolError, TransportError
-from .tpck import TpckParser, serialize
+from .protocol.tpck import TpckParser, serialize
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
-    from .packet import Packet
+    from .protocol.packet import Packet
 
 _SERIAL_TRANSPORT_CLOSED = "serial transport closed"
 _TCP_TRANSPORT_CLOSED = "TCP transport closed"

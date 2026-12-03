@@ -9,24 +9,24 @@ from tekmar_tn4 import (
     DeviceGroupBinding,
     FailureReason,
     LineBroadcast,
-    NativeAddress,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeMessage,
     Packet,
     SetpointApplication,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
     TxStatus,
     ZoneSyncAdjustment,
     ZoneTargetMode,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
+from tekmar_tn4.protocol.tpck import serialize
 from tekmar_tn4.raw import RawDispatcher
-from tekmar_tn4.tpck import serialize
 
 from .test_bridge import RAW_CAPABILITIES, listen, management
 
-_HOST = NativeAddress(0, 0)
-_PEER = NativeAddress(0x23, 6)
+_HOST = Tn4Address(0, 0)
+_PEER = Tn4Address(0x23, 6)
 
 
 class _Daylight(tzinfo):
@@ -48,16 +48,16 @@ class AnnouncementTests(unittest.TestCase):
         local = datetime(2007, 1, 8, 0, 30, tzinfo=_Daylight(60))
         send = LineBroadcast.clock((3, 1), local)
         assert send.message.to_bytes() == bytes.fromhex("31f00005 1e bf 10 06 07")
-        frame = NativeFrame(3, 100, send.message.to_bytes())
+        frame = Tn4Frame(3, 100, send.message.to_bytes())
         report = frame.clock
         assert report and report.wall_datetime == local.replace(tzinfo=None)
         assert report.daylight and report.weekday == 7
         assert frame.group_report is None
         for payload in ("0001 ff ffff", "0010 01 1e18", "3c00 00 0018"):
-            body = NativeMessage(0x31F, _PEER, bytes.fromhex(payload)).to_bytes()
-            invalid = NativeFrame(1, 0, body).clock
+            body = Tn4Message(0x31F, _PEER, bytes.fromhex(payload)).to_bytes()
+            invalid = Tn4Frame(1, 0, body).clock
             assert invalid and invalid.wall_datetime is None
-        assert NativeFrame(1, 0, bytes.fromhex("31f00002 0102")).clock is None
+        assert Tn4Frame(1, 0, bytes.fromhex("31f00002 0102")).clock is None
         with self.assertRaisesRegex(ValueError, "one-hour"):
             LineBroadcast.clock((1,), local.replace(tzinfo=_Daylight(30)))
         winter = LineBroadcast.clock((1,), local.replace(tzinfo=UTC), dst_mode=0x85)
@@ -66,12 +66,12 @@ class AnnouncementTests(unittest.TestCase):
     def test_group_echo_is_not_a_status_and_members_can_disagree(self) -> None:
         update = LineBroadcast.group((0, 2), 12, enabled=True)
         assert update.message.to_bytes() == bytes.fromhex("21f00002 0c01")
-        assert NativeFrame(0, 0, update.message.to_bytes()).group_report is None
+        assert Tn4Frame(0, 0, update.message.to_bytes()).group_report is None
         for flags, requested, actual in ((0xE1, True, False), (0x1E, False, True)):
-            frame = NativeFrame(
+            frame = Tn4Frame(
                 2,
                 0,
-                NativeMessage(0x20F, _PEER, bytes([12, flags, 9])).to_bytes(),
+                Tn4Message(0x20F, _PEER, bytes([12, flags, 9])).to_bytes(),
             )
             assert frame.group_report is not None and frame.group_report.flags == flags
             assert (
@@ -80,7 +80,7 @@ class AnnouncementTests(unittest.TestCase):
                 frame.group_report.actual,
             ) == (12, requested, actual)
             assert frame.decoded["extension_hex"] == "09"
-        assert NativeFrame(1, 0, bytes.fromhex("20f00001 0c")).group_report is None
+        assert Tn4Frame(1, 0, bytes.fromhex("20f00001 0c")).group_report is None
         cmd = LineBroadcast.zone_sync(
             (0,),
             ZoneSyncAdjustment(1, purging=False, target=ZoneTargetMode.RESET_ONLY),
@@ -91,7 +91,7 @@ class AnnouncementTests(unittest.TestCase):
 
 class GroupReadTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.messages: list[NativeMessage] = []
+        self.messages: list[Tn4Message] = []
         self.blocks = {
             0: b"\x1f" + (101102).to_bytes(3, "little") + (1142).to_bytes(2, "little"),
             0x26: bytes.fromhex("41 04 05"),
@@ -102,7 +102,7 @@ class GroupReadTests(unittest.IsolatedAsyncioTestCase):
 
     async def send(self, data: bytes) -> None:
         assert data[:2] == bytes([0, 3])
-        cmd = NativeMessage.from_bytes(data[6:])
+        cmd = Tn4Message.from_bytes(data[6:])
         self.messages.append(cmd)
         self.stream.feed(Packet(1, bytes([2, 3, 0])))
         if cmd.message_id == 0x2D7:
@@ -112,7 +112,7 @@ class GroupReadTests(unittest.IsolatedAsyncioTestCase):
             )
             block = int.from_bytes(cmd.payload[:2], "little")
             if (body := self.blocks.get(block)) is not None:
-                reply = NativeMessage(0x2E7, _PEER, cmd.payload[:2] + body)
+                reply = Tn4Message(0x2E7, _PEER, cmd.payload[:2] + body)
                 self.stream.feed(
                     Packet(1, bytes([0, 3, 0, 0, 0, 0]) + reply.to_bytes() + bytes(1)),
                 )
@@ -256,12 +256,12 @@ class GroupReadTests(unittest.IsolatedAsyncioTestCase):
 
                 ack = serialize(Packet(1, bytes([2, 3, 0])))
                 for block, sample in self.blocks.items():
-                    native = NativeBlockQuery(_PEER, block).request(_HOST)
+                    native = Tn4BlockQuery(_PEER, block).request(_HOST)
                     request = serialize(
                         Packet(1, bytes([0, 3]) + bytes(4) + native.to_bytes()),
                     )
                     assert await reader.readexactly(len(request)) == request
-                    report = NativeMessage(
+                    report = Tn4Message(
                         0x2E7,
                         _PEER,
                         block.to_bytes(2, "little") + sample,

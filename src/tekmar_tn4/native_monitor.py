@@ -9,17 +9,17 @@ from typing import TYPE_CHECKING
 
 from .bridge import BridgeClient
 from .constants import TN4_PORTS
+from .devices.state import Tn4State
 from .exceptions import ConnectionClosedError
 from .management import BridgeManagement
-from .native import NativeAddress
-from .native_state import NativeState
 from .native_watch import watch_native
+from .protocol.tn4.message import Tn4Address
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from ._wire import GatewayEndpoint
-    from .native_state import NativePath
+    from .devices.state import Tn4Path
     from .normal_trace import NormalNativeSession
     from .raw import CaptureRecord
 
@@ -56,7 +56,7 @@ class NativeMonitor:
         self._idle_check_interval = idle_check_interval
         self._timeout = timeout
         self._stale_after = stale_after
-        self._state = NativeState()
+        self._state = Tn4State()
         self._management: BridgeManagement | None = None
         self._last_error: Exception | None = None
         self._revision = 0
@@ -64,7 +64,7 @@ class NativeMonitor:
         self._running = False
 
     @property
-    def state(self) -> NativeState:
+    def state(self) -> Tn4State:
         """Latest observations; do not mutate from a consumer."""
         return self._state
 
@@ -106,7 +106,7 @@ class NativeMonitor:
                     self._management = None
                     for path in self._state.paths:
                         self._state.forget(path)
-                    self._state = NativeState()
+                    self._state = Tn4State()
                     self._publish()
                 await asyncio.sleep(self._reconnect_interval)
         finally:
@@ -117,7 +117,7 @@ class NativeMonitor:
         self._changed.set()
         self._changed = asyncio.Event()
 
-    def _observed(self, _path: NativePath, state: NativeState) -> None:
+    def _observed(self, _path: Tn4Path, state: Tn4State) -> None:
         self._state = state
         self._publish()
 
@@ -173,7 +173,7 @@ class NativeMonitor:
             asyncio.create_task(
                 watch_native(
                     link,
-                    source=None if self._passive else NativeAddress(0, 0),
+                    source=None if self._passive else Tn4Address(0, 0),
                     timeout=self._timeout,
                     stale_after=self._stale_after,
                     check_port_subnets=True,

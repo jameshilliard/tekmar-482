@@ -9,12 +9,12 @@ from tekmar_tn4 import (
     DeviceGroupBinding,
     FailureReason,
     LineBroadcast,
-    NativeAddress,
-    NativeMessage,
     ProtocolError,
     SnowmeltGroupStatus,
     SnowmeltOperation,
     TekmarTn4Client,
+    Tn4Address,
+    Tn4Message,
     TxResult,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
@@ -29,13 +29,13 @@ _ADMIT = "0312f04b54"
 _UPDATE = "0012f04b54"
 _END = "0212f04b54"
 _GROUP = "031f020401"
-_PEER = NativeAddress(0x12, 1)
+_PEER = Tn4Address(0x12, 1)
 
 
 def block_read(block: int, fields: bytes) -> tuple[str, str]:
     bid = block.to_bytes(2, "little")
     key = "031201000000" + bid.hex() + "0000"
-    peer = NativeMessage(0x2E7, _PEER, bid + fields).to_bytes().hex()
+    peer = Tn4Message(0x2E7, _PEER, bid + fields).to_bytes().hex()
     return "010ff04b54" + key, "040ff04b54" + key + " 020ff04b5403000001000000" + peer
 
 
@@ -149,9 +149,9 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
             async with TekmarTn4Client(script) as client:
                 manager = BridgeManagement(client)
                 for wrong in (
-                    NativeMessage(0x2DF, _PEER, b""),
+                    Tn4Message(0x2DF, _PEER, b""),
                     LineBroadcast.network_init((2,), source=_PEER).message,
-                    NativeMessage(0x3DF, NativeAddress(0, 0), b"", priority=0),
+                    Tn4Message(0x3DF, Tn4Address(0, 0), b"", priority=0),
                 ):
                     with self.assertRaises(ValueError):
                         await manager.send_announcement(2, wrong)
@@ -189,7 +189,7 @@ class NormalAnnounceTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         def status(query: str, fields: str, terminal: str) -> tuple[str, str]:
             key = "030112017f01" + query
-            peer = NativeMessage(0x17E, _PEER, bytes.fromhex(fields)).to_bytes().hex()
+            peer = Tn4Message(0x17E, _PEER, bytes.fromhex(fields)).to_bytes().hex()
             return (
                 "0110f04b54" + key,
                 f"0410f04b54{key} 0210f04b54030001000000{peer} 0210f04b5403{terminal}",

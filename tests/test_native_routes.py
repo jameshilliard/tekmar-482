@@ -2,22 +2,22 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from tekmar_tn4 import GatewayTraceGap, NativePath, NativeState, Packet
+from tekmar_tn4 import GatewayTraceGap, Packet, Tn4Path, Tn4State
 from tekmar_tn4.cli import CliError, build_parser, run
 from tekmar_tn4.cli_native_watch import watch_all_from_args
 from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, frame, identity
 
-_FORWARDED = NativePath(0, TEST_PATH.subnet, TEST_PATH.node)
-_MASTER = NativePath(TEST_PATH.port, TEST_PATH.subnet, 0)
+_FORWARDED = Tn4Path(0, TEST_PATH.subnet, TEST_PATH.node)
+_MASTER = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 0)
 _SCOPE = (0, 3)
 _THERMOSTAT = 107201
 
 
 class RoutesTests(unittest.TestCase):
     def test_prefers_exact_header_claim_without_combining_telemetry(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_THERMOSTAT, path=_FORWARDED))
         state.observe(identity(_THERMOSTAT))
         state.observe(frame(0x36F, bytes.fromhex("01012a fa05 00 0000")))
@@ -41,7 +41,7 @@ class RoutesTests(unittest.TestCase):
         assert copy and copy.air and copy.air.heat and copy.air.heat.temperature_f == 71
 
     def test_never_falls_back_to_a_copy_after_losing_the_claim(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(frame(0x3FF, b"", _MASTER))
         state.observe(identity(_THERMOSTAT, path=_FORWARDED))
         # The master claims port 3, but only the forwarded route has an identity.
@@ -57,33 +57,33 @@ class RoutesTests(unittest.TestCase):
     def test_competing_header_claims_and_revision_conflicts_are_unresolved(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         for path in (TEST_PATH, _FORWARDED):
             state.observe(identity(_THERMOSTAT, path=path))
-            state.observe(frame(0x3FF, b"", NativePath(path.port, path.subnet, 0)))
+            state.observe(frame(0x3FF, b"", Tn4Path(path.port, path.subnet, 0)))
         (device,) = state.device_routes(ports=_SCOPE)
         assert device.claiming_ports == _SCOPE and device.preferred is None
-        state.forget(NativePath(_FORWARDED.port, _FORWARDED.subnet, 0))
+        state.forget(Tn4Path(_FORWARDED.port, _FORWARDED.subnet, 0))
         state.observe(identity(_THERMOSTAT, z=2, path=_FORWARDED))
         (device,) = state.device_routes(ports=_SCOPE)
         assert device.identity_conflict and device.preferred is None
         state.observe(identity(_THERMOSTAT, path=_FORWARDED))
         assert state.device_routes(ports=_SCOPE)[0].preferred == TEST_PATH
-        state.observe(frame(0x3FF, b"", NativePath(3, TEST_PATH.subnet ^ 0x20, 0)))
+        state.observe(frame(0x3FF, b"", Tn4Path(3, TEST_PATH.subnet ^ 0x20, 0)))
         assert state.device_routes(ports=_SCOPE)[0].preferred is None
 
     def test_different_full_subnets_and_unrelated_ports_are_not_combined(self) -> None:
-        state = NativeState()
-        other = NativePath(0, TEST_PATH.subnet ^ 0x20, TEST_PATH.node)
+        state = Tn4State()
+        other = Tn4Path(0, TEST_PATH.subnet ^ 0x20, TEST_PATH.node)
         state.observe(identity(_THERMOSTAT))
         state.observe(identity(_THERMOSTAT, path=other))
         state.observe(frame(0x3FF, b"", _MASTER))
-        state.observe(frame(0x3FF, b"", NativePath(4, TEST_PATH.subnet, 0)))
+        state.observe(frame(0x3FF, b"", Tn4Path(4, TEST_PATH.subnet, 0)))
         second, first = state.device_routes(ports=_SCOPE)
         assert first.preferred == TEST_PATH and first.paths == (TEST_PATH,)
         assert second.preferred is None and second.paths == (other,)
         assert state.device_routes(ports=(0,))[0].preferred == other
-        state.observe(frame(0x3FF, b"", NativePath(0, TEST_PATH.subnet, 0)))
+        state.observe(frame(0x3FF, b"", Tn4Path(0, TEST_PATH.subnet, 0)))
         assert state.device_routes(ports=(0,))[0].preferred is None
         for ports in ((), (5,)):
             with self.subTest(ports=ports), self.assertRaises(ValueError):
@@ -92,7 +92,7 @@ class RoutesTests(unittest.TestCase):
     def test_first_empty_master_report_is_new_evidence_for_an_existing_source(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(frame(0x3CF, bytes.fromhex("bc07 00c0 9828 2211 fe"), _MASTER))
         assert not state.master_subnets(TEST_PATH.port)
         assert state.observe(frame(0x3FF, b"", _MASTER)) == (_MASTER,)

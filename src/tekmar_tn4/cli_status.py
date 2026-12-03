@@ -6,31 +6,31 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from .constants import TN4_PORTS
+from .devices.state import Tn4Path
 from .management import BridgeManagement
-from .native import NativeAddress
-from .native_payloads.climate import ThermostatMode
-from .native_payloads.layouts import FloorLimit, RoomLimit
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
-from .native_payloads.thermostat import TargetSlot, ThermostatTarget
-from .native_state import NativePath
 from .native_status import read_snowmelt_status
 from .native_watch import watch_climate
+from .protocol.tn4.message import Tn4Address
+from .protocol.tn4.payloads.climate import ThermostatMode
+from .protocol.tn4.payloads.layouts import FloorLimit, RoomLimit
+from .protocol.tn4.payloads.thermostat import TargetSlot, ThermostatTarget
+from .protocol.tn4.queries import NativeStatusQuery, StatusRequest
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable
 
     from ._observation import ObservationStream
-    from .native_payloads.sensors import ThermostatSensors
+    from .devices.state import NativeAirChannel, NativeClimate
     from .native_plant import PlantEquipment, WaterSample, WaterValue
     from .native_plant_registers import PlantRegisters
     from .native_sensors import SensorObservation
-    from .native_state import NativeAirChannel, NativeClimate
     from .native_status import NativeStatusBatch
     from .native_targets import ThermostatAdjustments
     from .native_thermostat_equipment import ThermostatEquipment
     from .native_watch import ClimateChange
     from .native_water import WaterSource
+    from .protocol.tn4.payloads.sensors import ThermostatSensors
     from .raw import BridgeStream
     from .water_topology import WaterSystem
 
@@ -347,10 +347,10 @@ async def watch_from_args(
 
     result = await watch_climate(
         stream,
-        (NativePath(*p) for p in args.device) if args.device else None,
+        (Tn4Path(*p) for p in args.device) if args.device else None,
         source=None
         if args.passive
-        else NativeAddress(args.source_subnet, args.source_node),
+        else Tn4Address(args.source_subnet, args.source_node),
         duration=args.duration,
         timeout=args.timeout,
         on_change=changed,
@@ -595,12 +595,12 @@ async def read_status_from_args(
     args: argparse.Namespace,
 ) -> NativeStatusBatch:
     kind = args.status_request
-    source = NativeAddress(args.source_subnet, args.source_node)
+    source = Tn4Address(args.source_subnet, args.source_node)
     if kind is StatusRequest.SNOWMELT:
         if isinstance(stream, BridgeManagement):
             return await stream.read_snowmelt_status(
                 args.port,
-                NativeAddress(args.subnet, args.node),
+                Tn4Address(args.subnet, args.node),
                 keys=args.keys,
                 all_keys=args.all_keys,
                 timeout=args.timeout,
@@ -608,22 +608,22 @@ async def read_status_from_args(
         return await read_snowmelt_status(
             stream,
             args.port,
-            NativeAddress(args.subnet, args.node),
+            Tn4Address(args.subnet, args.node),
             source=source,
             keys=args.keys,
             all_keys=args.all_keys,
             timeout=args.timeout,
         )
-    peer: NativeAddress | None
+    peer: Tn4Address | None
     if kind is StatusRequest.HUMIDITY:
-        peer = NativeAddress(args.subnet, args.node)
+        peer = Tn4Address(args.subnet, args.node)
         query = (
             NativeStatusQuery.humidity_for_node(peer.subnet, peer.block_node)
             if args.selector is None
             else NativeStatusQuery.humidity(peer.subnet, args.selector)
         )
     else:
-        peer = NativeAddress(*args.peer) if args.peer else None
+        peer = Tn4Address(*args.peer) if args.peer else None
         if kind in {StatusRequest.IO_CHANNEL, StatusRequest.IO_DISCOVERY}:
             query = NativeStatusQuery.io(
                 args.io_subnet,

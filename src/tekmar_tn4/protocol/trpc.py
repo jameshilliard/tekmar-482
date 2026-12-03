@@ -8,13 +8,14 @@ from enum import IntEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
-from .constants import SETBACK_SETPOINT_MAP, ThaSetback, ThaValue
-from .exceptions import (
+from tekmar_tn4.constants import SETBACK_SETPOINT_MAP, ThaSetback, ThaValue
+from tekmar_tn4.exceptions import (
     ProtocolError,
     UnknownFieldError,
     UnknownMethodError,
     UnknownServiceError,
 )
+
 from .packet import TYPE_TRPC, Packet
 
 if TYPE_CHECKING:

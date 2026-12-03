@@ -22,6 +22,8 @@ from tekmar_tn4 import (
     BridgeManagement,
     BridgeMode,
     ConnectionClosedError,
+    DeviceIdentity,
+    DeviceIdentityMismatchError,
     FirmwareInfo,
     FirmwareTarget,
     GatewayEndpoint,
@@ -29,18 +31,10 @@ from tekmar_tn4 import (
     IoEndpoint,
     LineBroadcast,
     LocalScheduleOverride,
-    NativeAddress,
-    NativeBlockQuery,
     NativeField,
-    NativeFrame,
-    NativeIdentity,
-    NativeIdentityMismatchError,
     NativeInventory,
-    NativeMessage,
-    NativePath,
     NativeScene,
     NativeSnapshot,
-    NativeState,
     NativeStatusQuery,
     NativeWriteStatus,
     PeerBusErrors,
@@ -75,6 +69,12 @@ from tekmar_tn4 import (
     ThermostatSensorMonitor,
     ThermostatTarget,
     ThermostatTargetChange,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     TraceOrigin,
     TracePacket,
     TraceTx,
@@ -231,10 +231,10 @@ def _block(
     return port, f"6d70000b {block} {route} {selector}000000", (reply,)
 
 
-_THERMOSTAT = NativeAddress(0x23, 5)
-_SNOW = NativeAddress(0x14, 3)
-_PLANT = NativeAddress(0x2A, 8)
-_SETPOINT = NativeAddress(0x31, 7)
+_THERMOSTAT = Tn4Address(0x23, 5)
+_SNOW = Tn4Address(0x14, 3)
+_PLANT = Tn4Address(0x2A, 8)
+_SETPOINT = Tn4Address(0x31, 7)
 
 
 @unittest.skipUnless(_IMAGE, "set TEKMAR_TEST_FLASH_IMAGE to run the ARM interop suite")
@@ -286,7 +286,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             assert (await raw.send(3, body)).status is TxStatus.ACK
             inventory = NativeInventory()
             echo, peer = await raw.read(), await raw.read()
-            assert isinstance(echo, NativeFrame) and isinstance(peer, NativeFrame)
+            assert isinstance(echo, Tn4Frame) and isinstance(peer, Tn4Frame)
             assert echo.body == peer.body == body
             assert echo.rx_flags == RxFlag.LOCAL_ECHO | RxFlag.ACK
             assert inventory.observe(echo) is None and not inventory.devices
@@ -298,8 +298,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             async with bridge.stream() as stream:
                 batch = await stream.read_block_group(
                     3,
-                    NativeBlockQuery(_THERMOSTAT, 3),
-                    source=NativeAddress(0, 0),
+                    Tn4BlockQuery(_THERMOSTAT, 3),
+                    source=Tn4Address(0, 0),
                 )
                 assert (
                     batch.tx_result is not None
@@ -320,7 +320,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             ports = set()
             for _ in range(5):
                 record = await base.read()
-                assert isinstance(record, NativeFrame)
+                assert isinstance(record, Tn4Frame)
                 assert record.body.hex() == body and record.rx_flags is None
                 ports.add(record.port)
             assert ports == set(range(5))
@@ -328,7 +328,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_normal_watch_discovers_io_after_identifying_a_quiet_553(
         self,
     ) -> None:
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         endpoint = IoEndpoint(path.subnet, path.node)
         script = (
             _block(3, "23 10000000", "0000", "6e723149 00003f 8e9a01 c60402"),
@@ -345,7 +345,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         )
         complete = asyncio.Event()
 
-        def observe(updated: NativePath, state: NativeState) -> None:
+        def observe(updated: Tn4Path, state: Tn4State) -> None:
             if (
                 updated == path
                 and (directory := state.io_directory(path, endpoint))
@@ -377,7 +377,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_normal_watch_reads_known_io_endpoint_from_a_node_zero_peer(
         self,
     ) -> None:
-        path = NativePath(3, 0x23, 0)
+        path = Tn4Path(3, 0x23, 0)
         endpoint = IoEndpoint(0x43, 0xA5)
         script = (
             (
@@ -391,7 +391,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         )
         complete = asyncio.Event()
 
-        def observe(updated: NativePath, state: NativeState) -> None:
+        def observe(updated: Tn4Path, state: Tn4State) -> None:
             if (
                 updated == path
                 and (directory := state.io_directory(path, endpoint))
@@ -436,7 +436,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 3,
                 IoEndpoint(0x23, 5),
                 peer=_THERMOSTAT,
-                identity=NativeIdentity(105102, 1222, 1, 1),
+                identity=DeviceIdentity(105102, 1222, 1, 1),
             )
             assert not read.discovery.answered
             assert read.discovery.covered == set(range(5))
@@ -465,7 +465,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 3,
                 IoEndpoint(0x23, 5),
                 peer=_THERMOSTAT,
-                identity=NativeIdentity(105102, 1222, 1, 1),
+                identity=DeviceIdentity(105102, 1222, 1, 1),
             )
             missed, later = read.supplemental
             assert missed.tx_result and missed.tx_result.status is TxStatus.ACK
@@ -522,10 +522,10 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 and tx.origin is TraceOrigin.STAGE_COMMAND
             )
             assert attempts == [(p, bytes.fromhex(body)) for p, body, _ in script]
-            target = await manager.traffic.device(NativePath(4, 0x23, 24))
+            target = await manager.traffic.device(Tn4Path(4, 0x23, 24))
             assert target is not None and target.counts.tx_ack == 1
             for node in (1, 16, 24):
-                assert await manager.traffic.device(NativePath(1, 0xAB, node)) is None
+                assert await manager.traffic.device(Tn4Path(1, 0xAB, node)) is None
         assert trace.gateway_drops == (0,) * 5 and not trace.host_drops
 
     async def test_normal_service_frames_preserve_explicit_headers_and_trace(
@@ -543,7 +543,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 *(
                     manager.send_service_frame(
                         p,
-                        NativeMessage.from_bytes(bytes.fromhex(body)),
+                        Tn4Message.from_bytes(bytes.fromhex(body)),
                     )
                     for p, body, _ in script
                 ),
@@ -584,10 +584,10 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 ("1800", "6e723143 180000"),
             )
         )
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         complete = asyncio.Event()
 
-        def observe(updated: NativePath, state: NativeState) -> None:
+        def observe(updated: Tn4Path, state: Tn4State) -> None:
             assert updated == path
             climate = state.climate(path)
             if climate is not None and not state.missing_sensor_reads(path):
@@ -635,7 +635,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             assert inputs[SensorSlot.EXTERNAL_1].current_raw == 0x05F5
             replacement = await manager.read_block_group(
                 3,
-                NativeBlockQuery(_THERMOSTAT, 0x17),
+                Tn4BlockQuery(_THERMOSTAT, 0x17),
             )
             assert monitor.observe(replacement.require_report())
             inputs = {item.slot: item for item in monitor.devices[0].sensors.inputs}
@@ -662,7 +662,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         )
         async with _gateway(script) as manager:
             batches = [
-                await manager.read_block_group(3, NativeBlockQuery(_THERMOSTAT, b))
+                await manager.read_block_group(3, Tn4BlockQuery(_THERMOSTAT, b))
                 for b in (0, 1, 4, 8, 0x58)
             ]
             assert all(not batch.missing_nodes for batch in batches)
@@ -691,7 +691,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         )
         async with _gateway(script) as manager:
             batches = [
-                await manager.read_block_group(3, NativeBlockQuery(_THERMOSTAT, b))
+                await manager.read_block_group(3, Tn4BlockQuery(_THERMOSTAT, b))
                 for b in (0, 0x0A, 0x1B, 0x99, 0x9A, 0xA8)
             ]
             assert all(not batch.missing_nodes for batch in batches)
@@ -718,7 +718,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         )
         async with _gateway(script) as manager:
             batches = [
-                await manager.read_block_group(3, NativeBlockQuery(_THERMOSTAT, b))
+                await manager.read_block_group(3, Tn4BlockQuery(_THERMOSTAT, b))
                 for b in (0, RoomLimit.MINIMUM_ROOM_HEAT)
             ]
             assert batches[1].require_report().message.payload == bytes.fromhex(
@@ -744,12 +744,12 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         )
         async with _gateway(script) as manager:
             batches = [
-                await manager.read_block_group(3, NativeBlockQuery(_THERMOSTAT, b))
+                await manager.read_block_group(3, Tn4BlockQuery(_THERMOSTAT, b))
                 for b in (0, 0x0B, 0x0C, 0xA9, 0xAA, 0xAD)
             ]
             assert all(not batch.missing_nodes for batch in batches)
             ((path, policy),) = NativeSnapshot(tuple(batches), ()).operating_policies
-            assert path == NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+            assert path == Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
             assert policy.shutdown_source_raw == 2
             assert policy.warm_shutdown and policy.warm_shutdown.slots == (
                 74,
@@ -771,14 +771,14 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_watch_resumes_busy_wire_after_an_abandoned_firmware_read(
         self,
     ) -> None:
-        blocked = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
-        healthy = NativePath(4, _PLANT.subnet, _PLANT.node)
+        blocked = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        healthy = Tn4Path(4, _PLANT.subnet, _PLANT.node)
         script = (
             (3, "6d70000b 4100 23 10000000 00000000", ()),
             _block(3, "23 10000000", "0000", "6e723149 00003f 430d03 c60402"),
             _block(4, "2a 80000000", "0000", "6e72a209 00003f 440d03 b60402"),
         )
-        evidence: list[NativePath] = []
+        evidence: list[Tn4Path] = []
         complete = asyncio.Event()
         rejections = 0
 
@@ -791,7 +791,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             ):
                 rejections += 1
 
-        def observe(path: NativePath, state: NativeState) -> None:
+        def observe(path: Tn4Path, state: Tn4State) -> None:
             if path not in evidence and state.identity(path) is not None:
                 evidence.append(path)
                 if len(evidence) == 2:
@@ -806,7 +806,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(TimeoutError):
                     await manager.read_block(
                         3,
-                        NativeBlockQuery(_THERMOSTAT, 0x41),
+                        Tn4BlockQuery(_THERMOSTAT, 0x41),
                         timeout=0.02,
                     )
                 watch = tasks.create_task(
@@ -833,11 +833,11 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         )
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         modes: list[ThermostatMode] = []
         changed = asyncio.Event()
 
-        def observe(updated: NativePath, state: NativeState) -> None:
+        def observe(updated: Tn4Path, state: Tn4State) -> None:
             assert updated == path
             if (climate := state.climate(path)) and climate.setup.mode is not None:
                 modes.append(climate.setup.mode)
@@ -854,8 +854,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             )
             # A second identity exchange lets the peer publish its mode changes
             # before replying, without competing with autonomous discovery.
-            await manager.read_block(3, NativeBlockQuery(_THERMOSTAT, 0))
-            await manager.read_block(3, NativeBlockQuery(_THERMOSTAT, 0))
+            await manager.read_block(3, Tn4BlockQuery(_THERMOSTAT, 0))
+            await manager.read_block(3, Tn4BlockQuery(_THERMOSTAT, 0))
             async with asyncio.timeout(5):
                 await changed.wait()
             assert modes == [ThermostatMode.OFF, ThermostatMode.HEAT]
@@ -873,12 +873,12 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             ),
             (3, "6d700007 0300 23 10000000", ("6e723146 030007 010405",)),
         )
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         observations: list[tuple[int | None, tuple[int, bool]]] = []
         reserved: list[tuple[object, object]] = []
         confirmed = asyncio.Event()
 
-        def observe(updated: NativePath, state: NativeState) -> None:
+        def observe(updated: Tn4Path, state: Tn4State) -> None:
             if (
                 updated == path
                 and (device := state.climate(path))
@@ -899,9 +899,9 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             watch = tasks.create_task(
                 watch_native(capture, source=None, on_change=observe),
             )
-            identify = NativeBlockQuery(_THERMOSTAT, 0)
+            identify = Tn4BlockQuery(_THERMOSTAT, 0)
             await manager.read_block(3, identify)
-            await manager.read_block(3, NativeBlockQuery(_THERMOSTAT, 3))
+            await manager.read_block(3, Tn4BlockQuery(_THERMOSTAT, 3))
             await manager.read_block(3, identify)
             async with asyncio.timeout(5):
                 await confirmed.wait()
@@ -911,7 +911,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             watch.cancel()
 
     async def test_member_channels_do_not_repoll_mode_via_firmware(self) -> None:
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         outdoor = "72f23002 0106"
         setup_read = "6d700007 0300 23 10000000"
         script = (
@@ -930,7 +930,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             (3, "32700000", ("76f23148 2104500306000000", outdoor)),
             (3, setup_read, ("6e723146 030007 010401",)),
         )
-        state = NativeState()
+        state = Tn4State()
 
         async def wait_mode(
             capture: NormalPeerCapture,
@@ -943,7 +943,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                     state.observe(await capture.read())
 
         async with _gateway(script) as manager, manager.peer_capture([3]) as capture:
-            await manager.read_block(3, NativeBlockQuery(path.address, 0))
+            await manager.read_block(3, Tn4BlockQuery(path.address, 0))
             query = NativeStatusQuery(StatusRequest.OUTDOOR)
             assert (await manager.read_status(3, query)).answered
             await wait_mode(capture, ThermostatMode.AUTO)
@@ -967,7 +967,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             await wait_mode(capture, ThermostatMode.HEAT)
 
     async def test_invalid_block_layout_is_trace_only_on_the_firmware(self) -> None:
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         bad = "6e723184 000007aa"  # Node six, only one of three identity bytes.
         setup = "6e723146 030007 010401"
         script = (
@@ -986,8 +986,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         async with _gateway_client(script) as client:
             manager = BridgeManagement(client)
             async with manager.peer_capture((3,)) as capture:
-                await manager.read_block(3, NativeBlockQuery(path.address, 0))
-                report = await manager.read_block(3, NativeBlockQuery(path.address, 3))
+                await manager.read_block(3, Tn4BlockQuery(path.address, 0))
+                report = await manager.read_block(3, Tn4BlockQuery(path.address, 3))
                 assert report.body == bytes.fromhex(setup)
                 query = NativeStatusQuery(StatusRequest.OUTDOOR)
                 assert (await manager.read_status(3, query)).answered
@@ -1004,7 +1004,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 async with asyncio.timeout(5):
                     while True:
                         frame = await capture.read()
-                        if isinstance(frame, NativeFrame) and frame.body == bad_body:
+                        if isinstance(frame, Tn4Frame) and frame.body == bad_body:
                             assert "truncated" in frame.decoded
                             break
 
@@ -1016,13 +1016,13 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             _block(3, "23 10000000", "3700", "6e723144 370001 07"),
             _block(3, "23 10000000", "3700", "6e723143 370000"),
         )
-        path = NativePath(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
+        path = Tn4Path(3, _THERMOSTAT.subnet, _THERMOSTAT.node)
         async with _gateway(script) as manager:
             identity = await manager.read_block_group(
                 3,
-                NativeBlockQuery(_THERMOSTAT, 0),
+                Tn4BlockQuery(_THERMOSTAT, 0),
             )
-            query = NativeBlockQuery(_THERMOSTAT, 0x37)
+            query = Tn4BlockQuery(_THERMOSTAT, 0x37)
             override = await manager.read_block_group(3, query)
             missing = await manager.read_block_group(3, query)
             assert not override.missing_nodes and not missing.missing_nodes
@@ -1047,7 +1047,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         async with _gateway(script) as manager:
             identity = await manager.read_block_group(
                 3,
-                NativeBlockQuery(_THERMOSTAT, 0),
+                Tn4BlockQuery(_THERMOSTAT, 0),
             )
             batch = await manager.read_status(
                 3,
@@ -1116,7 +1116,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             read("1300", "6e72314a 13007f 0306090c0f3030"),
         )
         async with _gateway(script) as manager:
-            expected = NativeIdentity(105102, 1222, 2, None)
+            expected = DeviceIdentity(105102, 1222, 2, None)
             mode = await manager.write_thermostat_mode(
                 3,
                 _THERMOSTAT,
@@ -1150,7 +1150,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 manager,
                 3,
                 ScheduleTarget(_THERMOSTAT),
-                source=NativeAddress(0, 0),
+                source=Tn4Address(0, 0),
             )
             assert week.table_complete
             occupied, unoccupied = week.rows
@@ -1189,9 +1189,9 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             }
             result = await manager.write_block(
                 port,
-                NativeBlockQuery(_THERMOSTAT, WritableBlock.SCENE_SETUP),
+                Tn4BlockQuery(_THERMOSTAT, WritableBlock.SCENE_SETUP),
                 changes,
-                expected_identity=NativeIdentity(105102, 1222, 2, None),
+                expected_identity=DeviceIdentity(105102, 1222, 2, None),
                 preview=False,
             )
             assert (
@@ -1207,12 +1207,12 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_thermostat_mode_rejects_a_replaced_peer(self) -> None:
         port = 3
-        expected = NativeIdentity(105102, 1222, 2, None)  # Selected 553.
+        expected = DeviceIdentity(105102, 1222, 2, None)  # Selected 553.
         response = "6e723149 00003f c1a201 d20402"  # A 532 now claims the same node.
         query = _block(port, "23 10000000", "0000", response)
         # The next admissible transmission is a new read, never a setup or update.
         async with _gateway((query, query)) as manager:
-            with self.assertRaises(NativeIdentityMismatchError) as raised:
+            with self.assertRaises(DeviceIdentityMismatchError) as raised:
                 await manager.write_thermostat_mode(
                     port,
                     _THERMOSTAT,
@@ -1221,8 +1221,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                     preview=False,
                 )
             assert raised.exception.expected == expected
-            assert raised.exception.observed == NativeIdentity(107201, 1234, 2, None)
-            reply = await manager.read_block(port, NativeBlockQuery(_THERMOSTAT, 0))
+            assert raised.exception.observed == DeviceIdentity(107201, 1234, 2, None)
+            reply = await manager.read_block(port, Tn4BlockQuery(_THERMOSTAT, 0))
             assert reply.body == bytes.fromhex(response)
 
     async def test_peer_address_move_aborts_an_admitted_edit(self) -> None:
@@ -1230,7 +1230,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         initial = _block(port, "23 10000000", "0500", "6e723148 05001f 2a212a211e")
         guard: Exchange = (port, initial[1], ("7e736182 2305",))
         # A subsequent read of the new address can use the released port.
-        moved = NativeAddress(0x36, 6)
+        moved = Tn4Address(0x36, 6)
         script = (
             _block(port, "23 10000000", "0000", "6e723149 00003f 8e9a01 c60402"),
             initial,
@@ -1240,15 +1240,15 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
         async with _gateway(script) as manager:
             result = await manager.write_block(
                 port,
-                NativeBlockQuery(_THERMOSTAT, 5),
+                Tn4BlockQuery(_THERMOSTAT, 5),
                 {NativeField.WAKE: 46},
-                expected_identity=NativeIdentity(105102, 1222, 2, None),
+                expected_identity=DeviceIdentity(105102, 1222, 2, None),
                 preview=False,
             )
             assert result.status is NativeWriteStatus.TARGET_MOVED
             assert result.guard_result and result.guard_result.completed_frame
             assert result.tx_result is None and result.readback is None
-            report = await manager.read_block(port, NativeBlockQuery(moved, 0))
+            report = await manager.read_block(port, Tn4BlockQuery(moved, 0))
             assert report.message.source == moved
 
     async def test_schedule_setup_stages_a_row_then_enables_a_553(self) -> None:
@@ -1283,7 +1283,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 manager,
                 3,
                 target,
-                source=NativeAddress(0, 0),
+                source=Tn4Address(0, 0),
             )
             result = await manager.configure_schedule(
                 3,
@@ -1295,7 +1295,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 expected_config=before.config,
-                expected_identity=NativeIdentity(105102, 1222, 2, None),
+                expected_identity=DeviceIdentity(105102, 1222, 2, None),
                 preview=False,
             )
             assert not result.remaining and result.status is NativeWriteStatus.CONFIRMED
@@ -1310,7 +1310,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_timer_format_preserves_index_and_master_in_all_four_rows(
         self,
     ) -> None:
-        timer = NativeAddress(0x45, 5)
+        timer = Tn4Address(0x45, 5)
         identity = _block(3, "45 10000000", "0000", "6e745149 00003f ef8a01 950402")
 
         def row(block: str, header: str) -> Exchange:
@@ -1353,8 +1353,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             assert all(s.proposed.payload[4] == 0x5A for s in result.steps)
 
     async def test_indexed_timer_edit_uses_its_resolved_owner(self) -> None:
-        local = NativePath(3, 0x45, 5)
-        mirror = NativePath(2, local.subnet, local.node)
+        local = Tn4Path(3, 0x45, 5)
+        mirror = Tn4Path(2, local.subnet, local.node)
         ports = (local.port, mirror.port)
         identify = "6e745149 00003f ef8a01 950402"  # 033 timer.
         past = "6e74514b 3800ff 7a 0106090c0f1215"
@@ -1377,7 +1377,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             (3, "6df0000c 4505 3800 7a 3006090c0f1215", ()),
             read(3, "3800", readback, "02"),
         )
-        state = NativeState()
+        state = Tn4State()
         async with _gateway(script) as manager, manager.peer_capture(ports) as capture:
             for port in ports:
                 present = await manager.read_status(
@@ -1385,9 +1385,9 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                     NativeStatusQuery(StatusRequest.MASTER),
                 )
                 assert present.answered
-            query = NativeBlockQuery(local.address, 0x38, selector=2)
+            query = Tn4BlockQuery(local.address, 0x38, selector=2)
             for path in (mirror, local):
-                await manager.read_block(path.port, NativeBlockQuery(path.address, 0))
+                await manager.read_block(path.port, Tn4BlockQuery(path.address, 0))
                 await manager.read_block(path.port, query)
             async with asyncio.timeout(5):
                 while any(state.block(p, 0x38, 2) is None for p in (local, mirror)):
@@ -1516,12 +1516,12 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 )
 
             product, _ = await asyncio.gather(
-                manager.read_block_group(4, NativeBlockQuery(_PLANT, 0)),
+                manager.read_block_group(4, Tn4BlockQuery(_PLANT, 0)),
                 change_setpoint(),
             )
             pump = await manager.read_block_group(
                 4,
-                NativeBlockQuery(_PLANT, 0x44, 0x81),
+                Tn4BlockQuery(_PLANT, 0x44, 0x81),
             )
             directory = await manager.read_status(
                 4,
@@ -1529,7 +1529,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 peer=_PLANT,
             )
             state = NativeSnapshot((product, pump), (directory,)).observed_state()
-            plant = state.plant_registers(NativePath(4, _PLANT.subnet, _PLANT.node))
+            plant = state.plant_registers(Tn4Path(4, _PLANT.subnet, _PLANT.node))
             assert plant is not None
             assert [(r.selector, r.hours) for r in plant.runtimes] == [(0x81, 0x2345)]
             book = IoDirectory.from_batch(directory)
@@ -1548,19 +1548,19 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             _block(4, "2a 80000000", "6200", "6e72a207 62000f 34560080"),
         )
         async with _gateway(script) as manager:
-            identity = await manager.read_block_group(4, NativeBlockQuery(_PLANT, 0))
+            identity = await manager.read_block_group(4, Tn4BlockQuery(_PLANT, 0))
             assert identity.require_report().decoded["model"] == "406"
             reports = [
                 await manager.read_block_group(
                     4,
-                    NativeBlockQuery(_PLANT, block, selector),
+                    Tn4BlockQuery(_PLANT, block, selector),
                 )
                 for block, selector in ((0x48, 1), (0x49, 1), (0x62, None))
             ]
             assert all(not report.missing_nodes for report in reports)
             assert NativeSnapshot((identity, *reports), ()).peer_links == (
                 (
-                    NativePath(4, _PLANT.subnet, _PLANT.node),
+                    Tn4Path(4, _PLANT.subnet, _PLANT.node),
                     PeerLinkCounters(
                         (PeerBusErrors(1, None, 254, None, None, None, None, 7),),
                         (PeerBusEvents(1, 0, 9, 4, 2),),
@@ -1612,8 +1612,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_plant_topology_resolves_each_loop_with_forwarded_reports(
         self,
     ) -> None:
-        boiler = NativePath(3, 0x45, 31)
-        mix = NativePath(2, 0x56, 31)
+        boiler = Tn4Path(3, 0x45, 31)
+        mix = Tn4Path(2, 0x56, 31)
         statuses = (
             "7cf457c9 bc07 00c0 9828 2211 fe",
             "7cf567c9 0807 00c0 1426 4400 01",
@@ -1626,7 +1626,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             _block(3, "45 00000040", "2400", "6e7457c5 240041 00 02"),
             _block(2, "56 00000040", "0200", "6e7567c5 020003 85 31"),
         )
-        state = NativeState()
+        state = Tn4State()
         async with _gateway(script) as manager, manager.peer_capture((2, 3)) as capture:
             query = NativeStatusQuery(StatusRequest.MASTER)
             for path, register in ((boiler, 0x24), (mix, 0x02)):
@@ -1644,7 +1644,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 for block in (0, register):
                     await manager.read_block(
                         path.port,
-                        NativeBlockQuery(path.address, block),
+                        Tn4BlockQuery(path.address, block),
                     )
 
             async with asyncio.timeout(3):
@@ -1675,8 +1675,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_cold_watch_finds_a_quiet_thermostat_from_the_master_subnet(
         self,
     ) -> None:
-        path = NativePath(3, 0x45, 0)
-        quiet = NativePath(3, 0x45, 5)
+        path = Tn4Path(3, 0x45, 0)
+        quiet = Tn4Path(3, 0x45, 5)
         script = (
             (3, "32700000", ("72f45002 fa05", "7cf45009 bc07 00c0 9828 2211 fe")),
             (3, "3f700000", ("7ff45001 45",)),
@@ -1687,11 +1687,9 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             ),
             _block(3, "45 10000000", "0300", "6e745144 030001 01"),
         )
-        observed: asyncio.Future[NativeState] = (
-            asyncio.get_running_loop().create_future()
-        )
+        observed: asyncio.Future[Tn4State] = asyncio.get_running_loop().create_future()
 
-        def change(peer: NativePath, state: NativeState) -> None:
+        def change(peer: Tn4Path, state: Tn4State) -> None:
             if (
                 peer == quiet
                 and (climate := state.climate(quiet)) is not None
@@ -1731,8 +1729,8 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
     async def test_header_only_presence_selects_the_local_thermostat_read_route(
         self,
     ) -> None:
-        local = NativePath(3, 0x45, 5)
-        mirror = NativePath(2, 0x45, 5)
+        local = Tn4Path(3, 0x45, 5)
+        mirror = Tn4Path(2, 0x45, 5)
         report = "6e745149 00003f 9d8f01 9c0402"  # 527 thermostat.
         partial = "6e745148 00001f 9d8f01 9c04"  # Z missing.
         different = "6e745149 00003f 8e9a01 c60402"  # 553 thermostat.
@@ -1745,7 +1743,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             _block(3, "45 10000000", "0000", partial),
             _block(3, "45 10000000", "0000", different),
         )
-        state = NativeState()
+        state = Tn4State()
         async with _gateway(script) as manager, manager.peer_capture((2, 3)) as capture:
             for port in (3, 2):
                 result = await manager.read_status(
@@ -1754,7 +1752,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 )
                 assert result.answered and result.reports[0].message.payload == b""
             for path in (mirror, local):
-                await manager.read_block(path.port, NativeBlockQuery(path.address, 0))
+                await manager.read_block(path.port, Tn4BlockQuery(path.address, 0))
 
             async with asyncio.timeout(5):
                 while any(state.identity(p) is None for p in (local, mirror)):
@@ -1767,16 +1765,16 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             assert not state.has_master_announcement(preferred.port)  # No hydronic map.
             sample = await manager.read_block(
                 preferred.port,
-                NativeBlockQuery(preferred.address, 3),
+                Tn4BlockQuery(preferred.address, 3),
             )
             assert sample.port == local.port and sample.decoded["mode_setting"] == 1
             expected = state.identity(preferred)
             assert expected is not None
             for seen in (
-                NativeIdentity(102301, 1180, None, None),
-                NativeIdentity(105102, 1222, 2, None),
+                DeviceIdentity(102301, 1180, None, None),
+                DeviceIdentity(105102, 1222, 2, None),
             ):
-                with self.assertRaises(NativeIdentityMismatchError) as raised:
+                with self.assertRaises(DeviceIdentityMismatchError) as raised:
                     await manager.write_thermostat_target(
                         preferred.port,
                         preferred.address,

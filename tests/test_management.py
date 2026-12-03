@@ -9,14 +9,14 @@ from tekmar_tn4 import (
     BridgeMode,
     ErrorSource,
     LinkServiceTiming,
-    NativePath,
     NullTransport,
     PortTransmitTiming,
     ProtocolError,
     TekmarTn4Client,
+    Tn4Path,
     TransmitTimingMiss,
 )
-from tekmar_tn4.packet import TYPE_TRPC, Packet
+from tekmar_tn4.protocol.packet import TYPE_TRPC, Packet
 
 
 class Script(NullTransport):
@@ -114,7 +114,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
         assert not script.rows
 
     async def test_normal_identity_never_sets_or_changes_mode(self) -> None:
-        target = NativePath(2, 0x42, 31)
+        target = Tn4Path(2, 0x42, 31)
         request = "010df04b5402421f"
         script = Script(
             (request, "040df04b5402421f"),
@@ -124,7 +124,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
         async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             with self.assertRaises(ValueError):
-                await manager.request_identity(NativePath(2, 0x42, 0))
+                await manager.request_identity(Tn4Path(2, 0x42, 0))
             await manager.request_identity(target)
             with self.assertRaisesRegex(ProtocolError, "busy"):
                 await manager.request_identity(target)

@@ -5,17 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from .native import NativeBlockQuery
 from .native_line import BroadcastIssue, BroadcastResult, LineBroadcast
-from .native_payloads.codec import require_type
-from .native_payloads.scenes import NativeScene, SceneResponse
-from .native_payloads.writes import NativeField, WritableBlock
+from .protocol.tn4.message import Tn4BlockQuery
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.scenes import NativeScene, SceneResponse
+from .protocol.tn4.payloads.writes import NativeField, WritableBlock
 
 if TYPE_CHECKING:
+    from .devices.identity import DeviceIdentity
     from .management import BridgeManagement
-    from .native import NativeAddress, NativeFrame, NativeMessage
-    from .native_identity import NativeIdentity
     from .native_write import NativeWriteResult
+    from .protocol.tn4.message import Tn4Address, Tn4Frame, Tn4Message
     from .raw import BridgeStream
 
 
@@ -29,7 +29,7 @@ class SceneSelection:
 
     scene: NativeScene
     ports: tuple[int, ...]
-    source: NativeAddress
+    source: Tn4Address
     broadcast: LineBroadcast = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -40,7 +40,7 @@ class SceneSelection:
         )
 
     @property
-    def message(self) -> NativeMessage:
+    def message(self) -> Tn4Message:
         return self.broadcast.message
 
     async def send(
@@ -57,10 +57,10 @@ class SceneSelection:
 class SceneSetup:
     """One device's supported scene settings, not the currently active scene."""
 
-    frame: NativeFrame
+    frame: Tn4Frame
 
     def __post_init__(self) -> None:
-        query = NativeBlockQuery(self.frame.message.source, WritableBlock.SCENE_SETUP)
+        query = Tn4BlockQuery(self.frame.message.source, WritableBlock.SCENE_SETUP)
         if not query.matches(self.frame.message):
             msg = "expected a complete, unambiguous scene setup report"
             raise ValueError(msg)
@@ -70,12 +70,12 @@ class SceneSetup:
         cls,
         stream: BridgeStream,
         port: int,
-        target: NativeAddress,
+        target: Tn4Address,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float = 20,
     ) -> Self:
-        query = NativeBlockQuery(target, WritableBlock.SCENE_SETUP)
+        query = Tn4BlockQuery(target, WritableBlock.SCENE_SETUP)
         batch = await stream.read_block_group(
             port,
             query,
@@ -102,19 +102,19 @@ class SceneSetup:
 async def write_scene_response(
     stream: BridgeStream,
     port: int,
-    target: NativeAddress,
+    target: Tn4Address,
     scene: NativeScene,
     response: SceneResponse,
     *,
-    source: NativeAddress,
-    expected_identity: NativeIdentity | None = None,
+    source: Tn4Address,
+    expected_identity: DeviceIdentity | None = None,
     timeout: float = 20,
     preview: bool = False,
 ) -> NativeWriteResult:
     """Change one configurable response using a fresh full block and readback."""
     return await stream.write_block(
         port,
-        NativeBlockQuery(target, WritableBlock.SCENE_SETUP),
+        Tn4BlockQuery(target, WritableBlock.SCENE_SETUP),
         scene_response_fields(scene, response),
         source=source,
         expected_identity=expected_identity,

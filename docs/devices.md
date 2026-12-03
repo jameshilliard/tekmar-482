@@ -33,20 +33,20 @@ active watch lists unanswered blocks and exits with status 1 if a selected
 path never reported its configured mode.
 
 AirGroupMasterConfig announcements are exposed separately from stored
-thermostat configuration. `NativeFrame.air_group_configuration` and
+thermostat configuration. `Tn4Frame.air_group_configuration` and
 `state.air_group_configuration(path)` retain the reported current and
 previous roles. A different group or master flag prompts an addressed
 HeatingSetup read in an active watch. It does not overwrite the configured
 mode or group before readback. Identical roles do not start polling, and
 an in-flight read from before the change cannot confirm the new setup.
 
-The callback receives a `ClimateChange` with a `NativePath` and immutable
+The callback receives a `ClimateChange` with a `Tn4Path` and immutable
 current state, or `None` on invalidation. It runs on the event loop and must
 not block. Use `source=None` (CLI: `--passive`) to send no requests; omitting
 paths in that case watches all observed thermostat identities. Link ACKs
 are off unless explicitly enabled with `--ack-port`. Code which
 already owns the stream's capture reader can feed its records to
-`NativeState.observe()` directly and inspect `thermostats`, `water_sources`
+`Tn4State.observe()` directly and inspect `thermostats`, `water_sources`
 and `block(path, block_id, selector)`. Supply a new state on reconnect.
 
 `stream.write_thermostat_mode(port, address, ThermostatMode.HEAT, source=...)`
@@ -99,7 +99,7 @@ reported byte, revision-corrected status role and display role. Unknown or
 conflicting roles and unusable words are not reported as temperatures.
 `unanswered_blocks` lists missing replies, not absent hardware.
 `ThermostatSensorMonitor` applies the same source-scoped freshness rules as
-`NativeState`: an unsupported report clears that sample, sensor setup
+`Tn4State`: an unsupported report clears that sample, sensor setup
 changes retire affected inputs, and a gateway trace gap invalidates only
 the ports it covers. No later sample is accepted on an invalidated path
 until its identity is observed again.
@@ -245,7 +245,7 @@ A complete target report can construct a native setpoint update:
 ```python
 from tekmar_tn4 import SnowmeltBlock, SnowmeltSetpoint
 
-query = NativeBlockQuery(peer, SnowmeltBlock.IDLE_SETPOINT)
+query = Tn4BlockQuery(peer, SnowmeltBlock.IDLE_SETPOINT)
 async with asyncio.timeout(20):
     report = await stream.read_block(port, query, source=source)
 slab = SnowmeltSetpoint.from_frame(report)

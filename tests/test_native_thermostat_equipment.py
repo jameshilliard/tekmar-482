@@ -3,23 +3,23 @@ import unittest
 from tekmar_tn4 import (
     AirFilterUsage,
     GatewayTraceGap,
-    NativePath,
-    NativeState,
     ThermostatEquipment,
     ThermostatRelayStatus,
+    Tn4Path,
+    Tn4State,
     WritableBlock,
 )
 from tekmar_tn4.cli_status import equipment_fields
 
 from .native_fixtures import TEST_PATH, block, frame, identity
 
-_OTHER = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
+_OTHER = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
 _MODEL = 105102
 
 
 def _equipment(
-    state: NativeState,
-    path: NativePath = TEST_PATH,
+    state: Tn4State,
+    path: Tn4Path = TEST_PATH,
 ) -> ThermostatEquipment:
     climate = state.climate(path)
     assert climate is not None
@@ -28,7 +28,7 @@ def _equipment(
 
 class EquipmentTests(unittest.TestCase):
     def test_reported_words_are_separate_and_keep_their_source(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for path in (TEST_PATH, _OTHER):
             state.observe(identity(_MODEL, path=path))
             state.observe(block(0x99, bytes.fromhex("03 0000"), path))
@@ -73,11 +73,11 @@ class EquipmentTests(unittest.TestCase):
         }
 
     def test_edit_proposal_never_becomes_a_runtime_readback(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODEL))
         state.observe(block(0x99, bytes.fromhex("03 3412")))
         state.observe(block(0x9A, bytes.fromhex("03 0000")))
-        sender = NativePath(TEST_PATH.port, 0, 0)
+        sender = Tn4Path(TEST_PATH.port, 0, 0)
         update = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x99, 0, 0, 0])
         assert not state.observe(frame(0x2DF, update[:-1], sender))
         assert state.observe(frame(0x2DF, update, sender)) == (TEST_PATH,)
@@ -90,7 +90,7 @@ class EquipmentTests(unittest.TestCase):
         assert state.climate(TEST_PATH) is None
 
     def test_heat_pump_runtime_uses_reported_instance_and_availability(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODEL))
         state.observe(block(0x97, bytes.fromhex("03 09 08")))
         state.observe(block(0x98, bytes.fromhex("07 00 2301")))
@@ -105,7 +105,7 @@ class EquipmentTests(unittest.TestCase):
         ]
 
     def test_onboard_sensor_selection_is_not_the_humidity_mode_or_sample(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_MODEL))
         state.observe(block(0xA3, bytes.fromhex("03 00 01")))
         state.observe(block(0xA8, bytes.fromhex("01 01")))

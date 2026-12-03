@@ -6,32 +6,32 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from .constants import DEFAULT_BLOCK_TIMEOUT
-from .native import NativeAddress
-from .native_identity import NativeIdentity
-from .native_payloads.io import (
+from .devices.identity import DeviceIdentity
+from .protocol.tn4.message import Tn4Address
+from .protocol.tn4.payloads.io import (
     IO_DISCOVERY,
     IO_REPLY,
     IoEndpoint,
     IoReport,
     io_terminal,
 )
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
+from .protocol.tn4.queries import NativeStatusQuery, StatusRequest
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from .native import NativeFrame
     from .native_status import NativeStatusBatch
+    from .protocol.tn4.message import Tn4Frame
     from .raw import NativeReader
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 
 
-def local_io_endpoint(identification: NativeFrame | None) -> IoEndpoint | None:
+def local_io_endpoint(identification: Tn4Frame | None) -> IoEndpoint | None:
     """Suggest a read from a fresh accepted block-zero frame, not a channel."""
     if identification is None or identification.node not in range(1, 32):
         return None
-    identity = NativeIdentity.from_report(identification.decoded)
+    identity = DeviceIdentity.from_report(identification.message.identity_block)
     # The 553 answers at its unlocked wire address. Neither a locked node
     # nor a terminal diagram for another model establishes its endpoint.
     if identity and (product := identity.product) and product.model == "553":
@@ -44,7 +44,7 @@ class IoChannel:
     """Latest sample with discovery metadata retained only for the same type."""
 
     sample: IoReport
-    frame: NativeFrame = field(compare=False)
+    frame: Tn4Frame = field(compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +95,7 @@ class IoDirectoryRead:
         return book.snapshot()
 
 
-def _same_reporter(frame: NativeFrame, discovery: NativeStatusBatch) -> bool:
+def _same_reporter(frame: Tn4Frame, discovery: NativeStatusBatch) -> bool:
     peer = discovery.peer
     return (
         peer is not None
@@ -163,7 +163,7 @@ def _direct_sample(
 def _candidate_channels(
     read: IoDirectoryRead,
     before: IoDirectory | None,
-    identity: NativeIdentity | None,
+    identity: DeviceIdentity | None,
 ) -> frozenset[int]:
     discovery = read.discovery
     count, peer, endpoint = discovery.expected_count, discovery.peer, read.endpoint
@@ -194,7 +194,7 @@ async def recover_io_directory(
     read_channel: Callable[[NativeStatusQuery], Awaitable[NativeStatusBatch | None]],
     *,
     before: IoDirectory | None = None,
-    identity: NativeIdentity | None = None,
+    identity: DeviceIdentity | None = None,
 ) -> IoDirectoryRead:
     """Read missing known channels once; never treat discovery counts as IDs."""
     read = IoDirectoryRead(discovery)
@@ -223,11 +223,11 @@ async def read_io_directory(
     port: int,
     endpoint: IoEndpoint,
     *,
-    peer: NativeAddress,
-    source: NativeAddress = _HOST,
+    peer: Tn4Address,
+    source: Tn4Address = _HOST,
     timeout: float = DEFAULT_BLOCK_TIMEOUT,
     before: IoDirectory | None = None,
-    identity: NativeIdentity | None = None,
+    identity: DeviceIdentity | None = None,
 ) -> IoDirectoryRead:
     """Discover one endpoint, supplementing only from confirmed channel candidates."""
 
@@ -258,7 +258,7 @@ class IoBook:
     def snapshot(self) -> IoDirectory:
         return IoDirectory(self.endpoint, self.channels, self.count, self.complete)
 
-    def observe(self, sample: IoReport, frame: NativeFrame) -> bool:
+    def observe(self, sample: IoReport, frame: Tn4Frame) -> bool:
         old = self._channels.get(sample.channel)
         previous = old.sample if old else None
         topology = self.count, self.complete

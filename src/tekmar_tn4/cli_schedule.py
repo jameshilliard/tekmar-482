@@ -7,22 +7,22 @@ from calendar import Day
 from datetime import time
 from typing import TYPE_CHECKING
 
-from .native import schedule_slot, schedule_time
-from .native_payloads.schedules import (
+from .native_schedule import ScheduleChange, ScheduleChannel, ScheduleTarget
+from .native_schedule_setup import ScheduleSetupChange
+from .protocol.tn4.message import schedule_slot, schedule_time
+from .protocol.tn4.payloads.schedules import (
     DAY_NAMES,
     DailyEvents,
     ScheduleBinding,
     ScheduleCycle,
     ScheduleEvent,
 )
-from .native_schedule import ScheduleChange, ScheduleChannel, ScheduleTarget
-from .native_schedule_setup import ScheduleSetupChange
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .native import NativeAddress
     from .native_schedule import NativeWeeklySchedule, ScheduleConfiguration
+    from .protocol.tn4.message import Tn4Address
 
 
 def _time(value: str) -> time | None:
@@ -101,7 +101,7 @@ def add_schedule_commands(
         )
 
 
-def schedule_target(address: NativeAddress, args: argparse.Namespace) -> ScheduleTarget:
+def schedule_target(address: Tn4Address, args: argparse.Namespace) -> ScheduleTarget:
     return ScheduleTarget(address, ScheduleChannel(args.channel), args.system)
 
 

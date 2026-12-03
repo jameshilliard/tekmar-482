@@ -6,10 +6,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .exceptions import TekmarError
-from .native import NativeBlockQuery, WeeklyEvent, schedule_slot
-from .native_payloads.codec import require_type
-from .native_payloads.layouts import SnowmeltBlock
-from .native_payloads.schedules import (
+from .native_schedule import read_schedule_configuration, schedule_binding_field
+from .native_write import NativeWriteStatus
+from .protocol.tn4.message import Tn4BlockQuery, WeeklyEvent, schedule_slot
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.layouts import SnowmeltBlock
+from .protocol.tn4.payloads.schedules import (
     DAY_NAMES,
     DailyEvents,
     ScheduleBinding,
@@ -17,15 +19,14 @@ from .native_payloads.schedules import (
     ScheduleEvent,
     ScheduleProfile,
 )
-from .native_payloads.snowmelt import SnowmeltApplication
-from .native_payloads.writes import BlockPatch, NativeField
-from .native_schedule import read_schedule_configuration, schedule_binding_field
-from .native_write import NativeWriteStatus
+from .protocol.tn4.payloads.snowmelt import SnowmeltApplication
+from .protocol.tn4.payloads.writes import BlockPatch, NativeField
 
 if TYPE_CHECKING:
-    from .native import NativeFrame
     from .native_schedule import ScheduleChange, ScheduleConfiguration, ScheduleTarget
     from .native_write import NativeBlockEditor, NativeWriteResult
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.observations import IdentityBlock
 
 _DAY_FIELDS = tuple(NativeField[name.upper()] for name in DAY_NAMES)
 _DISABLED = schedule_slot(None)
@@ -70,7 +71,7 @@ class ScheduleSetupResult:
 
 @dataclass(frozen=True, slots=True)
 class _PreparedEdit:
-    query: NativeBlockQuery
+    query: Tn4BlockQuery
     patch: BlockPatch
     result: NativeWriteResult
 
@@ -78,8 +79,8 @@ class _PreparedEdit:
 async def _prepare_edit(
     editor: NativeBlockEditor,
     config: ScheduleConfiguration,
-    query: NativeBlockQuery,
-    before: NativeFrame,
+    query: Tn4BlockQuery,
+    before: Tn4Frame,
     fields: dict[NativeField, int],
 ) -> _PreparedEdit | None:
     patch = BlockPatch.from_fields(query.block_id, fields)
@@ -258,7 +259,7 @@ async def _check_model(
     config: ScheduleConfiguration,
     change: ScheduleSetupChange,
     model: str,
-) -> tuple[NativeBlockQuery, NativeFrame] | None:
+) -> tuple[Tn4BlockQuery, Tn4Frame] | None:
     if model in ("553", "654"):
         if change.cycle is not None and change.cycle not in _DAILY_OR_WEEKLY:
             msg = "this model supports only 24-hour and 7-day schedule formats"
@@ -271,7 +272,7 @@ async def _check_model(
             raise ValueError(msg)
     if model != "654":
         return None
-    query = NativeBlockQuery(config.target.address, SnowmeltBlock.APPLICATION_MODE)
+    query = Tn4BlockQuery(config.target.address, SnowmeltBlock.APPLICATION_MODE)
     report = (await editor.read(query)).require_report()
     mode = report.decoded.get("application_mode")
     if (
@@ -308,8 +309,8 @@ async def _apply_plan(
     editor: NativeBlockEditor,
     config: ScheduleConfiguration,
     edits: list[_PreparedEdit],
-    identity: dict[str, str | int | float],
-    baseline: tuple[tuple[NativeBlockQuery, NativeFrame], ...],
+    identity: IdentityBlock,
+    baseline: tuple[tuple[Tn4BlockQuery, Tn4Frame], ...],
 ) -> ScheduleSetupResult:
     planned = tuple(edit.result for edit in edits)
     try:
@@ -450,7 +451,7 @@ async def edit_schedule_setup(
             config,
             tuple(edit.result for edit in edits),
         )
-    baseline: tuple[tuple[NativeBlockQuery, NativeFrame], ...] = (
+    baseline: tuple[tuple[Tn4BlockQuery, Tn4Frame], ...] = (
         (setup.query, config.setup),
     )
     if application is not None:

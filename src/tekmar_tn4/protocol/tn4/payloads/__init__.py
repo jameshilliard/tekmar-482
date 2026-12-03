@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, assert_never
 
 from .catalog import (
     FcMessage,
@@ -51,6 +52,18 @@ from .line import (
     LineValue,
     ModeSyncMessage,
 )
+from .observations import (
+    BLOCK_REPORT,
+    AmbiguousBlock,
+    BlockSlots,
+    FieldPayload,
+    HumidityObservation,
+    IdentityBlock,
+    OpaquePayload,
+    Tn4Observation,
+    TruncatedPayload,
+    read_block,
+)
 from .plant import (
     MIXING_PRESENT,
     MIXING_REPORT,
@@ -61,7 +74,6 @@ from .plant import (
     MixingUpdate,
     PlantOutput,
 )
-from .products import corrected_identification, identify_product
 from .scenes import SCENE_RESPONSE_FIELDS, SceneResponse
 from .schedules import (
     DAY_NAMES,
@@ -94,7 +106,6 @@ from .thermostat import (
     HUMIDITY_STATUS,
     SLAB_STATUS,
     FanDuctStatus,
-    HumidityStatus,
     SlabStatus,
     humidity_query,
 )
@@ -340,50 +351,15 @@ def block_metadata(block: int) -> Fields:
     return {}
 
 
-def block_report(r: Reader) -> Fields:
-    block, support = r.word(), r.byte()
-    fields: Fields = {"block_id": block, "support_mask": f"0x{support:02x}"}
-    count, span = support.bit_count(), support.bit_length()
-    length = len(r.remaining)
-    if count < length < span:
-        # Neither an exact packed layout nor a complete positional layout.
-        # The remaining bytes are retained by decode_payload.
-        return fields | {"block_layout": "ambiguous"}
-    positional = count < span <= length
-    if positional:
-        fields["block_layout"] = "positional"
+def _block_fields(slots: BlockSlots) -> Fields:
+    block = slots.header.block_id
+    fields = slots.fields()
     layout = FIXED_BLOCKS.get(block)
-    values: dict[int, int] = {}
-    for index in range(span):
-        if support & (1 << index):
-            values[index] = value = r.byte()
-            if layout is None:
-                fields.update(block_fields(block, index, value))
-        elif positional:
-            fields[f"byte{index + 1}_unsupported_raw"] = r.byte()
+    values = slots.supported()
     if layout is not None:
         return fields | fixed_fields(block, layout, values)
-    if block == 0:
-        for name, start, size in (
-            ("product_number", 0, 3),
-            ("j_number", 3, 2),
-            ("z_number", 5, 1),
-            ("max_tn4_version", 6, 1),
-        ):
-            slots = range(start, start + size)
-            if all(i in values for i in slots):
-                fields[name] = int.from_bytes(bytes(values[i] for i in slots), "little")
-        number, raw_j = fields.get("product_number"), fields.get("j_number")
-        if isinstance(number, int):
-            j = raw_j if isinstance(raw_j, int) else None
-            effective_number, effective_j = corrected_identification(number, j)
-            if effective_number != number:
-                fields["corrected_product_number"] = effective_number
-            if effective_j is not None and effective_j != j:
-                fields["corrected_j_number"] = effective_j
-            product = identify_product(effective_number, effective_j)
-            if product is not None:
-                fields.update(model=product.model, family=product.family)
+    for index, value in values.items():
+        fields.update(block_fields(block, index, value))
     for i, name in enumerate(control_words(block)):
         lo, hi = 2 * i, 2 * i + 1
         if lo in values and hi in values:
@@ -465,7 +441,7 @@ def master_present(r: Reader) -> Fields:
     return fields
 
 
-DECODERS: dict[int, tuple[str, Callable[[Reader], Fields]]] = {
+DECODERS: dict[int, tuple[str, Callable[[Reader], Fields | Tn4Observation]]] = {
     **{mid: (name, _line_fields(read)) for mid, (name, read) in LINE_MESSAGES.items()},
     0x011: ("ZoneSynchQuery", octets()),
     TANK_STATUS: ("TankStatus", lambda r: TankStatus.read(r).fields()),
@@ -486,7 +462,7 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields]]] = {
     0x307: ("WWSDRequest", octets()),
     0x317: ("RealTimeClockRequest", octets()),
     0x322: ("RHQuery", humidity_query),
-    HUMIDITY_STATUS: ("RHReport", lambda r: HumidityStatus.read(r).fields()),
+    HUMIDITY_STATUS: ("RHReport", HumidityObservation.read),
     0x327: ("OutdoorTemperatureRequest", octets()),
     MIXING_PRESENT: ("MixingModulePresent", lambda r: MixingPresent.read(r).fields()),
     MIXING_REPORT: ("MixingModuleReport", lambda r: MixingReport.read(r).fields()),
@@ -536,7 +512,7 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields]]] = {
     PLANT_OUTPUT: ("PlantOutputStatus", lambda r: PlantOutput.read(r).fields()),
     0x2D7: ("BlockRequest", block_request),
     0x2DF: ("BlockUpdate", block_update),
-    0x2E7: ("BlockReport", block_report),
+    BLOCK_REPORT: ("BlockReport", read_block),
     BOILER_MAXIMUM: (
         "MaximumBoilerPercent",
         lambda r: BoilerMaximum(r.byte()).fields(),
@@ -577,17 +553,46 @@ MESSAGE_NAMES: dict[int, str] = {
 }
 
 
-def decode_payload(message: int, data: bytes) -> Fields:
-    if message not in DECODERS:
-        return {"opaque_hex": data.hex()} if message in MESSAGE_NAMES else {}
+def decode_observation(message: int, data: bytes) -> Tn4Observation:
+    entry = DECODERS.get(message)
+    if entry is None:
+        return OpaquePayload(data, named=message in MESSAGE_NAMES)
     reader = Reader(data)
     try:
-        fields = DECODERS[message][1](reader)
+        value = entry[1](reader)
     except ShortPayloadError as exc:
-        return {"truncated": str(exc)}
-    if reader.remaining:
-        fields["extension_hex"] = reader.remaining.hex()
-    return fields
+        return TruncatedPayload(exc.offset, exc.required, exc.available)
+    if isinstance(value, dict):
+        return FieldPayload(MappingProxyType(value), reader.remaining)
+    return value
+
+
+def observation_fields(value: Tn4Observation) -> Fields:
+    """Project an observation to independent display fields without parsing again."""
+    match value:
+        case HumidityObservation() | IdentityBlock():
+            return value.fields()
+        case BlockSlots():
+            return _block_fields(value)
+        case AmbiguousBlock():
+            return value.header.fields() | {
+                "block_layout": "ambiguous",
+                "extension_hex": value.remainder.hex(),
+            }
+        case TruncatedPayload():
+            return {"truncated": value.reason}
+        case OpaquePayload():
+            return {"opaque_hex": value.wire.hex()} if value.named else {}
+        case FieldPayload():
+            fields = dict(value.values)
+            if value.extension:
+                fields["extension_hex"] = value.extension.hex()
+            return fields
+    assert_never(value)
+
+
+def decode_payload(message: int, data: bytes) -> Fields:
+    return observation_fields(decode_observation(message, data))
 
 
 def details(message: int, payload: bytes) -> str:

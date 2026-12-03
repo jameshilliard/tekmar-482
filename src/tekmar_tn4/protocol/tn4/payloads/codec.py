@@ -34,7 +34,11 @@ def integer_field(fields: Mapping[str, object], name: str) -> int | None:
 
 
 class ShortPayloadError(ValueError):
-    pass
+    def __init__(self, offset: int, required: int, available: int) -> None:
+        super().__init__(f"need_{required}_bytes_have_{available}")
+        self.offset = offset
+        self.required = required
+        self.available = available
 
 
 class Reader:
@@ -45,8 +49,7 @@ class Reader:
     def take(self, n: int) -> bytes:
         end = self.pos + n
         if end > len(self.data):
-            msg = f"need_{end}_bytes_have_{len(self.data)}"
-            raise ShortPayloadError(msg)
+            raise ShortPayloadError(self.pos, end, len(self.data))
         field = self.data[self.pos : end]
         self.pos = end
         return field

@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 from ._normal_block import peer_frame, tx_outcome
 from .constants import TN4_PORTS
 from .exceptions import ProtocolError
-from .native_payloads.queries import StatusRequest
+from .protocol.tn4.queries import StatusRequest
 from .raw import FailureReason
 
 if TYPE_CHECKING:
-    from .native import NativeAddress
-    from .native_payloads.queries import NativeStatusQuery
     from .native_status import NativeStatusBatch, StatusCollector
+    from .protocol.tn4.message import Tn4Address
+    from .protocol.tn4.queries import NativeStatusQuery
 
 _KEY = Struct("<BBBBH")
 _EVENT_HEADER = 2
@@ -38,7 +38,7 @@ def status_read_terminal(body: bytes) -> bool:
 def status_key(
     port: int,
     query: NativeStatusQuery,
-    peer: NativeAddress | None,
+    peer: Tn4Address | None,
 ) -> bytes:
     if port not in TN4_PORTS:
         msg = f"invalid physical port {port}"

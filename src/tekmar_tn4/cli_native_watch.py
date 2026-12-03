@@ -8,29 +8,29 @@ from typing import TYPE_CHECKING
 
 from .cli_schedule import schedule_fields
 from .cli_status import climate_fields, plant_register_fields, water_fields
+from .devices.state import Tn4Path
 from .management import BridgeManagement
-from .native import NativeAddress
-from .native_payloads.io import IoEndpoint, io_terminal
 from .native_snow_control import SnowmeltGroupStatus, SnowmeltOperation
-from .native_state import NativePath
 from .native_watch import watch_native
+from .protocol.tn4.message import Tn4Address
+from .protocol.tn4.payloads.io import IoEndpoint, io_terminal
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Iterable
 
     from ._observation import ObservationStream
+    from .devices.routes import NativeDeviceRoutes
+    from .devices.state import NativeFaultReport, NativeLineReport, Tn4State
     from .native_calendar import NativeCalendar, ScheduleOverrideReport
     from .native_io import IoDirectory
     from .native_operating_policy import NativeOperatingPolicy
-    from .native_payloads.line import LineReportKind
     from .native_peer_link import PeerLinkCounters
     from .native_plant_registers import PlantRegisters
-    from .native_routes import NativeDeviceRoutes
     from .native_setpoint import NativeSetpointControl
     from .native_snowmelt import NativeSnowmelt, SnowmeltChannel
-    from .native_state import NativeFaultReport, NativeLineReport, NativeState
     from .native_watch import NativeWatchResult
+    from .protocol.tn4.payloads.line import LineReportKind
     from .raw import BridgeStream
 
 
@@ -88,14 +88,14 @@ class _NetworkChanges:
         self._scope = tuple(sorted(set(ports)))
         self._routes: tuple[NativeDeviceRoutes, ...] = ()
         self._previous: dict[
-            NativePath,
+            Tn4Path,
             dict[tuple[LineReportKind, int | None], NativeLineReport],
         ] = {}
 
     def emit(
         self,
-        path: NativePath,
-        state: NativeState,
+        path: Tn4Path,
+        state: Tn4State,
         emit: Callable[[object], None],
     ) -> None:
         if (
@@ -191,8 +191,8 @@ def snow_fields(device: NativeSnowmelt) -> dict[str, object]:
 async def snow_group_from_args(
     stream: BridgeManagement | BridgeStream,
     args: argparse.Namespace,
-    address: NativeAddress,
-    source: NativeAddress,
+    address: Tn4Address,
+    source: Tn4Address,
     emit: Callable[[object], None],
 ) -> int:
     set_group = (
@@ -232,14 +232,14 @@ async def snow_group_from_args(
 
 class _PeerDetailsChanges:
     def __init__(self) -> None:
-        self.faults: dict[NativePath, NativeFaultReport] = {}
-        self.links: dict[NativePath, PeerLinkCounters] = {}
-        self.policies: dict[NativePath, NativeOperatingPolicy] = {}
+        self.faults: dict[Tn4Path, NativeFaultReport] = {}
+        self.links: dict[Tn4Path, PeerLinkCounters] = {}
+        self.policies: dict[Tn4Path, NativeOperatingPolicy] = {}
 
     def emit(
         self,
-        path: NativePath,
-        state: NativeState,
+        path: Tn4Path,
+        state: Tn4State,
         emit: Callable[[object], None],
     ) -> None:
         fault = state.fault_report(path)
@@ -264,12 +264,12 @@ class _PeerDetailsChanges:
 
 def _watch_selection(
     args: argparse.Namespace,
-) -> tuple[tuple[NativePath, ...] | None, dict[NativePath, set[IoEndpoint]]]:
-    endpoints: dict[NativePath, set[IoEndpoint]] = {}
+) -> tuple[tuple[Tn4Path, ...] | None, dict[Tn4Path, set[IoEndpoint]]]:
+    endpoints: dict[Tn4Path, set[IoEndpoint]] = {}
     for port, subnet, node, io_subnet, io_node in args.io_endpoint or ():
-        path = NativePath(port, subnet, node)
+        path = Tn4Path(port, subnet, node)
         endpoints.setdefault(path, set()).add(IoEndpoint(io_subnet, io_node))
-    devices = tuple(NativePath(*p) for p in args.device or ())
+    devices = tuple(Tn4Path(*p) for p in args.device or ())
     return tuple(dict.fromkeys((*devices, *endpoints))) or None, endpoints
 
 
@@ -278,14 +278,14 @@ async def watch_all_from_args(
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> int:
-    previous: dict[NativePath, dict[str, object]] = {}
-    previous_plants: dict[NativePath, PlantRegisters] = {}
-    previous_setpoints: dict[NativePath, NativeSetpointControl] = {}
-    previous_io: dict[NativePath, tuple[str | None, tuple[IoDirectory, ...]]] = {}
+    previous: dict[Tn4Path, dict[str, object]] = {}
+    previous_plants: dict[Tn4Path, PlantRegisters] = {}
+    previous_setpoints: dict[Tn4Path, NativeSetpointControl] = {}
+    previous_io: dict[Tn4Path, tuple[str | None, tuple[IoDirectory, ...]]] = {}
     details = _PeerDetailsChanges()
     network = _NetworkChanges((args.ports or ()) if args.shared_network else ())
 
-    def changed(path: NativePath, state: NativeState) -> None:
+    def changed(path: Tn4Path, state: Tn4State) -> None:
         network.emit(path, state, emit)
         details.emit(path, state, emit)
         identity = state.identity(path)
@@ -348,7 +348,7 @@ async def watch_all_from_args(
         ports=args.ports,
         source=None
         if args.passive
-        else NativeAddress(args.source_subnet, args.source_node),
+        else Tn4Address(args.source_subnet, args.source_node),
         duration=args.duration,
         timeout=args.timeout,
         stale_after=args.stale_after,
@@ -367,8 +367,8 @@ async def watch_all_from_args(
 
 def _watch_summary(
     result: NativeWatchResult,
-    paths: tuple[NativePath, ...],
-    endpoints: dict[NativePath, set[IoEndpoint]],
+    paths: tuple[Tn4Path, ...],
+    endpoints: dict[Tn4Path, set[IoEndpoint]],
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> int:

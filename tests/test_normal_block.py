@@ -7,18 +7,18 @@ from unittest.mock import MagicMock, patch
 from tekmar_tn4 import (
     BridgeClient,
     BridgeManagement,
-    NativeAddress,
-    NativeBlockQuery,
-    NativeTargets,
     NativeTransmitError,
     NullTransport,
     ProtocolError,
     TekmarTn4Client,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Targets,
 )
 from tekmar_tn4.cli import CliError, build_parser, run
 from tekmar_tn4.native_discovery import NativeDevice
 from tekmar_tn4.native_snapshot import read_native_snapshot
-from tekmar_tn4.packet import TYPE_TRPC, Packet
+from tekmar_tn4.protocol.packet import TYPE_TRPC, Packet
 
 from .test_management import Script
 
@@ -30,7 +30,7 @@ _EVENT = "020ff04b54"
 _KEY = "02120100000038000703"
 _PEER = "6e712845380003f322"
 _TIME = "34120000"
-_QUERY = NativeBlockQuery(NativeAddress(0x12, 33), 0x38, 3)
+_QUERY = Tn4BlockQuery(Tn4Address(0x12, 33), 0x38, 3)
 
 
 class Wire(NullTransport):
@@ -192,7 +192,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await BridgeManagement(client).read_block(
                     2,
-                    NativeBlockQuery(NativeTargets(1, 3), 0),
+                    Tn4BlockQuery(Tn4Targets(1, 3), 0),
                 )
 
     async def test_two_ports_await_peers_without_owning_the_normal_session(
@@ -204,7 +204,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
             a = asyncio.create_task(manager.read_block(2, _QUERY))
             await wire.until_read()
             wire.feed(_ADMIT + _KEY)
-            other = NativeBlockQuery(NativeAddress(0, 31), 0xABCD)
+            other = Tn4BlockQuery(Tn4Address(0, 31), 0xABCD)
             key = "030000000040cdab0000"
             b = asyncio.create_task(BridgeManagement(client).read_block(3, other))
             await wire.until_read(key)
@@ -243,7 +243,7 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
     async def test_one_bitmap_includes_distinct_peers_and_retains_partial_evidence(
         self,
     ) -> None:
-        query = NativeBlockQuery(NativeTargets(0x12, 0x40000001), 0x38, 3)
+        query = Tn4BlockQuery(Tn4Targets(0x12, 0x40000001), 0x38, 3)
         key = "02120100004038000703"
         last_node = "6e7127c5380003f322"
         part = _EVENT + "020401" + _TIME + last_node
@@ -323,17 +323,17 @@ class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
             exchange("02120200000034120000", "020000020000006e712083341200"),
         )
         devices = (
-            NativeDevice(2, NativeAddress(0x12, 1)),
+            NativeDevice(2, Tn4Address(0x12, 1)),
             NativeDevice(
                 2,
-                NativeAddress(0x12, 2),
+                Tn4Address(0x12, 2),
                 reported_blocks=frozenset({0x1234}),
             ),
         )
         async with TekmarTn4Client(script) as client:
             manager = BridgeManagement(client)
             with self.assertRaisesRegex(ValueError, "gateway source"):
-                await manager.read_block_group(2, _QUERY, source=NativeAddress(0, 1))
+                await manager.read_block_group(2, _QUERY, source=Tn4Address(0, 1))
             snapshot = await read_native_snapshot(manager, devices)
             first, retry, observed = snapshot.blocks
             assert first.missing_nodes == retry.missing_nodes == (1,)

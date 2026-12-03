@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from .native import NativeAddress, NativeFrame
-from .native_identity import NativeIdentity
-from .native_payloads.codec import ShortPayloadError
-from .native_payloads.water import (
+from .devices.identity import DeviceIdentity
+from .native_plant import PLANT_REPORTS, PlantEquipment, WaterSample, read_sample
+from .protocol.tn4 import Tn4Address, Tn4Frame, TruncatedPayload
+from .protocol.tn4.payloads.codec import ShortPayloadError
+from .protocol.tn4.payloads.water import (
     DHW_STATUS,
     MASTER_PRESENT,
     MASTER_STATUS,
@@ -22,7 +23,6 @@ from .native_payloads.water import (
     LoopTopology,
     TankStatus,
 )
-from .native_plant import PLANT_REPORTS, PlantEquipment, WaterSample, read_sample
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
@@ -41,14 +41,14 @@ _ANNOUNCED_SLOTS = 8
 _SETUP1 = 0x33
 _STATUS = {MASTER_STATUS, PLANT_LOOP_STATUS, DHW_STATUS, TANK_STATUS, *PLANT_REPORTS}
 _TRACKED = _STATUS | {MASTER_PRESENT, _BLOCK, _MOVE, _UPDATE}
-type _Path = tuple[int, NativeAddress]
+type _Path = tuple[int, Tn4Address]
 
 
 @dataclass(frozen=True, slots=True)
 class WaterSource:
     port: int
-    address: NativeAddress
-    identity: NativeIdentity | None = None
+    address: Tn4Address
+    identity: DeviceIdentity | None = None
     topology: LoopTopology = _NO_TOPOLOGY
     master: WaterSample[LoopStatus] | None = None
     plant: WaterSample[LoopStatus] | None = None
@@ -99,7 +99,7 @@ class WaterSource:
             return replace(updated, master=None, plant=None, equipment=_NO_EQUIPMENT)
         return updated
 
-    def with_status(self, frame: NativeFrame) -> WaterSource:
+    def with_status(self, frame: Tn4Frame) -> WaterSource:
         if frame.message_id in PLANT_REPORTS:
             return replace(self, equipment=self.equipment.observe(frame))
         if frame.message_id in (MASTER_STATUS, PLANT_LOOP_STATUS):
@@ -122,7 +122,7 @@ class WaterMonitor:
 
     def __init__(self) -> None:
         self._sources: dict[_Path, WaterSource] = {}
-        self._identities: dict[_Path, NativeIdentity] = {}
+        self._identities: dict[_Path, DeviceIdentity] = {}
         self._moves: dict[_Path, _Path] = {}
         self._reidentify: set[_Path] = set()
         self.dropped = 0
@@ -136,9 +136,9 @@ class WaterMonitor:
             ),
         )
 
-    def source(self, port: int, address: NativeAddress) -> WaterSource | None:
+    def source(self, port: int, address: Tn4Address) -> WaterSource | None:
         return self._sources.get(
-            (port, NativeAddress(address.subnet, address.node & _NODE)),
+            (port, Tn4Address(address.subnet, address.node & _NODE)),
         )
 
     def has_master_announcement(self, port: int) -> bool:
@@ -157,9 +157,9 @@ class WaterMonitor:
             ),
         )
 
-    def forget(self, port: int, address: NativeAddress) -> bool:
+    def forget(self, port: int, address: Tn4Address) -> bool:
         """Discard measurements and identity for a single interrupted path."""
-        return self._forget((port, NativeAddress(address.subnet, address.node & _NODE)))
+        return self._forget((port, Tn4Address(address.subnet, address.node & _NODE)))
 
     def _forget(self, path: _Path) -> bool:
         self._reidentify.add(path)
@@ -167,12 +167,11 @@ class WaterMonitor:
         self._identities.pop(path, None)
         return self._sources.pop(path, None) is not None
 
-    def _identity(self, path: _Path, frame: NativeFrame) -> bool:
-        fields = frame.decoded
-        if "truncated" in fields or fields.get("block_layout") == "ambiguous":
+    def _identity(self, path: _Path, frame: Tn4Frame) -> bool:
+        if (report := frame.message.identity_block) is None:
             return False
         old = self._identities.get(path)
-        identity = NativeIdentity.from_report(fields, old)
+        identity = DeviceIdentity.from_report(report, old)
         if identity == old:
             return False
         if identity is None:
@@ -197,7 +196,7 @@ class WaterMonitor:
     def _moved(self, path: _Path, data: bytes) -> bool:
         if len(data) < _PREVIOUS_ADDRESS_BYTES:
             return False
-        previous = (path[0], NativeAddress(data[0], data[1] & _NODE))
+        previous = (path[0], Tn4Address(data[0], data[1] & _NODE))
         if previous == path or (
             self._moves.get(path) == previous
             and previous not in self._sources
@@ -211,7 +210,7 @@ class WaterMonitor:
         return changed
 
     @staticmethod
-    def _water(source: WaterSource, frame: NativeFrame) -> WaterSource | None:
+    def _water(source: WaterSource, frame: Tn4Frame) -> WaterSource | None:
         data = frame.message.payload
         if frame.message_id == MASTER_PRESENT:
             if not source.master_present:
@@ -225,10 +224,9 @@ class WaterMonitor:
             block = int.from_bytes(data[:2], "little")
             if block not in SETUP_SLOTS:
                 return None
-            fields = frame.decoded
-            if "truncated" in fields or fields.get("block_layout") == "ambiguous":
+            if frame.message.block_slots is None:
                 return None
-            slots = LoopSetupSlot.from_block(block, fields)
+            slots = LoopSetupSlot.from_block(block, frame.decoded)
             top = source.topology
             if (
                 not slots
@@ -269,12 +267,12 @@ class WaterMonitor:
             }
             return changed
         if (
-            not isinstance(record, NativeFrame)
+            not isinstance(record, Tn4Frame)
             or not record.usable_for_state
             or record.message_id not in _TRACKED
         ):
             return False
-        path = (record.port, NativeAddress(record.subnet, record.node & _NODE))
+        path = (record.port, Tn4Address(record.subnet, record.node & _NODE))
         data = record.message.payload
         if record.message_id == _MOVE:
             return self._moved(path, data)
@@ -282,10 +280,10 @@ class WaterMonitor:
             if (
                 len(data) <= _UPDATE_HEADER
                 or (block := int.from_bytes(data[2:4], "little")) not in SETUP_SLOTS
-                or "truncated" in record.decoded
+                or isinstance(record.message.observation, TruncatedPayload)
             ):
                 return False
-            target = (record.port, NativeAddress(data[0], data[1] & _NODE))
+            target = (record.port, Tn4Address(data[0], data[1] & _NODE))
             if not target[1].node or (source := self._sources.get(target)) is None:
                 return False
             if block in source.pending_setup:

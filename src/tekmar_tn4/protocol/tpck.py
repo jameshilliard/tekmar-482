@@ -5,7 +5,8 @@ from __future__ import annotations
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from .exceptions import ProtocolError
+from tekmar_tn4.exceptions import ProtocolError
+
 from .packet import TYPE_TN4, Packet
 
 if TYPE_CHECKING:

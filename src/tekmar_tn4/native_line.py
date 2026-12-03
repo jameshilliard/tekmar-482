@@ -9,22 +9,22 @@ from math import isfinite
 from typing import TYPE_CHECKING, Self
 
 from .constants import TN4_PORTS
+from .devices.identity import check_identity
 from .management import BridgeManagement
-from .native import NativeAddress, NativeBlockQuery, NativeMessage
-from .native_identity import check_identity
-from .native_payloads.line import NETWORK_INIT_REQUEST, SetpointAssignment
-from .native_payloads.products import product_revision
+from .protocol.tn4.message import Tn4Address, Tn4BlockQuery, Tn4Message
+from .protocol.tn4.payloads.line import NETWORK_INIT_REQUEST, SetpointAssignment
 from .raw import NativePortBusyError, TxResult, TxStatus
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from .native_identity import NativeIdentity
-    from .native_payloads.line import ZoneSyncAdjustment
-    from .native_payloads.scenes import NativeScene
+    from .devices.identity import DeviceIdentity
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.line import ZoneSyncAdjustment
+    from .protocol.tn4.payloads.scenes import NativeScene
     from .raw import BridgeStream, RawLink
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 _SETPOINT_SETUP = 0x26
 
 
@@ -51,7 +51,7 @@ class LineBroadcast:
     """One native body and a specific set of physical lines. Never a node write."""
 
     ports: tuple[int, ...]
-    message: NativeMessage
+    message: Tn4Message
 
     def __post_init__(self) -> None:
         if (
@@ -67,10 +67,10 @@ class LineBroadcast:
         cls,
         ports: tuple[int, ...],
         *,
-        source: NativeAddress = _HOST,
+        source: Tn4Address = _HOST,
     ) -> Self:
         """Send the stock 482's class-1 empty probe; no application reply is defined."""
-        return cls(ports, NativeMessage(NETWORK_INIT_REQUEST, source, b"", priority=1))
+        return cls(ports, Tn4Message(NETWORK_INIT_REQUEST, source, b"", priority=1))
 
     @classmethod
     def scene(
@@ -78,9 +78,9 @@ class LineBroadcast:
         ports: tuple[int, ...],
         scene: NativeScene,
         *,
-        source: NativeAddress = _HOST,
+        source: Tn4Address = _HOST,
     ) -> Self:
-        return cls(ports, NativeMessage.scene_report(scene, source=source))
+        return cls(ports, Tn4Message.scene_report(scene, source=source))
 
     @classmethod
     def clock(
@@ -88,13 +88,13 @@ class LineBroadcast:
         ports: tuple[int, ...],
         wall_time: datetime,
         *,
-        source: NativeAddress = _HOST,
+        source: Tn4Address = _HOST,
         dst: bool | None = None,
         dst_mode: int | None = None,
     ) -> Self:
         return cls(
             ports,
-            NativeMessage.clock_report(
+            Tn4Message.clock_report(
                 wall_time,
                 source=source,
                 dst=dst,
@@ -110,11 +110,11 @@ class LineBroadcast:
         group: int,
         *,
         enabled: bool,
-        source: NativeAddress = _HOST,
+        source: Tn4Address = _HOST,
     ) -> Self:
         return cls(
             ports,
-            NativeMessage.setpoint_group(
+            Tn4Message.setpoint_group(
                 group,
                 enabled=enabled,
                 source=source,
@@ -128,9 +128,9 @@ class LineBroadcast:
         ports: tuple[int, ...],
         settings: ZoneSyncAdjustment,
         *,
-        source: NativeAddress = _HOST,
+        source: Tn4Address = _HOST,
     ) -> Self:
-        return cls(ports, NativeMessage.zone_sync(settings, source=source))
+        return cls(ports, Tn4Message.zone_sync(settings, source=source))
 
     async def send(
         self,
@@ -177,7 +177,7 @@ class LineBroadcast:
 @dataclass(frozen=True, slots=True)
 class DeviceGroupBinding:
     port: int
-    address: NativeAddress
+    address: Tn4Address
     assignment: SetpointAssignment
 
     @classmethod
@@ -185,10 +185,10 @@ class DeviceGroupBinding:
         cls,
         stream: BridgeManagement | BridgeStream,
         port: int,
-        address: NativeAddress,
+        address: Tn4Address,
         *,
-        source: NativeAddress = _HOST,
-        expected_identity: NativeIdentity | None = None,
+        source: Tn4Address = _HOST,
+        expected_identity: DeviceIdentity | None = None,
         timeout: float = 20,
     ) -> Self:
         """Resolve a 161/162's configured group from live identity and setup."""
@@ -196,28 +196,28 @@ class DeviceGroupBinding:
             msg = "Normal group lookup uses the gateway source address"
             raise ValueError(msg)
 
-        async def read(block: int) -> dict[str, str | int | float]:
-            query = NativeBlockQuery(address, block)
+        async def read(block: int) -> Tn4Frame:
+            query = Tn4BlockQuery(address, block)
             if isinstance(stream, BridgeManagement):
-                return (await stream.read_block(port, query, timeout=timeout)).decoded
+                return await stream.read_block(port, query, timeout=timeout)
             batch = await stream.read_block_group(
                 port,
                 query,
                 source=source,
                 timeout=timeout,
             )
-            return batch.require_report().decoded
+            return batch.require_report()
 
-        fields = await read(0)
-        check_identity(expected_identity, fields)
-        product, _ = product_revision(fields)
+        identity = (await read(0)).message.identity_block
+        check_identity(expected_identity, identity)
+        product = identity.product if identity else None
         if product is None or product.family != "setpoint_control":
             msg = "group lookup requires an identified setpoint control"
             raise ValueError(msg)
         return cls(
             port,
             address,
-            SetpointAssignment.from_fields(await read(_SETPOINT_SETUP)),
+            SetpointAssignment.from_fields((await read(_SETPOINT_SETUP)).decoded),
         )
 
     def announcement(
@@ -225,7 +225,7 @@ class DeviceGroupBinding:
         expected_group: int,
         *,
         enabled: bool,
-        source: NativeAddress = _HOST,
+        source: Tn4Address = _HOST,
     ) -> LineBroadcast:
         """Prepare a send only for the group the caller expects."""
         if self.assignment.remote_group != expected_group:

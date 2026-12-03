@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag, StrEnum
 
-from .native_payloads.faults import ERROR_DESCRIPTIONS
-
 DEFAULT_BAUDRATE = 9600
 # Allow both ten-second Normal block windows plus link and host scheduling.
 DEFAULT_BLOCK_TIMEOUT = 25.0
@@ -282,5 +280,3 @@ DEVICE_FEATURES: dict[int, DeviceFeature] = {
     108401: _feature("670", DeviceKind.SNOWMELT, snow=1),
     108402: _feature("671", DeviceKind.SNOWMELT, snow=1),
 }
-
-TN_ERRORS = ERROR_DESCRIPTIONS

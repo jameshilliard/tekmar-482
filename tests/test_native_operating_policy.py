@@ -4,13 +4,13 @@ import unittest
 from tekmar_tn4 import (
     GatewayTraceGap,
     LineReportKind,
-    NativeFrame,
-    NativePath,
-    NativeState,
     OperatingPolicyBlock,
     Packet,
     SetbackThresholds,
     TargetSlot,
+    Tn4Frame,
+    Tn4Path,
+    Tn4State,
     WarmWeatherShutdown,
 )
 from tekmar_tn4.cli import build_parser
@@ -19,10 +19,10 @@ from tekmar_tn4.raw import RawDispatcher
 
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 
-_OTHER = NativePath(0, TEST_PATH.subnet, TEST_PATH.node)
+_OTHER = Tn4Path(0, TEST_PATH.subnet, TEST_PATH.node)
 
 
-def _report(b: int, data: str, path: NativePath = TEST_PATH) -> NativeFrame:
+def _report(b: int, data: str, path: Tn4Path = TEST_PATH) -> Tn4Frame:
     return block(b, bytes.fromhex(data), path)
 
 
@@ -30,7 +30,7 @@ class NativeOperatingPolicyTests(unittest.TestCase):
     def test_configured_thresholds_are_not_live_shutdown_and_preserve_masks(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         for report in (
             _report(0x0B, "13 02 4a aabb 39 cc"),
             _report(0x0C, "01 20"),
@@ -70,7 +70,7 @@ class NativeOperatingPolicyTests(unittest.TestCase):
         assert state.operating_policy(TEST_PATH) == policy
 
     def test_mask_zero_source_only_and_peer_identity_lifetime(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(105102))
         no_cycles = _report(0xA6, "00")
         state.observe(no_cycles)
@@ -88,11 +88,11 @@ class NativeOperatingPolicyTests(unittest.TestCase):
     def test_update_invalidates_only_matching_block_not_other_ports_or_slots(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         for path in (TEST_PATH, _OTHER):
             state.observe(_report(0x0B, "13 02 4a 39", path))
             state.observe(_report(0x0C, "01 20", path))
-        sender = NativePath(TEST_PATH.port, 0, 0)
+        sender = Tn4Path(TEST_PATH.port, 0, 0)
         update = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x0B, 0, 1, 2, 3, 4, 5, 6])
         assert not state.observe(frame(0x2DF, update[:-1], sender))
         assert state.block(TEST_PATH, OperatingPolicyBlock.WARM_SHUTDOWN) is not None
@@ -112,7 +112,7 @@ class NativeOperatingPolicyWatchTests(unittest.IsolatedAsyncioTestCase):
         stream = RawDispatcher(tx.put, 32)
         await self.enterAsyncContext(stream.receiving(idle.get))
         report = _report(0xA7, "01 09")
-        moved = NativePath(TEST_PATH.port, TEST_PATH.subnet, TEST_PATH.node + 1)
+        moved = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, TEST_PATH.node + 1)
         for observed in (
             report,
             report,

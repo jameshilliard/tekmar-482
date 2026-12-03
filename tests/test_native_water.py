@@ -6,11 +6,11 @@ from tekmar_tn4 import (
     CaptureGap,
     GatewayTraceGap,
     LoopKind,
-    NativeAddress,
-    NativeFrame,
-    NativeMessage,
-    NativeState,
     Packet,
+    Tn4Address,
+    Tn4Frame,
+    Tn4Message,
+    Tn4State,
     WaterMonitor,
     read_water,
 )
@@ -18,8 +18,8 @@ from tekmar_tn4.cli import build_parser
 from tekmar_tn4.cli_status import water_fields, water_system_fields
 from tekmar_tn4.raw import RawDispatcher
 
-_LOCAL = NativeAddress(0x25, 31)
-_OTHER = NativeAddress(0x36, 31)
+_LOCAL = Tn4Address(0x25, 31)
+_OTHER = Tn4Address(0x36, 31)
 _BASE = bytes.fromhex("bc07 00c0 9828 2211 fe")
 
 
@@ -28,10 +28,10 @@ def _frame(
     data: bytes,
     *,
     port: int = 3,
-    peer: NativeAddress = _LOCAL,
+    peer: Tn4Address = _LOCAL,
     stamp: int = 1234,
-) -> NativeFrame:
-    return NativeFrame(port, stamp, NativeMessage(mid, peer, data).to_bytes())
+) -> Tn4Frame:
+    return Tn4Frame(port, stamp, Tn4Message(mid, peer, data).to_bytes())
 
 
 class MonitorTests(unittest.TestCase):
@@ -128,8 +128,8 @@ class MonitorTests(unittest.TestCase):
 
     def test_node_lock_identity_moves_and_loss(self) -> None:
         monitor = WaterMonitor()
-        first = NativeAddress(0x25, 0)
-        locked = NativeAddress(0x25, 32)
+        first = Tn4Address(0x25, 0)
+        locked = Tn4Address(0x25, 32)
         before = bytes.fromhex("000007 111111")
         after = bytes.fromhex("000007 112211")
         assert not monitor.observe(_frame(0x2E7, before, peer=first))
@@ -150,7 +150,7 @@ class MonitorTests(unittest.TestCase):
 
 class WaterSystemTests(unittest.TestCase):
     def test_shared_map_resolves_boiler_and_mix_on_their_claiming_ports(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         slots = bytes([_LOCAL.subnet, _OTHER.subnet])
         for port, local in ((1, _OTHER), (3, _LOCAL)):
             for sender in (_LOCAL, _OTHER):
@@ -204,8 +204,8 @@ class WaterSystemTests(unittest.TestCase):
     def test_competing_maps_repeated_slots_and_partial_addresses_stay_ambiguous(
         self,
     ) -> None:
-        state = NativeState()
-        same_bus = NativeAddress(_LOCAL.subnet ^ 0x20, 31)
+        state = Tn4State()
+        same_bus = Tn4Address(_LOCAL.subnet ^ 0x20, 31)
         state.observe(_frame(0x3FF, bytes([_LOCAL.subnet]), peer=same_bus))
         (wrong_subnet,) = state.water_systems(ports=(3,))
         assert wrong_subnet.loops[0].source is None
@@ -227,7 +227,7 @@ class WaterSystemTests(unittest.TestCase):
                 state.water_systems(ports=ports)
 
     def test_addressed_setup_invalidation_withholds_topology_route(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(_frame(0x3FF, bytes([_LOCAL.subnet])))
         state.observe(_frame(0x3CF, _BASE))
         assert state.water_systems(ports=(3,))[0].loops[0].source is not None
@@ -235,7 +235,7 @@ class WaterSystemTests(unittest.TestCase):
         update = bytes(
             [_LOCAL.subnet, _LOCAL.node, 0x33, 0, _LOCAL.subnet, 2, 0, 0, 0, 0, 0, 0],
         )
-        state.observe(_frame(0x2DF, update, peer=NativeAddress(0, 0)))
+        state.observe(_frame(0x2DF, update, peer=Tn4Address(0, 0)))
         (pending,) = state.water_systems(ports=(3,))
         assert len(pending.loops[0].candidates) == 1 and pending.loops[0].source is None
         state.observe(_frame(0x2E7, bytes.fromhex("330003 25 02")))
@@ -270,13 +270,13 @@ class WaterReadTests(unittest.IsolatedAsyncioTestCase):
             for port in (1, 3):
                 out = await self.tx.get()
                 assert out[:2] == bytes([0, port])
-                assert NativeMessage.from_bytes(out[6:]).message_id == 0x3F7
+                assert Tn4Message.from_bytes(out[6:]).message_id == 0x3F7
                 self.stream.feed(Packet(1, bytes([2, port, 0])))
                 self.feed(0x3FF, b"" if port == 1 else b"\x25", port)
             for _ in range(2):
                 request = await self.tx.get()
                 port = request[1]
-                message = NativeMessage.from_bytes(request[6:])
+                message = Tn4Message.from_bytes(request[6:])
                 assert message.message_id == 0x2D7 and message.payload[:2] == bytes(2)
                 assert message.payload[2] == _LOCAL.subnet
                 assert (
@@ -292,7 +292,7 @@ class WaterReadTests(unittest.IsolatedAsyncioTestCase):
                 )
             setup = await self.tx.get()
             assert setup[1] == 3
-            assert NativeMessage.from_bytes(setup[6:]).payload[:2] == b"\x33\x00"
+            assert Tn4Message.from_bytes(setup[6:]).payload[:2] == b"\x33\x00"
             self.stream.feed(Packet(1, bytes([2, 3, 0])))
             self.feed(0x2E7, bytes.fromhex("330003 25 13"))
             await asyncio.sleep(0)
@@ -321,7 +321,7 @@ class WaterReadTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(1):
             await self.tx.get()
             self.stream.feed(Packet(1, bytes([2, 3, 0])))
-            body = _frame(0x3FF, b"\x25", peer=NativeAddress(0x25, 0)).body
+            body = _frame(0x3FF, b"\x25", peer=Tn4Address(0x25, 0)).body
             self.stream.feed(Packet(1, bytes([0, 3, 1, 0, 0, 0]) + body + bytes(1)))
             sample = await task
         assert sample.master_queries[0].answered and not sample.block_reads

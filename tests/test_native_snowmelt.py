@@ -6,14 +6,8 @@ import unittest
 from tekmar_tn4 import (
     CaptureGap,
     FailureReason,
-    NativeAddress,
     NativeBlockBatch,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeMessage,
-    NativePath,
     NativeSnapshot,
-    NativeState,
     Packet,
     SnowmeltAddress,
     SnowmeltApplication,
@@ -25,6 +19,12 @@ from tekmar_tn4 import (
     SnowmeltOperatingState,
     SnowmeltRole,
     ThermostatMode,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     TxResult,
     TxStatus,
     WaterDetection,
@@ -62,10 +62,10 @@ CONFIG = {
 def snow(
     address: SnowmeltAddress,
     pairs: list[tuple[int, int]],
-    path: NativePath = SITE,
+    path: Tn4Path = SITE,
     *,
     stamp: int = 1,
-) -> NativeFrame:
+) -> Tn4Frame:
     payload = bytes([address.request_byte + 8, len(pairs)])
     return frame(
         0x17E,
@@ -75,7 +75,7 @@ def snow(
     )
 
 
-def setup_frames(path: NativePath = SITE) -> list[NativeFrame]:
+def setup_frames(path: Tn4Path = SITE) -> list[Tn4Frame]:
     return [
         identity(105801, path=path),
         *(block(b, data, path) for b, data in CONFIG.items()),
@@ -85,7 +85,7 @@ def setup_frames(path: NativePath = SITE) -> list[NativeFrame]:
 class SnowmeltStateTests(unittest.TestCase):
     def test_combined_670_modes_read_telemetry_without_enabling_controls(self) -> None:
         for app in (SnowmeltApplication.BOILER_PWM, SnowmeltApplication.BOILER_MIXING):
-            state = NativeState()
+            state = Tn4State()
             state.observe(identity(107002))
             state.observe(block(0xD0, bytes([1, app])))
             for b in (0xC0, 0xC2, 0xC3, 0x71):
@@ -108,7 +108,7 @@ class SnowmeltStateTests(unittest.TestCase):
             assert device.setpoint(SnowmeltBlock.MELT_SETPOINT) is None
 
     def test_reported_groups_come_from_a_paired_primary_zone_report(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for item in setup_frames():
             state.observe(item)
         state.observe(snow(SENSOR, list(GROUPS)))
@@ -135,7 +135,7 @@ class SnowmeltStateTests(unittest.TestCase):
         assert control and control.reported_groups is None
 
     def test_stored_slab_target_is_distinct_from_operating_target_and_off(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for item in setup_frames():
             state.observe(item)
         state.observe(snow(ZONE, [(0x23, 0x600)]))
@@ -155,8 +155,8 @@ class SnowmeltStateTests(unittest.TestCase):
         assert control and control.setpoint(SnowmeltBlock.IDLE_SETPOINT) is None
 
     def test_source_role_and_number_remain_independent(self) -> None:
-        state = NativeState()
-        other = NativePath(1, SITE.subnet, SITE.node)
+        state = Tn4State()
+        other = Tn4Path(1, SITE.subnet, SITE.node)
         report = snow(
             ZONE,
             [(0x22, 0x600), (0x22, 0x601), (0x19, 4), (0x1B, 0x0403), (0x99, 0xCA35)],
@@ -205,7 +205,7 @@ class SnowmeltStateTests(unittest.TestCase):
         assert alternate and alternate.primary and alternate.primary.raw(0x22) == 0x5F1
 
     def test_invalid_report_or_echo_does_not_create_or_change_state(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for data in (
             "0101220006",
             "6901220006",
@@ -235,7 +235,7 @@ class SnowmeltStateTests(unittest.TestCase):
         assert device.primary.raw(0x29) == 0
 
     def test_rebinding_and_reidentification_require_new_samples(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for item in setup_frames():
             state.observe(item)
         many = [snow(ZONE, [(0x22, 1234)]), snow(SENSOR, [(0x22, 1345)])]
@@ -277,7 +277,7 @@ class SnowmeltStateTests(unittest.TestCase):
         blocks = tuple(
             NativeBlockBatch(
                 SITE.port,
-                NativeBlockQuery(
+                Tn4BlockQuery(
                     SITE.address,
                     int.from_bytes(f.message.payload[:2], "little"),
                 ),
@@ -313,7 +313,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(idle.get))
 
-    def rx(self, f: NativeFrame) -> None:
+    def rx(self, f: Tn4Frame) -> None:
         self.stream.feed(
             extended_rx(f),
         )
@@ -321,11 +321,11 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
     def ack(self, port: int = SITE.port) -> None:
         self.stream.feed(Packet(1, bytes([2, port, 0])))
 
-    async def next_send(self) -> tuple[int, NativeMessage]:
+    async def next_send(self) -> tuple[int, Tn4Message]:
         async with asyncio.timeout(1):
             wire = await self.tx.get()
         assert wire[0] == 0
-        return wire[1], NativeMessage.from_bytes(wire[6:])
+        return wire[1], Tn4Message.from_bytes(wire[6:])
 
     async def boot(self) -> None:
         assert (await self.next_send())[1].message_id == 0x2D7
@@ -357,7 +357,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
                 expected_zone=expected_zone,
                 preview=preview,
                 timeout=timeout,
-                source=NativeAddress(0, 0),
+                source=Tn4Address(0, 0),
             ),
         )
 
@@ -423,7 +423,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_incomplete_group_query_checks_both_blocks_and_rejects_conflict(
         self,
     ) -> None:
-        other = NativePath(SITE.port, SITE.subnet, SITE.node ^ 1)
+        other = Tn4Path(SITE.port, SITE.subnet, SITE.node ^ 1)
         for reported_melt in (4, 5):
             task = self.command(Operation.MELT, expected=4, preview=True, timeout=0.05)
             await self.configure_zone()
@@ -470,7 +470,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
                     SITE.address,
                     SnowmeltBlock.IDLE_SETPOINT,
                     None,
-                    source=NativeAddress(0, 0),
+                    source=Tn4Address(0, 0),
                     expected_application=expected,
                     preview=False,
                 ),
@@ -521,7 +521,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
             _, query = await self.next_send()
             assert query.to_bytes() == bytes.fromhex("17f00003 11011b")
             self.rx(snow(SENSOR, [(0x1B, 0x400)]))
-            self.rx(snow(ZONE, [(0x1B, 0x400)], NativePath(SITE.port, SITE.subnet, 2)))
+            self.rx(snow(ZONE, [(0x1B, 0x400)], Tn4Path(SITE.port, SITE.subnet, 2)))
             self.rx(frame(0x20F, b"\x04\x11"))
             self.ack()
             self.rx(snow(ZONE, [(0x1B, raw)]))
@@ -613,7 +613,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(4):
             self.rx(sensor)
         self.rx(frame(0x17E, bytes.fromhex("1a02190300")))
-        self.rx(snow(SENSOR, [(0x2F, 1)], NativePath(SITE.port, SITE.subnet, 3)))
+        self.rx(snow(SENSOR, [(0x2F, 1)], Tn4Path(SITE.port, SITE.subnet, 3)))
         await asyncio.sleep(0.01)
         assert self.tx.empty()
         self.rx(sensor)
@@ -682,7 +682,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
         )
         seen: list[SnowmeltOperatingState | None] = []
 
-        def changed(path: NativePath, state: NativeState) -> None:
+        def changed(path: Tn4Path, state: Tn4State) -> None:
             if (d := state.snowmelt(path)) and d.primary:
                 seen.append(d.primary.operating_state)
 
@@ -696,8 +696,8 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         await self.boot()
-        other_port = NativePath(1, 0, 0)
-        other = NativePath(SITE.port, 0, 0)
+        other_port = Tn4Path(1, 0, 0)
+        other = Tn4Path(SITE.port, 0, 0)
         self.rx(frame(0x21F, b"\x04\x01", other_port))
         self.rx(frame(0x21F, b"\x01\x01", other))
         self.rx(frame(0x20F, b"\x04\x01", other))
@@ -747,7 +747,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
             1,
             bytes([2, SITE.port, TxStatus.FAILED, FailureReason.MISSED_TIMING]),
         )
-        unrelated = NativePath(SITE.port, SITE.subnet, SITE.node ^ 1)
+        unrelated = Tn4Path(SITE.port, SITE.subnet, SITE.node ^ 1)
         self.seed(include_groups=False)
         self.rx(snow(ZONE, [(k, 0) for k in SnowmeltApplication.ELECTRIC.status_keys]))
         task = asyncio.create_task(
@@ -781,7 +781,7 @@ class SnowmeltWatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_inflight_status_does_not_cross_rebinding_or_block_another_port(
         self,
     ) -> None:
-        stat = NativePath(2, 0x46, 5)
+        stat = Tn4Path(2, 0x46, 5)
         self.seed()
         self.rx(block(3, bytes.fromhex("01 01"), stat))
         task = asyncio.create_task(

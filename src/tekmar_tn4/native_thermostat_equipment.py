@@ -5,22 +5,22 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from .native_payloads.codec import integer_field
-from .native_payloads.layouts import (
+from .native_targets import OutputSample
+from .protocol.tn4.payloads.codec import integer_field
+from .protocol.tn4.payloads.layouts import (
     FILTER_DATA,
     FIXED_BLOCKS,
     RELAY_RUNTIME_BLOCKS,
     RELAY_STATUS,
     TERMINAL_RUNTIME_BLOCKS,
 )
-from .native_payloads.writes import WritableBlock
-from .native_targets import OutputSample
+from .protocol.tn4.payloads.writes import WritableBlock
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from .native import BlockKey, NativeFrame
     from .native_plant_registers import PlantRegisterReport
+    from .protocol.tn4 import BlockKey, Tn4Frame
 
 OUTPUT_RUNTIME_BLOCKS = frozenset((*RELAY_RUNTIME_BLOCKS, *TERMINAL_RUNTIME_BLOCKS))
 
@@ -68,7 +68,7 @@ class ThermostatOutputRuntime:
     block: WritableBlock
     selector: int | None
     raw: int | None
-    frame: NativeFrame = field(compare=False, repr=False)
+    frame: Tn4Frame = field(compare=False, repr=False)
 
     @property
     def hours(self) -> int | None:
@@ -84,7 +84,7 @@ class ThermostatOutputRuntime:
 def _runtime(
     block: int,
     selector: int | None,
-    frame: NativeFrame,
+    frame: Tn4Frame,
 ) -> ThermostatOutputRuntime:
     field_name = FIXED_BLOCKS[block][-1][0]
     return ThermostatOutputRuntime(
@@ -104,7 +104,7 @@ class ThermostatEquipment:
     @classmethod
     def from_reports(
         cls,
-        blocks: Mapping[BlockKey, NativeFrame],
+        blocks: Mapping[BlockKey, Tn4Frame],
         plant: Iterable[PlantRegisterReport],
     ) -> Self:
         relays = blocks.get((RELAY_STATUS, None))

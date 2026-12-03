@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from .native_payloads.layouts import LinkCounterBlock
+from .protocol.tn4.payloads.layouts import LinkCounterBlock
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .native import BlockKey, NativeFrame
+    from .protocol.tn4 import BlockKey, Tn4Frame
 
 
 def _counter(fields: Mapping[str, object], name: str) -> int | None:
@@ -32,7 +32,7 @@ class PeerBusErrors:
     dominant_bit_errors: int | None
 
     @classmethod
-    def from_frame(cls, port_id: int, frame: NativeFrame) -> Self:
+    def from_frame(cls, port_id: int, frame: Tn4Frame) -> Self:
         fields = frame.decoded
         return cls(
             port_id,
@@ -57,7 +57,7 @@ class PeerBusEvents:
     error_event_count: int | None
 
     @classmethod
-    def from_frame(cls, port_id: int, frame: NativeFrame) -> Self:
+    def from_frame(cls, port_id: int, frame: Tn4Frame) -> Self:
         fields = frame.decoded
         return cls(
             port_id,
@@ -77,7 +77,7 @@ class PeerLinkCounters:
     received_message_count: int | None
 
     @classmethod
-    def from_blocks(cls, blocks: Mapping[BlockKey, NativeFrame]) -> Self | None:
+    def from_blocks(cls, blocks: Mapping[BlockKey, Tn4Frame]) -> Self | None:
         errors: dict[int, PeerBusErrors] = {}
         events: dict[int, PeerBusEvents] = {}
         received = None

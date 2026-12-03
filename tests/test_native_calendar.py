@@ -6,13 +6,13 @@ from tekmar_tn4 import (
     GatewayTraceGap,
     LocalScheduleOverride,
     NativeCalendar,
-    NativeFrame,
-    NativeMessage,
-    NativePath,
-    NativeState,
     Packet,
     ScheduleBinding,
     ScheduleEvent,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     watch_native,
 )
 from tekmar_tn4.cli import build_parser
@@ -24,16 +24,16 @@ from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 _WEEK = bytes(range(1, 8))
 _TIMER = 101103
 _THERMOSTAT = 105103
-_OTHER = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
-_MASTER = NativePath(TEST_PATH.port, TEST_PATH.subnet, 0)
+_OTHER = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
+_MASTER = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 0)
 
 
 def setup(
     binding: int,
-    path: NativePath = TEST_PATH,
+    path: Tn4Path = TEST_PATH,
     *,
     events: int = 1,
-) -> NativeFrame:
+) -> Tn4Frame:
     return block(0xF, bytes([0x0D, binding, 3, events]), path)
 
 
@@ -43,7 +43,7 @@ def timer(
     *,
     owner: bool = True,
     events: int = 1,
-) -> NativeFrame:
+) -> Tn4Frame:
     return block(
         block_id,
         bytes([255, slot | (int(owner) << 3) | 0x30 | (events << 6)]) + _WEEK,
@@ -59,8 +59,8 @@ def role(
     events: int = 1,
     states: int = 0,
     edge: int = 1,
-    path: NativePath = TEST_PATH,
-) -> NativeFrame:
+    path: Tn4Path = TEST_PATH,
+) -> Tn4Frame:
     prev = slot if previous is None else previous
     prior_master = master if was_master is None else was_master
     flags = (
@@ -73,7 +73,7 @@ def role(
     return frame(0x2F7, bytes([flags, states, edge]), path)
 
 
-def calendar(state: NativeState, path: NativePath = TEST_PATH) -> NativeCalendar:
+def calendar(state: Tn4State, path: Tn4Path = TEST_PATH) -> NativeCalendar:
     value = state.schedule(path)
     assert value is not None
     return value
@@ -81,7 +81,7 @@ def calendar(state: NativeState, path: NativePath = TEST_PATH) -> NativeCalendar
 
 class NativeCalendarTests(unittest.TestCase):
     def test_local_override_is_source_scoped_and_independent_of_calendar(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_THERMOSTAT))
         state.observe(setup(2))
         state.observe(role(0, master=True, states=0x09))
@@ -109,14 +109,14 @@ class NativeCalendarTests(unittest.TestCase):
 
         state.observe(wake)
         addressed = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x37, 0, 7])
-        sender = NativePath(TEST_PATH.port, 0, 0)
+        sender = Tn4Path(TEST_PATH.port, 0, 0)
         assert state.observe(frame(0x2DF, addressed, sender)) == (TEST_PATH,)
         assert calendar(state).local_override is None
         assert calendar(state).schedules == previous.schedules
         assert calendar(state, _OTHER).local_override == other
 
     def test_shared_schedule_uses_only_the_preferred_paths_table(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         scope = (_OTHER.port, TEST_PATH.port)
         state.observe(frame(0x3FF, b"", _MASTER))
         for path in (TEST_PATH, _OTHER):
@@ -143,11 +143,11 @@ class NativeCalendarTests(unittest.TestCase):
         assert lost.owner is None and len(lost.unresolved_masters) == 1
 
     def test_shared_schedule_keeps_distinct_masters_and_resolves_members(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         scope = (_OTHER.port, TEST_PATH.port)
-        distinct = NativePath(_OTHER.port, TEST_PATH.subnet ^ 0x20, TEST_PATH.node)
-        member = NativePath(TEST_PATH.port, TEST_PATH.subnet, TEST_PATH.node + 1)
-        copied = NativePath(_OTHER.port, member.subnet, member.node)
+        distinct = Tn4Path(_OTHER.port, TEST_PATH.subnet ^ 0x20, TEST_PATH.node)
+        member = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, TEST_PATH.node + 1)
+        copied = Tn4Path(_OTHER.port, member.subnet, member.node)
         for path, binding in (
             (TEST_PATH, ScheduleBinding.MASTER_1),
             (distinct, ScheduleBinding.MASTER_1),
@@ -161,15 +161,15 @@ class NativeCalendarTests(unittest.TestCase):
         assert len(ambiguous.masters) == len(ambiguous.unresolved_masters) == 1
         assert ambiguous.owner is None
         (remote,) = ambiguous.members
-        assert NativePath.from_frame(remote.config.setup) == member
+        assert Tn4Path.from_frame(remote.config.setup) == member
 
-        state.observe(frame(0x3FF, b"", NativePath(distinct.port, distinct.subnet, 0)))
+        state.observe(frame(0x3FF, b"", Tn4Path(distinct.port, distinct.subnet, 0)))
         confirmed = state.system_schedule(1, ports=scope)
         assert len(confirmed.masters) == 2 and confirmed.owner is None
         assert not confirmed.unresolved_masters
 
     def test_phases_do_not_change_ownership_or_prove_a_setback(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_THERMOSTAT, 13))
         state.observe(setup(2))
         for b in (0x10, 0x13):
@@ -214,7 +214,7 @@ class NativeCalendarTests(unittest.TestCase):
             state.observe(setup(ScheduleBinding.MASTER_1))
 
     def test_setup_edits_partial_rows_and_physical_scope(self) -> None:
-        state = NativeState([TEST_PATH, _OTHER])
+        state = Tn4State([TEST_PATH, _OTHER])
         for path in (TEST_PATH, _OTHER):
             state.observe(identity(99201, 3, path))  # separate heating and cooling
             state.observe(block(15, bytes.fromhex("0f 02 06 03 01"), path))
@@ -223,7 +223,7 @@ class NativeCalendarTests(unittest.TestCase):
         directory = state.schedule_directory
         assert len(directory.system(1, ports=(2, 3)).masters) == 2
         assert directory.system(1, ports=(2, 3)).owner is None
-        sender = NativePath(TEST_PATH.port, 0, 0)
+        sender = Tn4Path(TEST_PATH.port, 0, 0)
         dest = bytes([TEST_PATH.subnet, TEST_PATH.node | 0x20, 0x10, 0])
         assert state.observe(frame(0x2DF, dest + b"\0", sender)) == ()
         assert state.observe(frame(0x2DF, dest + _WEEK, sender)) == (TEST_PATH,)
@@ -242,7 +242,7 @@ class NativeCalendarTests(unittest.TestCase):
         assert calendar(state).missing_blocks == tuple((0x38, s) for s in range(4))
 
     def test_timer_independent_slots_and_header_mismatch(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_TIMER))
         for s in range(4):
             state.observe(timer(0x38, s, owner=s != 3))
@@ -268,8 +268,8 @@ class NativeCalendarTests(unittest.TestCase):
         assert calendar(state).missing_blocks == ((0x38, 1), (0x3B, 2))
 
     def test_unknown_node_zero_move_and_gap(self) -> None:
-        state = NativeState()
-        zero = NativePath(3, 44, 0)
+        state = Tn4State()
+        zero = Tn4Path(3, 44, 0)
         for f in (
             identity(_THERMOSTAT, path=zero),
             setup(2, zero),
@@ -282,7 +282,7 @@ class NativeCalendarTests(unittest.TestCase):
         state.observe(identity(0xF01234))
         state.observe(role(0, master=True))
         assert not calendar(state).missing_blocks and not calendar(state).schedules
-        new = NativePath(TEST_PATH.port, 0x25, 5)
+        new = Tn4Path(TEST_PATH.port, 0x25, 5)
         state.observe(frame(0x3E7, bytes([TEST_PATH.subnet, TEST_PATH.node]), new))
         assert state.schedule(TEST_PATH) is None
         state.observe(CaptureGap(2))
@@ -296,7 +296,7 @@ class LiveCalendarTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(idle.get))
 
-    def rx(self, f: NativeFrame) -> None:
+    def rx(self, f: Tn4Frame) -> None:
         self.stream.feed(
             extended_rx(f),
         )
@@ -305,7 +305,7 @@ class LiveCalendarTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(1):
             packet = await self.tx.get()
         assert packet[:2] == bytes([0, TEST_PATH.port])
-        msg = NativeMessage.from_bytes(packet[6:])
+        msg = Tn4Message.from_bytes(packet[6:])
         assert msg.message_id == 0x2D7 and msg.payload[:2] == b.to_bytes(2, "little")
         assert int.from_bytes(msg.payload[7:], "little") == selector
 
@@ -314,15 +314,15 @@ class LiveCalendarTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timer_reads_retire_old_reply_and_queued_rows(self) -> None:
         seen: list[tuple[ScheduleBinding | None, ...]] = []
-        records: list[NativeFrame] = []
+        records: list[Tn4Frame] = []
 
-        def changed(path: NativePath, state: NativeState) -> None:
+        def changed(path: Tn4Path, state: Tn4State) -> None:
             seen.append(
                 tuple(w.config.binding for w in calendar(state, path).schedules),
             )
 
         def capture(record: CaptureRecord) -> None:
-            if isinstance(record, NativeFrame):
+            if isinstance(record, Tn4Frame):
                 records.append(record)
 
         watch = asyncio.create_task(
@@ -407,7 +407,7 @@ class LiveCalendarTests(unittest.IsolatedAsyncioTestCase):
             self.ack()
             self.rx(block(b, b"\x7f" + _WEEK))
         dest = bytes([TEST_PATH.subnet, TEST_PATH.node, 0x13, 0])
-        self.rx(frame(0x2DF, dest + bytes(7), NativePath(TEST_PATH.port, 0, 0)))
+        self.rx(frame(0x2DF, dest + bytes(7), Tn4Path(TEST_PATH.port, 0, 0)))
         self.rx(
             block(0x13, bytes.fromhex("01 90")),
         )  # Compact readback before the monitor can refresh.

@@ -21,21 +21,21 @@ from ._capture import (
 from ._raw_devices import DeviceOperations, RawDeviceOperations
 from .constants import TN4_PORTS
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
-from .native import NativeFrame, NativeMessage, native_body_size
-from .native_payloads.queries import StatusRequest
 from .native_status import StatusCollector
 from .native_write import BlockDelivery, NativeBlockEditor
-from .packet import TYPE_TN4
+from .protocol.packet import TYPE_TN4
+from .protocol.tn4.message import Tn4Frame, Tn4Message, native_body_size
+from .protocol.tn4.queries import StatusRequest
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 
+    from .devices.identity import DeviceIdentity
     from .management import BridgeManagement, ErrorReporting
-    from .native import NativeAddress, NativeBlockQuery, NativeTargets
-    from .native_identity import NativeIdentity
-    from .native_payloads.queries import NativeStatusQuery
     from .native_status import NativeStatusBatch
-    from .packet import Packet
+    from .protocol.packet import Packet
+    from .protocol.tn4.message import Tn4Address, Tn4BlockQuery, Tn4Targets
+    from .protocol.tn4.queries import NativeStatusQuery
     from .traffic import TrafficCounters
 
 _RAW_HEADER = 2
@@ -129,9 +129,9 @@ class NativeBlockBatch:
     """One request and the distinct peers that reported before its deadline."""
 
     port: int
-    query: NativeBlockQuery
+    query: Tn4BlockQuery
     tx_result: TxResult | None
-    reports: tuple[NativeFrame, ...]
+    reports: tuple[Tn4Frame, ...]
     expired_unsent: bool = False
     capture_lost: bool = False
 
@@ -152,7 +152,7 @@ class NativeBlockBatch:
         mask = self.missing_mask
         return tuple(node for node in range(1, 32) if mask & (1 << (node - 1)))
 
-    def require_report(self) -> NativeFrame:
+    def require_report(self) -> Tn4Frame:
         """Return the result of a single-node read, or explain why it failed."""
         if self.query.target.request_mask().bit_count() != 1:
             msg = "expected a single-node block request"
@@ -179,7 +179,7 @@ class _ExchangeResult:
 
 @dataclass(slots=True)
 class _ReportWaiter:
-    collect: Callable[[NativeFrame], bool]
+    collect: Callable[[Tn4Frame], bool]
     done: asyncio.Future[None]
     transmitted: bool = False
     capture_lost: bool = False
@@ -189,7 +189,7 @@ class _ReportWaiter:
             self.capture_lost = True
             self.done.set_result(None)
 
-    def observe(self, frame: NativeFrame) -> None:
+    def observe(self, frame: Tn4Frame) -> None:
         if self.transmitted and not self.done.done() and self.collect(frame):
             self.done.set_result(None)
 
@@ -221,7 +221,7 @@ class PortDiagnostic:
     invalid_dropped: int
 
 
-type _Record = NativeFrame | InvalidCapture | PortError | GatewayTraceGap
+type _Record = Tn4Frame | InvalidCapture | PortError | GatewayTraceGap
 type CaptureRecord = _Record | CaptureGap
 
 
@@ -260,9 +260,9 @@ class NativeReader(Protocol):
     async def read_block_group(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch: ...
@@ -271,15 +271,15 @@ class NativeReader(Protocol):
         port: int,
         query: NativeStatusQuery,
         *,
-        source: NativeAddress,
-        peer: NativeAddress | None = None,
+        source: Tn4Address,
+        peer: Tn4Address | None = None,
         timeout: float,
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch: ...
 
 
-def _send_record(selector: int, body: bytes | NativeMessage) -> bytes:
-    if isinstance(body, NativeMessage):
+def _send_record(selector: int, body: bytes | Tn4Message) -> bytes:
+    if isinstance(body, Tn4Message):
         body = body.to_bytes()
     if len(body) != native_body_size(body):
         msg = "expected a complete native frame"
@@ -290,12 +290,12 @@ def _send_record(selector: int, body: bytes | NativeMessage) -> bytes:
 class BaseRawStream(Protocol):
     """485 base profile. Submission is not acknowledgement or confirmation."""
 
-    async def submit(self, port: int, body: bytes | NativeMessage) -> None: ...
-    async def submit_all(self, body: bytes | NativeMessage) -> None: ...
-    async def read(self) -> NativeFrame | CaptureGap: ...
+    async def submit(self, port: int, body: bytes | Tn4Message) -> None: ...
+    async def submit_all(self, body: bytes | Tn4Message) -> None: ...
+    async def read(self) -> Tn4Frame | CaptureGap: ...
 
 
-class BaseRawDispatcher(CaptureBuffer[NativeFrame]):
+class BaseRawDispatcher(CaptureBuffer[Tn4Frame]):
     def __init__(
         self,
         write: Callable[[bytes], Awaitable[None]],
@@ -309,27 +309,27 @@ class BaseRawDispatcher(CaptureBuffer[NativeFrame]):
 
     def feed(self, packet: Packet) -> None:
         record = decode_raw_packet(packet, self._index + 1)
-        if not isinstance(record, NativeFrame) or record.rx_flags is not None:
+        if not isinstance(record, Tn4Frame) or record.rx_flags is not None:
             msg = "unexpected extension in base Raw mode"
             raise ProtocolError(msg)
         self._index = record.capture_index
         self._put(record)
 
-    async def _submit(self, selector: int, body: bytes | NativeMessage) -> None:
+    async def _submit(self, selector: int, body: bytes | Tn4Message) -> None:
         if self.closed:
             raise ConnectionClosedError(_BASE_CLOSED)
         await self._write(_send_record(selector, body))
 
-    async def submit(self, port: int, body: bytes | NativeMessage) -> None:
+    async def submit(self, port: int, body: bytes | Tn4Message) -> None:
         if port not in self._ports:
             msg = f"invalid tN4 port {port}"
             raise ValueError(msg)
         await self._submit(port, body)
 
-    async def submit_all(self, body: bytes | NativeMessage) -> None:
+    async def submit_all(self, body: bytes | Tn4Message) -> None:
         await self._submit(_ALL_PORTS, body)
 
-    async def read(self) -> NativeFrame | CaptureGap:
+    async def read(self) -> Tn4Frame | CaptureGap:
         try:
             return await anext(self)
         except StopAsyncIteration as err:
@@ -346,7 +346,7 @@ class RawLink(Protocol):
     @property
     def traffic(self) -> TrafficCounters: ...
     async def wait_transmit_idle(self, port: int) -> None: ...
-    async def send(self, port: int, body: bytes | NativeMessage) -> TxResult: ...
+    async def send(self, port: int, body: bytes | Tn4Message) -> TxResult: ...
     async def read(self) -> CaptureRecord: ...
 
 
@@ -358,24 +358,24 @@ class BridgeStream(RawLink, NativeReader, DeviceOperations, Protocol):
         port: int,
         query: NativeStatusQuery,
         *,
-        source: NativeAddress,
-        peer: NativeAddress | None = None,
+        source: Tn4Address,
+        peer: Tn4Address | None = None,
         timeout: float = 20,
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch: ...
     async def read_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress,
-    ) -> NativeFrame: ...
+        source: Tn4Address,
+    ) -> Tn4Frame: ...
     async def read_block_group(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float = 20,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch: ...
@@ -435,7 +435,7 @@ class RawDispatcher(RawDeviceOperations):
             msg = "raw session closed"
             raise ConnectionClosedError(msg)
 
-    async def send(self, port: int, body: bytes | NativeMessage) -> TxResult:
+    async def send(self, port: int, body: bytes | Tn4Message) -> TxResult:
         """Send once and await this port's link result; cancellation cannot undo TX."""
         self._check_no_edit(port)
         self._check_no_read(port)
@@ -463,7 +463,7 @@ class RawDispatcher(RawDeviceOperations):
             msg = f"block write in progress on port {port}"
             raise NativePortBusyError(msg)
 
-    async def _send(self, port: int, body: bytes | NativeMessage) -> TxResult:
+    async def _send(self, port: int, body: bytes | Tn4Message) -> TxResult:
         self._check_active()
         if port not in self._ports:
             msg = f"invalid tN4 port {port}"
@@ -491,10 +491,10 @@ class RawDispatcher(RawDeviceOperations):
     async def read_block(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress,
-    ) -> NativeFrame:
+        source: Tn4Address,
+    ) -> Tn4Frame:
         """Send once and wait for a matching new report without consuming captures."""
         if query.target.request_mask().bit_count() != 1:
             msg = "use read_block_group for multiple nodes"
@@ -506,9 +506,9 @@ class RawDispatcher(RawDeviceOperations):
     async def read_block_group(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float = 20,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
@@ -530,11 +530,11 @@ class RawDispatcher(RawDeviceOperations):
     async def _editor(
         self,
         port: int,
-        target: NativeAddress | NativeTargets,
-        source: NativeAddress,
+        target: Tn4Address | Tn4Targets,
+        source: Tn4Address,
         timeout: float,
         *,
-        expected_identity: NativeIdentity | None,
+        expected_identity: DeviceIdentity | None,
     ) -> AsyncIterator[NativeBlockEditor]:
         if port not in self._ports or target.request_mask().bit_count() != 1:
             msg = "expected a single destination on a physical port"
@@ -543,13 +543,13 @@ class RawDispatcher(RawDeviceOperations):
             msg = "block write timeout must be positive"
             raise ValueError(msg)
 
-        async def read(query: NativeBlockQuery) -> NativeBlockBatch:
+        async def read(query: Tn4BlockQuery) -> NativeBlockBatch:
             return await self._collect_blocks(port, query, source, timeout)
 
         async def update(
-            _query: NativeBlockQuery,
-            _before: NativeFrame,
-            message: NativeMessage,
+            _query: Tn4BlockQuery,
+            _before: Tn4Frame,
+            message: Tn4Message,
         ) -> BlockDelivery:
             return BlockDelivery(await self._send(port, message))
 
@@ -563,16 +563,16 @@ class RawDispatcher(RawDeviceOperations):
     async def _collect_blocks(
         self,
         port: int,
-        query: NativeBlockQuery,
-        source: NativeAddress,
+        query: Tn4BlockQuery,
+        source: Tn4Address,
         timeout: float | None,
         *,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
-        frames: dict[int, NativeFrame] = {}
+        frames: dict[int, Tn4Frame] = {}
         count = query.target.request_mask().bit_count()
 
-        def collect(frame: NativeFrame) -> bool:
+        def collect(frame: Tn4Frame) -> bool:
             if query.matches(frame.message):
                 frames.setdefault(frame.node & 31, frame)
             return len(frames) == count
@@ -598,8 +598,8 @@ class RawDispatcher(RawDeviceOperations):
         port: int,
         query: NativeStatusQuery,
         *,
-        source: NativeAddress,
-        peer: NativeAddress | None = None,
+        source: Tn4Address,
+        peer: Tn4Address | None = None,
         timeout: float = 20,
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch:
@@ -627,14 +627,14 @@ class RawDispatcher(RawDeviceOperations):
         self,
         port: int,
         query: NativeStatusQuery,
-        source: NativeAddress,
-        peer: NativeAddress | None,
+        source: Tn4Address,
+        peer: Tn4Address | None,
         timeout: float,
         *,
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch:
         collector = StatusCollector(query, peer)
-        request = NativeMessage.request_status(query, source=source)
+        request = Tn4Message.request_status(query, source=source)
         result = await self._exchange(
             port,
             request,
@@ -668,8 +668,8 @@ class RawDispatcher(RawDeviceOperations):
     async def _exchange(
         self,
         port: int,
-        request: NativeMessage,
-        collect: Callable[[NativeFrame], bool],
+        request: Tn4Message,
+        collect: Callable[[Tn4Frame], bool],
         timeout: float | None,
         *,
         wait_for_edits: bool,
@@ -725,7 +725,7 @@ class RawDispatcher(RawDeviceOperations):
                 future.set_result(record)
             self._tx_changed[record.port].set()
         else:
-            if isinstance(record, NativeFrame):
+            if isinstance(record, Tn4Frame):
                 if record.rx_flags is None:
                     msg = "extended Raw capture is missing RX flags"
                     raise ProtocolError(msg)

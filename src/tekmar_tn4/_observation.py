@@ -13,16 +13,16 @@ from .management import (
     _NativeResultTimeoutError,
     _OccupiedPortError,
 )
-from .native import NativeAddress
 from .normal_trace import NormalNativeSession, NormalPeerCapture
+from .protocol.tn4.message import Tn4Address
 from .raw import BridgeStream, RawDispatcher
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
 
-    from .native import NativeBlockQuery
-    from .native_payloads.queries import NativeStatusQuery
     from .native_status import NativeStatusBatch
+    from .protocol.tn4.message import Tn4BlockQuery
+    from .protocol.tn4.queries import NativeStatusQuery
     from .raw import NativeBlockBatch, RawLink, TxResult
 
 type ObservationStream = BridgeStream | NormalPeerCapture | NormalNativeSession
@@ -87,9 +87,9 @@ class OrderedNormalReads:
     async def read_block_group(
         self,
         port: int,
-        query: NativeBlockQuery,
+        query: Tn4BlockQuery,
         *,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
         wait_for_edits: bool = False,
     ) -> NativeBlockBatch:
@@ -109,8 +109,8 @@ class OrderedNormalReads:
         port: int,
         query: NativeStatusQuery,
         *,
-        source: NativeAddress,
-        peer: NativeAddress | None = None,
+        source: Tn4Address,
+        peer: Tn4Address | None = None,
         timeout: float,
         wait_for_edits: bool = False,
     ) -> NativeStatusBatch:
@@ -130,7 +130,7 @@ class OrderedNormalReads:
 async def observation(
     stream: ObservationStream,
     ports: Iterable[int],
-    source: NativeAddress | None,
+    source: Tn4Address | None,
 ) -> tuple[Capture, BridgeStream | OrderedNormalReads | None]:
     capture = stream.peers if isinstance(stream, NormalNativeSession) else stream
     if isinstance(capture, NormalPeerCapture):
@@ -148,7 +148,7 @@ async def observation(
     if source is None:
         return capture, None
     if isinstance(stream, NormalNativeSession):
-        if source != NativeAddress(0, 0):
+        if source != Tn4Address(0, 0):
             msg = "Normal observation uses the gateway source address (0, 0)"
             raise ValueError(msg)
         caps = await stream.management.capabilities()

@@ -68,20 +68,13 @@ from .decoding import (
     decode_network_error,
     decoded_to_dict,
 )
+from .devices.state import Tn4State
 from .exceptions import TekmarError
 from .firmware import backup_firmware, install_firmware
 from .gateway import open_gateway
 from .management import BridgeManagement
-from .native import NativeAddress, NativeBlockQuery, NativeFrame, NativeTargets, RxFlag
 from .native_discovery import NativeDevice, discover_native
 from .native_io import IoDirectory
-from .native_payloads.climate import REMOTE_MODES, ThermostatMode
-from .native_payloads.io import IoEndpoint
-from .native_payloads.line import GROUP_IDS, SetpointApplication
-from .native_payloads.queries import StatusRequest
-from .native_payloads.scenes import NativeScene, SceneResponse
-from .native_payloads.thermostat import TargetSlot, ThermostatTarget
-from .native_payloads.writes import NativeField, WritableBlock
 from .native_scene import scene_response_fields
 from .native_schedule import read_weekly_schedule
 from .native_schedule_setup import ScheduleSetupResult
@@ -89,22 +82,27 @@ from .native_sensors import read_thermostat_sensors
 from .native_setpoint import SetpointSlot, SetpointTargetChange
 from .native_snapshot import read_native_snapshot
 from .native_snow_control import SnowmeltOperation
-from .native_state import NativeState
 from .native_target_edit import ThermostatTargetChange
 from .native_water import read_water
 from .native_write import NativeWriteStatus
 from .normal_trace import NormalNativeSession, NormalPeerCapture
-from .packet import TYPE_TN4
-from .raw import (
-    CaptureGap,
-    InvalidCapture,
-    PortError,
-    TxResult,
-    TxStatus,
-    decode_raw_packet,
+from .protocol.packet import TYPE_TN4
+from .protocol.tn4.message import (
+    RxFlag,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Targets,
 )
-from .tpck import TpckParser
-from .trpc import (
+from .protocol.tn4.payloads.climate import REMOTE_MODES, ThermostatMode
+from .protocol.tn4.payloads.io import IoEndpoint
+from .protocol.tn4.payloads.line import GROUP_IDS, SetpointApplication
+from .protocol.tn4.payloads.scenes import NativeScene, SceneResponse
+from .protocol.tn4.payloads.thermostat import TargetSlot, ThermostatTarget
+from .protocol.tn4.payloads.writes import NativeField, WritableBlock
+from .protocol.tn4.queries import StatusRequest
+from .protocol.tpck import TpckParser
+from .protocol.trpc import (
     ResponseMatch,
     TrpcCommand,
     TrpcMethodId,
@@ -113,6 +111,14 @@ from .trpc import (
     TrpcServiceId,
     method_from_name,
     service_from_name,
+)
+from .raw import (
+    CaptureGap,
+    InvalidCapture,
+    PortError,
+    TxResult,
+    TxStatus,
+    decode_raw_packet,
 )
 
 if TYPE_CHECKING:
@@ -1012,7 +1018,7 @@ async def _native_status(
             plant_settings=not args.no_plant_settings,
             source=None
             if args.passive
-            else NativeAddress(args.source_subnet, args.source_node),
+            else Tn4Address(args.source_subnet, args.source_node),
         )
     ports = tuple(sorted(set(args.ports)))
     scopes = (ports,) if args.shared_network else tuple((p,) for p in ports)
@@ -1146,7 +1152,7 @@ def _emit_derived(snapshot: NativeSnapshot, emit: Callable[[object], None]) -> N
 
 
 def _emit_io(
-    state: NativeState,
+    state: Tn4State,
     emit: Callable[[object], None],
     *,
     passive: bool = False,
@@ -1158,7 +1164,7 @@ def _emit_io(
         emit({key: {**asdict(path), **io_fields(directory, model)}})
 
 
-def _emit_peer_details(state: NativeState, emit: Callable[[object], None]) -> None:
+def _emit_peer_details(state: Tn4State, emit: Callable[[object], None]) -> None:
     for path, link in state.peer_links:
         emit({"peer_link_counters": {**asdict(path), **asdict(link)}})
     for path, policy in state.operating_policies:
@@ -1186,8 +1192,8 @@ async def _native_addressed(
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> int:
-    address = NativeAddress(args.subnet, args.node)
-    source = NativeAddress(args.source_subnet, args.source_node)
+    address = Tn4Address(args.subnet, args.node)
+    source = Tn4Address(args.source_subnet, args.source_node)
     async with _addressed_session(bridge, args) as stream:
         if args.command in {"set-device-group", "set-snowmelt-group"}:
             run_group = (
@@ -1245,8 +1251,8 @@ async def _native_addressed(
         mask = address.request_mask()
         for node in args.also_node or ():
             mask |= 1 << (node - 1)
-        query = NativeBlockQuery(
-            NativeTargets(address.subnet, mask),
+        query = Tn4BlockQuery(
+            Tn4Targets(address.subnet, mask),
             args.block,
             args.selector,
         )
@@ -1308,14 +1314,14 @@ async def _run_block_edit(
     link: BridgeManagement | BridgeStream,
     args: argparse.Namespace,
 ) -> NativeWriteResult | ScheduleSetupResult:
-    address = NativeAddress(args.subnet, args.node)
+    address = Tn4Address(args.subnet, args.node)
     if args.command == "configure-schedule":
         configure = (
             link.configure_schedule
             if isinstance(link, BridgeManagement)
             else partial(
                 link.configure_schedule,
-                source=NativeAddress(args.source_subnet, args.source_node),
+                source=Tn4Address(args.source_subnet, args.source_node),
             )
         )
         return await configure(
@@ -1331,7 +1337,7 @@ async def _run_block_edit(
         schedule, block = link.write_schedule_time, link.write_block
         setpoint = link.write_setpoint_target
     else:
-        source = NativeAddress(args.source_subnet, args.source_node)
+        source = Tn4Address(args.source_subnet, args.source_node)
         mode = partial(link.write_thermostat_mode, source=source)
         target = partial(link.write_thermostat_target, source=source)
         schedule = partial(link.write_schedule_time, source=source)
@@ -1380,13 +1386,13 @@ async def _run_block_edit(
             preview=preview,
         )
     if args.command == "scene-response":
-        query = NativeBlockQuery(address, WritableBlock.SCENE_SETUP)
+        query = Tn4BlockQuery(address, WritableBlock.SCENE_SETUP)
         changes = scene_response_fields(
             NativeScene(args.scene),
             SceneResponse[args.response.upper()],
         )
     else:
-        query = NativeBlockQuery(address, args.block, args.selector)
+        query = Tn4BlockQuery(address, args.block, args.selector)
         changes = _native_edits(args.fields)
     return await block(args.port, query, changes, timeout=timeout, preview=preview)
 
@@ -1446,7 +1452,7 @@ async def _native_capture(
     limit = getattr(args, "limit", None)
     nodes: set[tuple[int, int, int]] = set()
     frames = 0
-    observed = NativeState()
+    observed = Tn4State()
     if (duration is not None and duration <= 0) or (limit is not None and limit < 1):
         msg = "duration and frame limit must be positive"
         raise CliError(msg)
@@ -1462,7 +1468,7 @@ async def _native_capture(
         nonlocal frames
         if args.command == "dump":
             observed.observe(frame)
-        if isinstance(frame, NativeFrame):
+        if isinstance(frame, Tn4Frame):
             frames += 1
             if args.command in {"discover", "dump"} and frame.usable_for_state:
                 nodes.add((frame.port, frame.subnet, frame.node))
@@ -1490,7 +1496,7 @@ async def _native_capture(
             summary = await discover_native(
                 stream,
                 duration=duration,
-                source=None if args.passive else NativeAddress(0, 0),
+                source=None if args.passive else Tn4Address(0, 0),
                 subnets=args.probe_subnet,
                 on_record=capture,
             )
@@ -1516,7 +1522,7 @@ async def _native_capture(
         # previous stream has drained that send before we reuse its port.
         async with bridge.stream(ack_ports=args.ack_port) as scan:
             # A new session must not inherit the previous loop mapping.
-            observed = NativeState()
+            observed = Tn4State()
             await dump(scan, raw_dump)
         _emit_capture_summary(scan, observed, emit)
 
@@ -1556,7 +1562,7 @@ def _decode_capture(path: Path, stdout: TextIO, *, as_json: bool) -> None:
                 if packet.type == TYPE_TN4:
                     frame = decode_raw_packet(packet)
                     fields = _capture_fields(frame)
-                    if isinstance(frame, NativeFrame):
+                    if isinstance(frame, Tn4Frame):
                         fields["name"] = frame.message.name
                     stdout.write(
                         (json.dumps(fields) if as_json else str(fields)) + "\n",
@@ -1596,7 +1602,7 @@ def _capture_fields(frame: CaptureRecord | TxResult) -> dict[str, object]:
 
 def _emit_capture_summary(
     stream: BridgeStream | NormalPeerCapture,
-    observed: NativeState,
+    observed: Tn4State,
     emit: Callable[[object], None],
 ) -> None:
     if isinstance(stream, NormalPeerCapture):
@@ -1718,7 +1724,7 @@ def _batch_fields(batch: NativeBlockBatch) -> dict[str, object]:
     }
 
 
-def _frame_fields(frame: NativeFrame) -> dict[str, object]:
+def _frame_fields(frame: Tn4Frame) -> dict[str, object]:
     return {
         "port": frame.port,
         "timestamp_ms": frame.timestamp_ms,
@@ -1777,7 +1783,7 @@ def _probe_subnet(value: str) -> tuple[int, int]:
     port, _, subnet = value.partition(":")
     try:
         physical = int(port, 0)
-        target = NativeAddress(int(subnet, 0), 0)
+        target = Tn4Address(int(subnet, 0), 0)
         if physical in TN4_PORTS:
             return physical, target.subnet
     except ValueError:

@@ -18,14 +18,14 @@ from ._capture import (
 )
 from ._firmware_info import FirmwareTarget
 from .exceptions import ConnectionClosedError, ProtocolError
-from .native import NativeFrame, NativeMessage, RxFlag
-from .packet import TYPE_NORMAL_TRACE, TYPE_TN4, TYPE_TRPC
+from .protocol.packet import TYPE_NORMAL_TRACE, TYPE_TN4, TYPE_TRPC
+from .protocol.tn4.message import RxFlag, Tn4Frame, Tn4Message
+from .protocol.trpc import TrpcPacket
 from .raw import FailureReason
-from .trpc import TrpcPacket
 
 if TYPE_CHECKING:
     from .management import BridgeManagement
-    from .packet import Packet
+    from .protocol.packet import Packet
 
 _TX_DETAILS = 2
 _STOCK_PREFIX = Struct("<BBI")
@@ -37,7 +37,7 @@ class Stock485Record:
 
     bus_mask: int
     timestamp_ds: int
-    message: NativeMessage
+    message: Tn4Message
 
     @property
     def ports(self) -> tuple[int, ...]:
@@ -58,7 +58,7 @@ class Stock485Record:
             return cls(
                 mask,
                 ticks,
-                NativeMessage.from_bytes(data[_STOCK_PREFIX.size :]),
+                Tn4Message.from_bytes(data[_STOCK_PREFIX.size :]),
             )
         except ValueError:
             return None
@@ -83,13 +83,13 @@ class NormalTraceState:
 
 @dataclass(frozen=True, slots=True)
 class TraceRx:
-    frame: NativeFrame
+    frame: Tn4Frame
     flags: RxFlag
 
 
 @dataclass(frozen=True, slots=True)
 class TraceTx:
-    frame: NativeFrame
+    frame: Tn4Frame
     origin: TraceOrigin | int
     # None is a link ACK, not confirmation of an application-level change.
     failure: FailureReason | int | None
@@ -106,7 +106,7 @@ def _decode_trace(
         return None
     if record.event != CaptureEvent.TX_ATTEMPT:
         sample = record.received(capture_index)
-        if isinstance(sample, NativeFrame):
+        if isinstance(sample, Tn4Frame):
             return (
                 TraceRx(sample, sample.rx_flags)
                 if sample.rx_flags is not None
@@ -118,7 +118,7 @@ def _decode_trace(
         if len(body) >= _TX_DETAILS:
             origin, outcome = body[-_TX_DETAILS:]
             return TraceTx(
-                NativeFrame(record.port, record.timestamp_ms, body[:-_TX_DETAILS]),
+                Tn4Frame(record.port, record.timestamp_ms, body[:-_TX_DETAILS]),
                 TraceOrigin(origin) if origin in TraceOrigin else origin,
                 FailureReason(outcome) if outcome in FailureReason else outcome or None,
             )
@@ -167,7 +167,7 @@ class NormalTrace(CaptureBuffer[TracePacket]):
         self._put(TracePacket(monotonic_ns(), outbound, packet))
 
 
-class NormalPeerCapture(CaptureBuffer[NativeFrame | InvalidCapture | GatewayTraceGap]):
+class NormalPeerCapture(CaptureBuffer[Tn4Frame | InvalidCapture | GatewayTraceGap]):
     """Peer evidence only, between trace-mask acknowledgements in UART order."""
 
     def __init__(self, backlog: int, port_mask: int, start: Packet) -> None:
@@ -215,7 +215,7 @@ class NormalPeerCapture(CaptureBuffer[NativeFrame | InvalidCapture | GatewayTrac
             msg = "unrecognized Normal native trace record"
             self.finish(ProtocolError(msg))
 
-    async def read(self) -> NativeFrame | InvalidCapture | CaptureGap:
+    async def read(self) -> Tn4Frame | InvalidCapture | CaptureGap:
         try:
             return await anext(self)
         except StopAsyncIteration as err:

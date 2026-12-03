@@ -3,21 +3,21 @@ import unittest
 
 from tekmar_tn4 import (
     CaptureGap,
-    NativeAddress,
     NativeBlockBatch,
-    NativeBlockQuery,
-    NativeFrame,
-    NativeMessage,
-    NativePath,
     NativeSetpointControl,
     NativeSnapshot,
-    NativeState,
     NativeWriteResult,
     Packet,
     SetpointApplication,
     SetpointSlot,
     SetpointTargetChange,
     StoredSetpointTarget,
+    Tn4Address,
+    Tn4BlockQuery,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     watch_native,
 )
 from tekmar_tn4.cli import build_parser
@@ -28,21 +28,21 @@ from tekmar_tn4.raw import RawDispatcher
 from .native_fixtures import TEST_PATH, block, extended_rx, frame, identity
 
 _STATUS = bytes.fromhex("b3 dc 5800 4800 00c0 6c 35 ca e4")
-_OTHER = NativePath(2, TEST_PATH.subnet, TEST_PATH.node)
-_HOST = NativePath(TEST_PATH.port, 0, 0)
+_OTHER = Tn4Path(2, TEST_PATH.subnet, TEST_PATH.node)
+_HOST = Tn4Path(TEST_PATH.port, 0, 0)
 _161 = 101101
 _162 = 101102
 _APP = SetpointApplication
 _SLOT = SetpointSlot
 
 
-def _view(state: NativeState, path: NativePath = TEST_PATH) -> NativeSetpointControl:
+def _view(state: Tn4State, path: Tn4Path = TEST_PATH) -> NativeSetpointControl:
     value = state.setpoint_control(path)
     assert value is not None
     return value
 
 
-def _update(which: int, data: bytes) -> NativeFrame:
+def _update(which: int, data: bytes) -> Tn4Frame:
     return frame(
         0x2DF,
         bytes([TEST_PATH.subnet, TEST_PATH.node, which, 0]) + data,
@@ -52,7 +52,7 @@ def _update(which: int, data: bytes) -> NativeFrame:
 
 class SetpointStateTests(unittest.TestCase):
     def test_live_units_require_identity_and_setup_at_sample_time(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         assert not state.observe(frame(0x22F, _STATUS[:10]))
         for p, app in ((TEST_PATH, 2), (_OTHER, 4)):
             state.observe(frame(0x22F, _STATUS, p))
@@ -98,7 +98,7 @@ class SetpointStateTests(unittest.TestCase):
     def test_tables_are_selected_by_application_not_by_live_target_or_group(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_161))
         assert set(state.missing_setpoint_reads(TEST_PATH)) == {
             (0x26, None),
@@ -129,7 +129,7 @@ class SetpointStateTests(unittest.TestCase):
         state.observe(block(0x26, bytes([1, 3])))
         assert _view(state).targets is None and state.block(TEST_PATH, 0x28) is None
         assert state.block_revision(TEST_PATH, (0x28, None)) > 0
-        node0 = NativePath(TEST_PATH.port, TEST_PATH.subnet, 0)
+        node0 = Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 0)
         state.observe(identity(_162, path=node0))
         assert not state.missing_setpoint_reads(node0)
         state.observe(frame(0x3E7, bytes([TEST_PATH.subnet, TEST_PATH.node]), node0))
@@ -139,7 +139,7 @@ class SetpointStateTests(unittest.TestCase):
         batches = tuple(
             NativeBlockBatch(
                 TEST_PATH.port,
-                NativeBlockQuery(TEST_PATH.address, n),
+                Tn4BlockQuery(TEST_PATH.address, n),
                 None,
                 (f,),
             )
@@ -154,7 +154,7 @@ class SetpointStateTests(unittest.TestCase):
         assert control.status is None and control.readings is None
 
     def test_stored_values_separate_off_temperature_and_unsupported_slots(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         for report in (
             identity(_162),
             block(0x26, bytes.fromhex("01 01")),
@@ -181,7 +181,7 @@ class SetpointStateTests(unittest.TestCase):
         assert control.writable_target(_SLOT.UNOCCUPIED_SLEEP) is None
 
     def test_reported_target_maximum_and_161_writability(self) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_161))
         state.observe(block(0x26, bytes.fromhex("01 04")))
         state.observe(block(0x2E, bytes.fromhex("cf fa05 4805 0000 d606")))
@@ -202,7 +202,7 @@ class SetpointStateTests(unittest.TestCase):
     def test_compact_confirmation_preserves_the_need_to_refresh_sibling_words(
         self,
     ) -> None:
-        state = NativeState()
+        state = Tn4State()
         state.observe(identity(_162))
         state.observe(block(0x26, bytes.fromhex("01 01")))
         complete = block(0x2A, bytes.fromhex("cf d804 b207 0000 6207"))
@@ -269,20 +269,20 @@ class SetpointEditTests(unittest.IsolatedAsyncioTestCase):
         self.stream = RawDispatcher(self.tx.put, 64)
         uart: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(self.stream.receiving(uart.get))
-        self.source = NativeAddress(0x12, 2)
+        self.source = Tn4Address(0x12, 2)
 
-    async def sent(self) -> NativeMessage:
+    async def sent(self) -> Tn4Message:
         async with asyncio.timeout(1):
             raw = await self.tx.get()
         assert raw[:2] == bytes([0, TEST_PATH.port])
-        return NativeMessage.from_bytes(raw[6:])
+        return Tn4Message.from_bytes(raw[6:])
 
     def ack(self) -> None:
         self.stream.feed(Packet(1, bytes([2, TEST_PATH.port, 0])))
 
-    async def answer(self, report: NativeFrame) -> None:
+    async def answer(self, report: Tn4Frame) -> None:
         b = int.from_bytes(report.message.payload[:2], "little")
-        query = NativeBlockQuery(TEST_PATH.address, b)
+        query = Tn4BlockQuery(TEST_PATH.address, b)
         self.assertEqual(await self.sent(), query.request(self.source))
         self.ack()
         self.stream.feed(
@@ -425,7 +425,7 @@ class SetpointWatchTests(unittest.IsolatedAsyncioTestCase):
         idle: asyncio.Queue[Packet] = asyncio.Queue()
         await self.enterAsyncContext(stream.receiving(idle.get))
 
-        def receive(f: NativeFrame) -> None:
+        def receive(f: Tn4Frame) -> None:
             stream.feed(
                 extended_rx(f),
             )
@@ -445,7 +445,7 @@ class SetpointWatchTests(unittest.IsolatedAsyncioTestCase):
             )
             async with asyncio.timeout(1):
                 while 0x2C not in seen:
-                    outgoing = NativeMessage.from_bytes((await tx.get())[6:])
+                    outgoing = Tn4Message.from_bytes((await tx.get())[6:])
                     assert outgoing.message_id == 0x2D7
                     b = int.from_bytes(outgoing.payload[:2], "little")
                     seen.append(b)

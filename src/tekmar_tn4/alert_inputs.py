@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import TYPE_CHECKING, Self
 
-from .trpc import TrpcService
+from .protocol.trpc import TrpcService
 
 if TYPE_CHECKING:
-    from .trpc import TrpcPacket
+    from .protocol.trpc import TrpcPacket
 
 ALERT_INPUT_METHOD = 0x1000
 _UNKNOWN = 0xFF

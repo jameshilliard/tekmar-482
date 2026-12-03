@@ -4,24 +4,24 @@ import unittest
 from tekmar_tn4 import (
     CaptureGap,
     GatewayTraceGap,
-    NativeAddress,
-    NativeFrame,
-    NativeMessage,
-    NativePath,
     NativeSnapshot,
-    NativeState,
     Packet,
     SensorRole,
     SensorSlot,
     ThermostatSensorMonitor,
+    Tn4Address,
+    Tn4Frame,
+    Tn4Message,
+    Tn4Path,
+    Tn4State,
     read_thermostat_sensors,
 )
 from tekmar_tn4.cli import build_parser
 from tekmar_tn4.cli_status import sensor_fields
 from tekmar_tn4.raw import RawDispatcher
 
-_PEER = NativeAddress(0x23, 5)
-_LOCKED = NativeAddress(_PEER.subnet, _PEER.node | 32)
+_PEER = Tn4Address(0x23, 5)
+_LOCKED = Tn4Address(_PEER.subnet, _PEER.node | 32)
 
 
 def _block(
@@ -29,10 +29,10 @@ def _block(
     data: bytes,
     *,
     port: int = 1,
-    peer: NativeAddress = _PEER,
-) -> NativeFrame:
-    msg = NativeMessage(0x2E7, peer, block.to_bytes(2, "little") + data)
-    return NativeFrame(port, 0, msg.to_bytes())
+    peer: Tn4Address = _PEER,
+) -> Tn4Frame:
+    msg = Tn4Message(0x2E7, peer, block.to_bytes(2, "little") + data)
+    return Tn4Frame(port, 0, msg.to_bytes())
 
 
 def _product(number: int, j: int, z: int) -> bytes:
@@ -69,7 +69,7 @@ class SensorMonitorTests(unittest.TestCase):
         assert not cache.observe(_block(0x16, report))
         assert cache.observe(_block(0, old))
         assert cache.observe(_block(0, new, port=2))
-        other = NativeAddress(0x2B, _PEER.node)
+        other = Tn4Address(0x2B, _PEER.node)
         assert cache.observe(_block(0, new, peer=other))
         assert cache.observe(_block(0x16, report, peer=_LOCKED))
         assert not cache.observe(_block(0x16, report))
@@ -120,11 +120,11 @@ class SensorMonitorTests(unittest.TestCase):
 
     def test_address_moves_and_capture_gaps_require_new_identity(self) -> None:
         cache = ThermostatSensorMonitor()
-        other = NativeAddress(8, 3)
+        other = Tn4Address(8, 3)
         for peer in (_PEER, other):
             assert cache.observe(_block(0, _product(100103, 1162, 3), peer=peer))
-        move = NativeMessage(0x3E7, other, bytes([_LOCKED.subnet, _LOCKED.node]))
-        assert cache.observe(NativeFrame(1, 5, move.to_bytes()))
+        move = Tn4Message(0x3E7, other, bytes([_LOCKED.subnet, _LOCKED.node]))
+        assert cache.observe(Tn4Frame(1, 5, move.to_bytes()))
         assert not cache.observe(_block(0x17, bytes.fromhex("07 ef 0e01"), peer=other))
         assert not cache.devices
         assert cache.observe(_block(0, _product(100103, 1162, 3), peer=other))
@@ -134,8 +134,8 @@ class SensorMonitorTests(unittest.TestCase):
 
     def test_setup_changes_and_updates_reconcile_like_native_state(self) -> None:
         cache = ThermostatSensorMonitor()
-        state = NativeState()
-        paths = tuple(NativePath(p, _PEER.subnet, _PEER.node) for p in (1, 2))
+        state = Tn4State()
+        paths = tuple(Tn4Path(p, _PEER.subnet, _PEER.node) for p in (1, 2))
         for path in paths:
             for report in (
                 _block(0, _product(105102, 1222, 3), port=path.port),
@@ -168,11 +168,11 @@ class SensorMonitorTests(unittest.TestCase):
 
         # An addressed update invalidates only that physical destination.
         # A short update has no effect and cannot erase supported readings.
-        sender = NativeAddress(0, 0)
+        sender = Tn4Address(0, 0)
         payload = bytes([_PEER.subnet, _PEER.node, 0x0D, 0, 1, 2, 4, 0, 0])
-        short = NativeFrame(2, 0, NativeMessage(0x2DF, sender, payload[:5]).to_bytes())
+        short = Tn4Frame(2, 0, Tn4Message(0x2DF, sender, payload[:5]).to_bytes())
         assert not cache.observe(short) and not state.observe(short)
-        update = NativeFrame(2, 0, NativeMessage(0x2DF, sender, payload).to_bytes())
+        update = Tn4Frame(2, 0, Tn4Message(0x2DF, sender, payload).to_bytes())
         assert cache.observe(update)
         assert state.observe(update) == (paths[1],)
         matches()
@@ -197,8 +197,8 @@ class SensorMonitorTests(unittest.TestCase):
 
 class WatchedSensorStateTests(unittest.TestCase):
     def test_setup_change_retires_only_affected_input_samples_on_its_port(self) -> None:
-        state = NativeState()
-        paths = tuple(NativePath(p, _PEER.subnet, _PEER.node) for p in (1, 2))
+        state = Tn4State()
+        paths = tuple(Tn4Path(p, _PEER.subnet, _PEER.node) for p in (1, 2))
         for path in paths:
             state.observe(_block(0, _product(105102, 1222, 3), port=path.port))
             for b, data in (
@@ -242,7 +242,7 @@ class SensorReadTests(unittest.IsolatedAsyncioTestCase):
 
     async def send(self, data: bytes) -> None:
         assert data[:2] == bytes([0, 1])
-        cmd = NativeMessage.from_bytes(data[6:])
+        cmd = Tn4Message.from_bytes(data[6:])
         assert cmd.message_id == 0x2D7 and cmd.payload[2] == _PEER.subnet
         assert int.from_bytes(cmd.payload[3:7], "little") == _PEER.request_mask()
         block = int.from_bytes(cmd.payload[:2], "little")

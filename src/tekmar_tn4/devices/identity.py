@@ -1,18 +1,19 @@
-"""Native identification from supported bytes of block zero."""
+"""Device identity assembled from supported bytes of tN4 block zero."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .native_payloads.products import (
+from tekmar_tn4.protocol.tn4.payloads.codec import require_type
+from tekmar_tn4.protocol.tn4.payloads.products import (
     NativeProduct,
     corrected_identification,
     identify_product,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from tekmar_tn4.protocol.tn4.payloads.observations import IdentityBlock
 
 _REVISION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -25,13 +26,8 @@ def _software_version(j_number: int | None, revision: int | None) -> str | None:
     return f"J{j_number}{_REVISION_LETTERS[revision]}"
 
 
-def _number(fields: Mapping[str, object], name: str) -> int | None:
-    value = fields.get(name)
-    return value if isinstance(value, int) else None
-
-
 @dataclass(frozen=True, slots=True)
-class NativeIdentity:
+class DeviceIdentity:
     """Supported fields from block zero, not a device-unique serial number."""
 
     product_number: int
@@ -52,14 +48,16 @@ class NativeIdentity:
     @classmethod
     def from_report(
         cls,
-        fields: Mapping[str, object],
-        previous: NativeIdentity | None = None,
-    ) -> NativeIdentity | None:
+        report: IdentityBlock | None,
+        previous: DeviceIdentity | None = None,
+    ) -> DeviceIdentity | None:
         """Merge fields; a changed revision alone cannot identify a replacement."""
-        j_number = _number(fields, "j_number")
+        if report is None:
+            return previous
+        j_number = report.j_number
         if j_number == 0:
             return previous  # A corrupt block cannot establish or replace identity.
-        number = _number(fields, "product_number")
+        number = report.product_number
         if number is None:
             if previous is None:
                 return None
@@ -69,8 +67,8 @@ class NativeIdentity:
         current = cls(
             product_number,
             j_number,
-            _number(fields, "z_number"),
-            _number(fields, "max_tn4_version"),
+            report.z_number,
+            report.max_tn4_version,
         )
         if previous is not None:
             merged = current.merge(previous)
@@ -78,7 +76,7 @@ class NativeIdentity:
                 return merged
         return current
 
-    def _consistent_with(self, previous: NativeIdentity) -> bool:
+    def _consistent_with(self, previous: DeviceIdentity) -> bool:
         return self.product_number == previous.product_number and all(
             a is None or b is None or a == b
             for a, b in (
@@ -88,11 +86,11 @@ class NativeIdentity:
             )
         )
 
-    def merge(self, previous: NativeIdentity) -> NativeIdentity | None:
+    def merge(self, previous: DeviceIdentity) -> DeviceIdentity | None:
         """Combine compatible observations without inventing an identity on conflict."""
         if not self._consistent_with(previous):
             return None
-        return NativeIdentity(
+        return DeviceIdentity(
             self.product_number,
             previous.j_number if self.j_number is None else self.j_number,
             previous.z_number if self.z_number is None else self.z_number,
@@ -102,13 +100,13 @@ class NativeIdentity:
         )
 
 
-class NativeIdentityMismatchError(ValueError):
+class DeviceIdentityMismatchError(ValueError):
     """A fresh identity did not confirm the device selected for an edit."""
 
     def __init__(
         self,
-        expected: NativeIdentity,
-        observed: NativeIdentity | None,
+        expected: DeviceIdentity,
+        observed: DeviceIdentity | None,
     ) -> None:
         super().__init__("fresh tN4 identity does not confirm the selected device")
         self.expected = expected
@@ -116,14 +114,12 @@ class NativeIdentityMismatchError(ValueError):
 
 
 def check_identity(
-    expected: object,
-    fields: Mapping[str, object],
+    expected: DeviceIdentity | None,
+    report: IdentityBlock | None,
 ) -> None:
     if expected is None:
         return
-    if not isinstance(expected, NativeIdentity):
-        msg = "expected a NativeIdentity from the selected device"
-        raise TypeError(msg)
-    observed = NativeIdentity.from_report(fields)
+    require_type(expected, DeviceIdentity)
+    observed = DeviceIdentity.from_report(report)
     if observed is None or observed.merge(expected) != observed:
-        raise NativeIdentityMismatchError(expected, observed)
+        raise DeviceIdentityMismatchError(expected, observed)

@@ -12,12 +12,12 @@ from ._configuration_watch import ConfigurationReader
 from ._observation import DeferredReadError, ExpiredReadError, observation
 from ._water_monitor import WaterMonitor, WaterSource
 from .constants import TN4_PORTS
-from .native import NativeAddress, NativeFrame
-from .native_payloads.queries import NativeStatusQuery, StatusRequest
-from .native_payloads.water import MASTER_PRESENT, SETUP_SLOTS
+from .devices.state import BLOCK_REPORT, TAKING_ADDRESS, Tn4Path, Tn4State
 from .native_plant import WaterSample
 from .native_plant_registers import has_plant_registers
-from .native_state import BLOCK_REPORT, TAKING_ADDRESS, NativePath, NativeState
+from .protocol.tn4.message import Tn4Address, Tn4Frame
+from .protocol.tn4.payloads.water import MASTER_PRESENT, SETUP_SLOTS
+from .protocol.tn4.queries import NativeStatusQuery, StatusRequest
 from .raw import CaptureGap
 from .water_topology import water_systems
 
@@ -25,13 +25,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from ._observation import ObservationStream
-    from .native import BlockKey
     from .native_plant_registers import PlantRegisters
     from .native_status import NativeStatusBatch
+    from .protocol.tn4 import BlockKey
     from .raw import CaptureRecord, NativeBlockBatch, NativeReader
     from .water_topology import WaterSystem
 
-_HOST = NativeAddress(0, 0)
+_HOST = Tn4Address(0, 0)
 _MASTER = NativeStatusQuery(StatusRequest.MASTER)
 
 __all__ = ["WaterMonitor", "WaterRead", "WaterSample", "WaterSource", "read_water"]
@@ -43,7 +43,7 @@ class WaterRead:
     master_queries: tuple[NativeStatusBatch, ...]
     block_reads: tuple[NativeBlockBatch, ...]
     host_records_dropped: int
-    plant_configurations: tuple[tuple[NativePath, PlantRegisters], ...] = ()
+    plant_configurations: tuple[tuple[Tn4Path, PlantRegisters], ...] = ()
     gateway_trace_records_dropped: int = 0
     unfinished_ports: tuple[int, ...] = ()
 
@@ -61,14 +61,14 @@ class _PortScan:
 
     def __init__(self, port: int) -> None:
         self.port = port
-        self.state = NativeState()
+        self.state = Tn4State()
         self.reader = ConfigurationReader(self.state)
         self.master: NativeStatusBatch | None = None
         self.blocks: list[NativeBlockBatch] = []
         self.unfinished = False
         self._lost = False
-        self._retired: set[NativePath] = set()
-        self._claims: dict[NativePath, tuple[int, ...]] = {}
+        self._retired: set[Tn4Path] = set()
+        self._claims: dict[Tn4Path, tuple[int, ...]] = {}
         self._index = 0
         self._received = asyncio.Event()
 
@@ -76,12 +76,12 @@ class _PortScan:
         if isinstance(record, CaptureGap):
             self._lost = True
             self._received.set()
-        if not isinstance(record, NativeFrame) or not record.usable_for_state:
+        if not isinstance(record, Tn4Frame) or not record.usable_for_state:
             self.reader.observe(record)
             return
         self._index = record.capture_index
         self._received.set()
-        path = NativePath.from_frame(record)
+        path = Tn4Path.from_frame(record)
         data = record.message.payload
         identity = (
             self.state.identity(path)
@@ -109,7 +109,7 @@ class _PortScan:
     async def probe(
         self,
         reads: NativeReader,
-        source: NativeAddress,
+        source: Tn4Address,
         timeout: float,
         deadline: float,
         *,
@@ -133,7 +133,7 @@ class _PortScan:
                 if not self.master.answered:
                     return
                 answer = self.master.reports[-1]
-                path = NativePath.from_frame(answer)
+                path = Tn4Path.from_frame(answer)
                 # Raw collectors may finish before capture sees the same frame.
                 # Normal completions are already ordered after their trace.
                 while answer.capture_index > self._index and not self._lost:
@@ -163,8 +163,8 @@ class _PortScan:
     async def _equipment(
         self,
         reads: NativeReader,
-        path: NativePath,
-        source: NativeAddress,
+        path: Tn4Path,
+        source: Tn4Address,
         timeout: float,
         *,
         plant_settings: bool,
@@ -237,7 +237,7 @@ async def read_water(
     ports: Iterable[int],
     *,
     duration: float,
-    source: NativeAddress | None = _HOST,
+    source: Tn4Address | None = _HOST,
     timeout: float = 20,
     plant_settings: bool = True,
 ) -> WaterRead:

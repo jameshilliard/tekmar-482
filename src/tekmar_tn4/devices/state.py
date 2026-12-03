@@ -6,20 +6,46 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from ._water_monitor import WaterMonitor
-from .constants import TN4_PORTS
-from .native import BlockKey, NativeAddress, NativeFrame
-from .native_calendar import (
+from tekmar_tn4._water_monitor import WaterMonitor
+from tekmar_tn4.constants import TN4_PORTS
+from tekmar_tn4.native_calendar import (
     SCHEDULE_BLOCKS,
     NativeCalendar,
     ScheduleBook,
     schedule_profile,
 )
-from .native_identity import NativeIdentity
-from .native_io import IoBook, IoDirectory, IoDirectoryRead
-from .native_operating_policy import NativeOperatingPolicy
-from .native_payloads import BLOCK_SELECTORS
-from .native_payloads.climate import (
+from tekmar_tn4.native_io import IoBook, IoDirectory, IoDirectoryRead
+from tekmar_tn4.native_operating_policy import NativeOperatingPolicy
+from tekmar_tn4.native_peer_link import PeerLinkCounters
+from tekmar_tn4.native_plant_registers import (
+    PLANT_REGISTERS,
+    PlantRegisterBook,
+    PlantRegisters,
+    has_plant_registers,
+)
+from tekmar_tn4.native_schedule import ScheduleDirectory, SystemSchedule
+from tekmar_tn4.native_setpoint import (
+    SETPOINT_BLOCKS,
+    NativeSetpointControl,
+    SetpointBook,
+)
+from tekmar_tn4.native_snowmelt import (
+    NativeSnowmelt,
+    SnowmeltChannels,
+    SnowmeltConfiguration,
+)
+from tekmar_tn4.native_targets import (
+    ADJUSTMENT_BLOCKS,
+    AdjustmentState,
+    ThermostatAdjustments,
+)
+from tekmar_tn4.native_thermostat_equipment import (
+    OUTPUT_RUNTIME_BLOCKS,
+    ThermostatEquipment,
+)
+from tekmar_tn4.protocol.tn4 import BlockKey, Tn4Address, Tn4Frame, TruncatedPayload
+from tekmar_tn4.protocol.tn4.payloads import BLOCK_SELECTORS
+from tekmar_tn4.protocol.tn4.payloads.climate import (
     AIR_GROUP_CONFIG,
     AIR_MASTER,
     AIR_MEMBER,
@@ -30,46 +56,44 @@ from .native_payloads.climate import (
     AirTarget,
     ThermostatConfiguration,
 )
-from .native_payloads.codec import Reader, ShortPayloadError
-from .native_payloads.io import IoEndpoint
-from .native_payloads.layouts import MULTI_WEEK, OperatingPolicyBlock
-from .native_payloads.line import GroupReport, LineReportKind
-from .native_payloads.queries import StatusRequest
-from .native_payloads.schedules import SCHEDULE_STATUS
-from .native_payloads.sensors import SENSOR_BLOCKS, ThermostatSensors
-from .native_payloads.setpoint import SETPOINT_STATUS
-from .native_payloads.snowmelt import SNOW_REPORT
-from .native_payloads.thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS
-from .native_payloads.water import MASTER_PRESENT
-from .native_peer_link import PeerLinkCounters
-from .native_plant_registers import (
-    PLANT_REGISTERS,
-    PlantRegisterBook,
-    PlantRegisters,
-    has_plant_registers,
+from tekmar_tn4.protocol.tn4.payloads.codec import Reader, ShortPayloadError
+from tekmar_tn4.protocol.tn4.payloads.io import IoEndpoint
+from tekmar_tn4.protocol.tn4.payloads.layouts import MULTI_WEEK, OperatingPolicyBlock
+from tekmar_tn4.protocol.tn4.payloads.line import GroupReport, LineReportKind
+from tekmar_tn4.protocol.tn4.payloads.schedules import SCHEDULE_STATUS
+from tekmar_tn4.protocol.tn4.payloads.sensors import SENSOR_BLOCKS, ThermostatSensors
+from tekmar_tn4.protocol.tn4.payloads.setpoint import SETPOINT_STATUS
+from tekmar_tn4.protocol.tn4.payloads.snowmelt import SNOW_REPORT
+from tekmar_tn4.protocol.tn4.payloads.thermostat import (
+    FAN_STATUS,
+    HUMIDITY_STATUS,
+    SLAB_STATUS,
 )
-from .native_routes import device_routes
-from .native_schedule import ScheduleDirectory, SystemSchedule
-from .native_setpoint import SETPOINT_BLOCKS, NativeSetpointControl, SetpointBook
-from .native_snowmelt import NativeSnowmelt, SnowmeltChannels, SnowmeltConfiguration
-from .native_targets import ADJUSTMENT_BLOCKS, AdjustmentState, ThermostatAdjustments
-from .native_thermostat_equipment import OUTPUT_RUNTIME_BLOCKS, ThermostatEquipment
-from .raw import CaptureGap
-from .water_topology import water_systems
+from tekmar_tn4.protocol.tn4.payloads.water import MASTER_PRESENT
+from tekmar_tn4.protocol.tn4.queries import StatusRequest
+from tekmar_tn4.raw import CaptureGap
+from tekmar_tn4.water_topology import water_systems
+
+from .identity import DeviceIdentity
+from .routes import device_routes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from ._water_monitor import WaterSource
-    from .native_payloads.climate import AirGroupConfiguration, AirReading
-    from .native_payloads.faults import NetworkFault
-    from .native_payloads.line import LineValue
-    from .native_routes import NativeDeviceRoutes
-    from .native_schedule import NativeWeeklySchedule
-    from .native_snowmelt import SnowmeltChannel
-    from .native_status import NativeStatusBatch
-    from .raw import CaptureRecord
-    from .water_topology import WaterSystem
+    from tekmar_tn4._water_monitor import WaterSource
+    from tekmar_tn4.native_schedule import NativeWeeklySchedule
+    from tekmar_tn4.native_snowmelt import SnowmeltChannel
+    from tekmar_tn4.native_status import NativeStatusBatch
+    from tekmar_tn4.protocol.tn4.payloads.climate import (
+        AirGroupConfiguration,
+        AirReading,
+    )
+    from tekmar_tn4.protocol.tn4.payloads.faults import NetworkFault
+    from tekmar_tn4.protocol.tn4.payloads.line import LineValue
+    from tekmar_tn4.raw import CaptureRecord
+    from tekmar_tn4.water_topology import WaterSystem
+
+    from .routes import NativeDeviceRoutes
 
 BLOCK_REPORT = 0x2E7
 BLOCK_UPDATE = 0x2DF
@@ -82,7 +106,7 @@ _CLIMATE_BLOCKS = frozenset((*MODE_BLOCKS, *SENSOR_BLOCKS, *ADJUSTMENT_BLOCKS))
 
 
 @dataclass(frozen=True, order=True, slots=True)
-class NativePath:
+class Tn4Path:
     port: int
     subnet: int
     node: int
@@ -91,34 +115,34 @@ class NativePath:
         if self.port not in TN4_PORTS:
             msg = f"invalid tN4 port {self.port}"
             raise ValueError(msg)
-        address = NativeAddress(self.subnet, self.node)
+        address = Tn4Address(self.subnet, self.node)
         object.__setattr__(self, "node", address.node & _NODE)
 
     @classmethod
-    def from_frame(cls, frame: NativeFrame) -> Self:
+    def from_frame(cls, frame: Tn4Frame) -> Self:
         return cls(frame.port, frame.subnet, frame.node)
 
     @property
-    def address(self) -> NativeAddress:
-        return NativeAddress(self.subnet, self.node)
+    def address(self) -> Tn4Address:
+        return Tn4Address(self.subnet, self.node)
 
 
 @dataclass(frozen=True, slots=True)
 class NativeFaultReport:
-    path: NativePath
+    path: Tn4Path
     fault: NetworkFault
     extension: bytes
-    frame: NativeFrame = field(compare=False, repr=False)
+    frame: Tn4Frame = field(compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class NativeLineReport:
     """Last announcement from this source, not a consensus or a device setting."""
 
-    path: NativePath
+    path: Tn4Path
     kind: LineReportKind
     value: LineValue
-    frame: NativeFrame = field(compare=False, repr=False)
+    frame: Tn4Frame = field(compare=False, repr=False)
     payload: bytes = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -135,7 +159,7 @@ class NativeAirChannel:
     """One heat or cool reading and the exact frame that supplied it."""
 
     reading: AirReading
-    frame: NativeFrame = field(compare=False, repr=False)
+    frame: Tn4Frame = field(compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,7 +178,7 @@ class NativeAirChannels:
 
 def _merge_air_channels(
     air: AirStatus,
-    frame: NativeFrame,
+    frame: Tn4Frame,
     before: NativeAirChannels | None,
 ) -> NativeAirChannels:
     role = air.group, air.cycle is not None
@@ -169,8 +193,8 @@ def _merge_air_channels(
 
 @dataclass(frozen=True, slots=True)
 class NativeClimate:
-    path: NativePath
-    identity: NativeIdentity
+    path: Tn4Path
+    identity: DeviceIdentity
     setup: ThermostatConfiguration
     air: AirStatus | None
     active_air_target: AirTarget | None
@@ -184,15 +208,15 @@ class NativeClimate:
 
 @dataclass(slots=True)
 class _Peer:
-    identity: NativeIdentity | None = None
+    identity: DeviceIdentity | None = None
     fault: NativeFaultReport | None = None
     line: dict[tuple[LineReportKind, int | None], NativeLineReport] = field(
         default_factory=dict,
     )
-    blocks: dict[BlockKey, NativeFrame] = field(default_factory=dict)
+    blocks: dict[BlockKey, Tn4Frame] = field(default_factory=dict)
     air: AirStatus | None = None
     active_air_target: AirTarget | None = None
-    air_frame: NativeFrame | None = None
+    air_frame: Tn4Frame | None = None
     air_channels: NativeAirChannels | None = None
     air_group_configuration: AirGroupConfiguration | None = None
     heating_setup_revision: int = 0
@@ -203,7 +227,7 @@ class _Peer:
     plant: PlantRegisterBook = field(default_factory=PlantRegisterBook)
     io: dict[IoEndpoint, IoBook] = field(default_factory=dict)
 
-    def climate(self, path: NativePath) -> NativeClimate | None:
+    def climate(self, path: Tn4Path) -> NativeClimate | None:
         identity = self.identity
         if (
             identity is None
@@ -232,7 +256,7 @@ class _Peer:
         )
 
 
-class NativeState:
+class Tn4State:
     """Retain reported values by path.
 
     on_invalidate discards derived data for an assignment on replacement, move,
@@ -241,21 +265,21 @@ class NativeState:
 
     def __init__(
         self,
-        paths: Iterable[NativePath] | None = None,
+        paths: Iterable[Tn4Path] | None = None,
         *,
-        on_invalidate: Callable[[NativePath], None] | None = None,
+        on_invalidate: Callable[[Tn4Path], None] | None = None,
     ) -> None:
         self._on_invalidate = on_invalidate
         self._selected = None if paths is None else frozenset(paths)
-        self._peers: defaultdict[NativePath, _Peer] = defaultdict(_Peer)
-        self._moves: dict[NativePath, NativePath] = {}
-        self._reidentify: set[NativePath] = set()
+        self._peers: defaultdict[Tn4Path, _Peer] = defaultdict(_Peer)
+        self._moves: dict[Tn4Path, Tn4Path] = {}
+        self._reidentify: set[Tn4Path] = set()
         self._unanswered_master_ports: set[int] = set()
         self._water = WaterMonitor()
         self._air_groups = AirGroupTargets()
         # Unselected masters can gate selected members across ports. Keep only
         # identification evidence for those other paths, not their telemetry.
-        self._other_identities: dict[NativePath, NativeIdentity | None] = {}
+        self._other_identities: dict[Tn4Path, DeviceIdentity | None] = {}
 
     @property
     def dropped(self) -> int:
@@ -265,7 +289,7 @@ class NativeState:
     def water_sources(self) -> tuple[WaterSource, ...]:
         return self._water.sources
 
-    def water_source(self, path: NativePath) -> WaterSource | None:
+    def water_source(self, path: Tn4Path) -> WaterSource | None:
         return self._water.source(path.port, path.address)
 
     def has_master_announcement(self, port: int) -> bool:
@@ -313,19 +337,19 @@ class NativeState:
 
     def io_directory(
         self,
-        path: NativePath,
+        path: Tn4Path,
         endpoint: IoEndpoint,
     ) -> IoDirectory | None:
         peer = self._peers.get(path)
         book = peer.io.get(endpoint) if peer else None
         return book.snapshot() if book else None
 
-    def io_for(self, path: NativePath) -> tuple[IoDirectory, ...]:
+    def io_for(self, path: Tn4Path) -> tuple[IoDirectory, ...]:
         peer = self._peers.get(path)
         return tuple(peer.io[k].snapshot() for k in sorted(peer.io)) if peer else ()
 
     @property
-    def io_directories(self) -> tuple[tuple[NativePath, IoDirectory], ...]:
+    def io_directories(self) -> tuple[tuple[Tn4Path, IoDirectory], ...]:
         return tuple((p, d) for p in sorted(self._peers) for d in self.io_for(p))
 
     def reconcile_io(
@@ -341,7 +365,7 @@ class NativeState:
             raise ValueError(msg)
         if batch.peer is None or not batch.reports:
             return False
-        path = NativePath(batch.port, batch.peer.subnet, batch.peer.node)
+        path = Tn4Path(batch.port, batch.peer.subnet, batch.peer.node)
         if self._selected is not None and path not in self._selected:
             return False
         endpoint = IoEndpoint(*batch.query.payload)
@@ -354,7 +378,7 @@ class NativeState:
         book.reconcile(IoDirectoryRead(batch, supplemental), before)
         return book.snapshot() != old
 
-    def plant_registers(self, path: NativePath) -> PlantRegisters | None:
+    def plant_registers(self, path: Tn4Path) -> PlantRegisters | None:
         peer = self._peers.get(path)
         if peer is None:
             return None
@@ -365,33 +389,33 @@ class NativeState:
             return None
         return peer.plant.snapshot(product, path.subnet, addressable=bool(path.node))
 
-    def missing_plant_reads(self, path: NativePath) -> dict[BlockKey, int]:
+    def missing_plant_reads(self, path: Tn4Path) -> dict[BlockKey, int]:
         peer = self._peers.get(path)
         if peer is None or not path.node or peer.identity is None:
             return {}
         return peer.plant.missing(peer.identity.product, path.subnet)
 
     @property
-    def plant_configurations(self) -> tuple[tuple[NativePath, PlantRegisters], ...]:
+    def plant_configurations(self) -> tuple[tuple[Tn4Path, PlantRegisters], ...]:
         return tuple(
             (p, v) for p in self.paths if (v := self.plant_registers(p)) is not None
         )
 
-    def peer_link_counters(self, path: NativePath) -> PeerLinkCounters | None:
+    def peer_link_counters(self, path: Tn4Path) -> PeerLinkCounters | None:
         """Project observed counter blocks without assuming peer support."""
         if peer := self._peers.get(path):
             return PeerLinkCounters.from_blocks(peer.blocks)
         return None
 
     @property
-    def peer_links(self) -> tuple[tuple[NativePath, PeerLinkCounters], ...]:
+    def peer_links(self) -> tuple[tuple[Tn4Path, PeerLinkCounters], ...]:
         return tuple(
             (p, counters)
             for p in sorted(self._peers)
             if (counters := self.peer_link_counters(p)) is not None
         )
 
-    def operating_policy(self, path: NativePath) -> NativeOperatingPolicy | None:
+    def operating_policy(self, path: Tn4Path) -> NativeOperatingPolicy | None:
         """Return configured settings for this path, not the line's active state."""
         if peer := self._peers.get(path):
             return NativeOperatingPolicy.from_reports(peer.blocks)
@@ -400,7 +424,7 @@ class NativeState:
     @property
     def operating_policies(
         self,
-    ) -> tuple[tuple[NativePath, NativeOperatingPolicy], ...]:
+    ) -> tuple[tuple[Tn4Path, NativeOperatingPolicy], ...]:
         return tuple(
             (path, policy)
             for path in sorted(self._peers)
@@ -408,14 +432,14 @@ class NativeState:
         )
 
     @property
-    def paths(self) -> tuple[NativePath, ...]:
+    def paths(self) -> tuple[Tn4Path, ...]:
         water = (
-            NativePath(w.port, w.address.subnet, w.address.node)
+            Tn4Path(w.port, w.address.subnet, w.address.node)
             for w in self.water_sources
         )
         return tuple(sorted(self._peers.keys() | set(water)))
 
-    def _discard_peer(self, path: NativePath) -> _Peer | None:
+    def _discard_peer(self, path: Tn4Path) -> _Peer | None:
         self._air_groups.role(path, None)
         self._other_identities.pop(path, None)
         peer = self._peers.pop(path, None)
@@ -423,7 +447,7 @@ class NativeState:
             self._on_invalidate(path)
         return peer
 
-    def forget(self, path: NativePath) -> bool:
+    def forget(self, path: Tn4Path) -> bool:
         """Invalidate one path without recording a capture loss."""
         self._reidentify.add(path)
         self._moves.pop(path, None)
@@ -439,10 +463,10 @@ class NativeState:
     def thermostats(self) -> tuple[NativeClimate, ...]:
         return tuple(t for p in self.paths if (t := self.climate(p)) is not None)
 
-    def climate(self, path: NativePath) -> NativeClimate | None:
+    def climate(self, path: Tn4Path) -> NativeClimate | None:
         return peer.climate(path) if (peer := self._peers.get(path)) else None
 
-    def missing_sensor_reads(self, path: NativePath) -> dict[BlockKey, int]:
+    def missing_sensor_reads(self, path: Tn4Path) -> dict[BlockKey, int]:
         """Cataloged thermostat input blocks not yet observed for this assignment."""
         peer = self._peers.get(path)
         if not path.node or not peer or not peer.identity:
@@ -456,7 +480,7 @@ class NativeState:
             if block in product.candidate_blocks and (block, None) not in peer.blocks
         }
 
-    def setpoint_control(self, path: NativePath) -> NativeSetpointControl | None:
+    def setpoint_control(self, path: Tn4Path) -> NativeSetpointControl | None:
         peer = self._peers.get(path)
         return peer.setpoint.snapshot(path, peer.identity) if peer else None
 
@@ -466,7 +490,7 @@ class NativeState:
             s for p in self.paths if (s := self.setpoint_control(p)) is not None
         )
 
-    def missing_setpoint_reads(self, path: NativePath) -> dict[BlockKey, int]:
+    def missing_setpoint_reads(self, path: Tn4Path) -> dict[BlockKey, int]:
         peer = self._peers.get(path)
         if not path.node or not peer or not peer.identity:
             return {}
@@ -476,11 +500,11 @@ class NativeState:
     def snowmelt_devices(self) -> tuple[NativeSnowmelt, ...]:
         return tuple(s for p in self.paths if (s := self.snowmelt(p)) is not None)
 
-    def snowmelt_channels(self, path: NativePath) -> tuple[SnowmeltChannel, ...]:
+    def snowmelt_channels(self, path: Tn4Path) -> tuple[SnowmeltChannel, ...]:
         """Return valid reports even without a known product or application."""
         return peer.snow.channels if (peer := self._peers.get(path)) else ()
 
-    def snowmelt(self, path: NativePath) -> NativeSnowmelt | None:
+    def snowmelt(self, path: Tn4Path) -> NativeSnowmelt | None:
         peer = self._peers.get(path)
         if peer is None or (identity := peer.identity) is None:
             return None
@@ -495,7 +519,7 @@ class NativeState:
             peer.snow.channels,
         )
 
-    def schedule(self, path: NativePath) -> NativeCalendar | None:
+    def schedule(self, path: Tn4Path) -> NativeCalendar | None:
         if peer := self._peers.get(path):
             return peer.calendar.snapshot(peer.identity, addressable=bool(path.node))
         return None
@@ -518,11 +542,11 @@ class NativeState:
         preferred = {r.address: r.preferred for r in self.device_routes(ports=scope)}
 
         def local(week: NativeWeeklySchedule) -> bool:
-            path = NativePath.from_frame(week.config.setup)
+            path = Tn4Path.from_frame(week.config.setup)
             return path == preferred.get(path.address)
 
         masters = tuple(w for w in physical.masters if local(w))
-        confirmed = {NativePath.from_frame(w.config.setup).address for w in masters}
+        confirmed = {Tn4Path.from_frame(w.config.setup).address for w in masters}
         return SystemSchedule(
             number,
             masters,
@@ -530,11 +554,11 @@ class NativeState:
             tuple(
                 w
                 for w in physical.masters
-                if NativePath.from_frame(w.config.setup).address not in confirmed
+                if Tn4Path.from_frame(w.config.setup).address not in confirmed
             ),
         )
 
-    def missing_schedule_reads(self, path: NativePath) -> dict[BlockKey, int]:
+    def missing_schedule_reads(self, path: Tn4Path) -> dict[BlockKey, int]:
         peer = self._peers.get(path)
         if peer is None or not path.node:
             return {}
@@ -543,7 +567,7 @@ class NativeState:
             for k in peer.calendar.missing(schedule_profile(peer.identity))
         }
 
-    def block_revision(self, path: NativePath, key: BlockKey) -> int:
+    def block_revision(self, path: Tn4Path, key: BlockKey) -> int:
         peer = self._peers.get(path)
         if peer is None:
             return 0
@@ -559,10 +583,10 @@ class NativeState:
 
     def block(
         self,
-        path: NativePath,
+        path: Tn4Path,
         block: int,
         selector: int | None = None,
-    ) -> NativeFrame | None:
+    ) -> Tn4Frame | None:
         peer = self._peers.get(path)
         if peer and block in SETPOINT_BLOCKS:
             return peer.setpoint.reports.get(block) if selector is None else None
@@ -573,24 +597,24 @@ class NativeState:
             return sample.frame if sample else None
         return peer.blocks.get((block, selector)) if peer else None
 
-    def air_frame(self, path: NativePath) -> NativeFrame | None:
+    def air_frame(self, path: Tn4Path) -> Tn4Frame | None:
         return peer.air_frame if (peer := self._peers.get(path)) else None
 
-    def air_status(self, path: NativePath) -> AirStatus | None:
+    def air_status(self, path: Tn4Path) -> AirStatus | None:
         return peer.air if (peer := self._peers.get(path)) else None
 
-    def air_channels(self, path: NativePath) -> NativeAirChannels | None:
+    def air_channels(self, path: Tn4Path) -> NativeAirChannels | None:
         """Read both observed channels without inventing a sample for either one."""
         return peer.air_channels if (peer := self._peers.get(path)) else None
 
-    def air_group_configuration(self, path: NativePath) -> AirGroupConfiguration | None:
+    def air_group_configuration(self, path: Tn4Path) -> AirGroupConfiguration | None:
         """Return the peer's latest role announcement, not its stored assignment."""
         return peer.air_group_configuration if (peer := self._peers.get(path)) else None
 
-    def identity(self, path: NativePath) -> NativeIdentity | None:
+    def identity(self, path: Tn4Path) -> DeviceIdentity | None:
         return peer.identity if (peer := self._peers.get(path)) else None
 
-    def fault_report(self, path: NativePath) -> NativeFaultReport | None:
+    def fault_report(self, path: Tn4Path) -> NativeFaultReport | None:
         """Last fault announcement, including explicit clears; None is unknown."""
         return peer.fault if (peer := self._peers.get(path)) else None
 
@@ -600,7 +624,7 @@ class NativeState:
 
     def line_report(
         self,
-        path: NativePath,
+        path: Tn4Path,
         kind: LineReportKind,
         *,
         group: int | None = None,
@@ -608,7 +632,7 @@ class NativeState:
         """Return the last observed report. SETPOINT_GROUP requires its wire group."""
         return peer.line.get((kind, group)) if (peer := self._peers.get(path)) else None
 
-    def line_reports_for(self, path: NativePath) -> tuple[NativeLineReport, ...]:
+    def line_reports_for(self, path: Tn4Path) -> tuple[NativeLineReport, ...]:
         if peer := self._peers.get(path):
             return tuple(peer.line[key] for key in sorted(peer.line))
         return ()
@@ -617,10 +641,10 @@ class NativeState:
     def line_reports(self) -> tuple[NativeLineReport, ...]:
         return tuple(r for p in sorted(self._peers) for r in self.line_reports_for(p))
 
-    def _move(self, path: NativePath, data: bytes) -> tuple[NativePath, ...]:
+    def _move(self, path: Tn4Path, data: bytes) -> tuple[Tn4Path, ...]:
         if len(data) < _OLD_ADDRESS:
             return ()
-        previous = NativePath(path.port, data[0], data[1] & _NODE)
+        previous = Tn4Path(path.port, data[0], data[1] & _NODE)
         if previous == path or (
             self._moves.get(path) == previous
             and previous not in self.paths
@@ -641,20 +665,19 @@ class NativeState:
         self._moves[path] = previous
         return changed
 
-    def _block(self, path: NativePath, frame: NativeFrame) -> bool:
+    def _block(self, path: Tn4Path, frame: Tn4Frame) -> bool:
         message = frame.message
         data = message.payload
         report = message.block_report
         if report is None or not report.identifiable:
             return False
         block = report.block_id
-        fields = frame.decoded
-        if "truncated" in fields or fields.get("block_layout") == "ambiguous":
+        if message.block_slots is None:
             return False
         peer = self._peers[path]
         if not block:
             old = peer.identity
-            identity = NativeIdentity.from_report(fields, old)
+            identity = DeviceIdentity.from_report(message.identity_block, old)
             if (old and (identity is None or identity.merge(old) is None)) or (
                 identity is not None and path in self._reidentify
             ):
@@ -690,7 +713,7 @@ class NativeState:
                 )
         return before is None or before.message.payload != data
 
-    def _configuration_update(self, frame: NativeFrame) -> tuple[NativePath, ...]:
+    def _configuration_update(self, frame: Tn4Frame) -> tuple[Tn4Path, ...]:
         data = frame.message.payload
         if len(data) <= _UPDATE_HEADER:
             return ()
@@ -702,9 +725,9 @@ class NativeState:
             and block not in SETPOINT_BLOCKS
             and block not in OUTPUT_RUNTIME_BLOCKS
             and block not in OperatingPolicyBlock
-        ) or "truncated" in frame.decoded:
+        ) or isinstance(frame.message.observation, TruncatedPayload):
             return ()
-        target = NativePath(frame.port, data[0], data[1] & _NODE)
+        target = Tn4Path(frame.port, data[0], data[1] & _NODE)
         changed_water = self._water.observe(frame)
         peer = self._peers.get(target)
         if peer is None or not target.node:
@@ -737,7 +760,7 @@ class NativeState:
         peer.calendar.invalidate_update((block, selector))
         return (target,)
 
-    def _source_report(self, path: NativePath, record: NativeFrame) -> bool | None:
+    def _source_report(self, path: Tn4Path, record: Tn4Frame) -> bool | None:
         if (value := record.line_value) is not None:
             peer = self._peers[path]
             report = NativeLineReport(
@@ -766,7 +789,7 @@ class NativeState:
             return book.observe(sample, record)
         return None
 
-    def observe(self, record: CaptureRecord) -> tuple[NativePath, ...]:
+    def observe(self, record: CaptureRecord) -> tuple[Tn4Path, ...]:
         """Return changed paths. Equal samples refresh timestamps without notifying."""
         if isinstance(record, CaptureGap):
             changed = tuple(p for p in self.paths if record.affects(p.port))
@@ -792,11 +815,11 @@ class NativeState:
             }
             self._water.observe(record)
             return changed
-        if not isinstance(record, NativeFrame) or not record.usable_for_state:
+        if not isinstance(record, Tn4Frame) or not record.usable_for_state:
             return ()
         if record.message_id == BLOCK_UPDATE:
             return self._configuration_update(record)
-        path = NativePath.from_frame(record)
+        path = Tn4Path.from_frame(record)
         data = record.message.payload
         if record.message_id == TAKING_ADDRESS:
             moved = self._move(path, data)
@@ -853,21 +876,20 @@ class NativeState:
             return (path,) if snow.update(record, address, report) else ()
         return (path,) if changed_water else ()
 
-    def _other_identity(self, path: NativePath, record: NativeFrame) -> None:
-        fields = record.decoded
-        if "truncated" in fields or fields.get("block_layout") == "ambiguous":
+    def _other_identity(self, path: Tn4Path, record: Tn4Frame) -> None:
+        if (report := record.message.identity_block) is None:
             return
         old = self._other_identities.get(path)
-        new = NativeIdentity.from_report(fields, old)
+        new = DeviceIdentity.from_report(report, old)
         if old is not None and (new is None or new.merge(old) is None):
             self._air_groups.role(path, None)
         self._other_identities[path] = new
 
     def _observe_air_group_configuration(
         self,
-        path: NativePath,
-        record: NativeFrame,
-    ) -> tuple[NativePath, ...]:
+        path: Tn4Path,
+        record: Tn4Frame,
+    ) -> tuple[Tn4Path, ...]:
         config = record.air_group_configuration
         if config is None:
             return ()
@@ -889,9 +911,9 @@ class NativeState:
 
     def _observe_air(
         self,
-        path: NativePath,
-        record: NativeFrame,
-    ) -> tuple[NativePath, ...]:
+        path: Tn4Path,
+        record: Tn4Frame,
+    ) -> tuple[Tn4Path, ...]:
         try:
             air = AirStatus.read(
                 Reader(record.message.payload),

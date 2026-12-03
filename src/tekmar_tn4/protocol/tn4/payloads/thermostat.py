@@ -132,6 +132,14 @@ class HumidityStatus:
         return _percent(self.control_raw)
 
     @property
+    def humidify_target_percent(self) -> int | None:
+        return _percent(self.humidify_target_raw)
+
+    @property
+    def dehumidify_target_percent(self) -> int | None:
+        return _percent(self.dehumidify_target_raw)
+
+    @property
     def dewpoint_f(self) -> float | None:
         return fahrenheit(self.dewpoint_raw)
 

@@ -22,6 +22,14 @@ from .exceptions import (
     TekmarError,
 )
 from .models import AvailableInfo, DeviceRuntime, DiscoveredDevice, DiscoveryResult
+from .protocol.trpc import (
+    AddressFields,
+    SetpointGroupFields,
+    TrpcCommand,
+    TrpcMethod,
+    TrpcPacket,
+    TrpcService,
+)
 from .state import (
     DEVICE_METADATA_FIELDS,
     AddressRevisions,
@@ -29,14 +37,6 @@ from .state import (
     TekmarTn4State,
     is_runtime_message,
     is_topology_message,
-)
-from .trpc import (
-    AddressFields,
-    SetpointGroupFields,
-    TrpcCommand,
-    TrpcMethod,
-    TrpcPacket,
-    TrpcService,
 )
 
 if TYPE_CHECKING:

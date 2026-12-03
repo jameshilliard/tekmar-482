@@ -5,27 +5,27 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .native_payloads.codec import integer_field
-from .native_payloads.layouts import LOCAL_SCHEDULE_OVERRIDE, MULTI_WEEK
-from .native_payloads.schedules import (
-    DAY_NAMES,
-    SETUP_BLOCK,
-    SINGLE_WEEK,
-    LocalScheduleOverride,
-    ScheduleProfile,
-)
 from .native_schedule import (
     dependent_rows,
     schedule_configurations,
     schedules_from_reports,
     superseded_rows,
 )
+from .protocol.tn4.payloads.codec import integer_field
+from .protocol.tn4.payloads.layouts import LOCAL_SCHEDULE_OVERRIDE, MULTI_WEEK
+from .protocol.tn4.payloads.schedules import (
+    DAY_NAMES,
+    SETUP_BLOCK,
+    SINGLE_WEEK,
+    LocalScheduleOverride,
+    ScheduleProfile,
+)
 
 if TYPE_CHECKING:
-    from .native import NativeFrame
-    from .native_identity import NativeIdentity
-    from .native_payloads.schedules import ScheduleStatus
+    from .devices.identity import DeviceIdentity
     from .native_schedule import NativeWeeklySchedule, ScheduleKey
+    from .protocol.tn4.message import Tn4Frame
+    from .protocol.tn4.payloads.schedules import ScheduleStatus
 
 _WEEKLY_ROWS = frozenset((*SINGLE_WEEK, *MULTI_WEEK))
 SCHEDULE_BLOCKS = _WEEKLY_ROWS | {SETUP_BLOCK, LOCAL_SCHEDULE_OVERRIDE}
@@ -33,7 +33,7 @@ _SLOTS = range(4)
 _DAY_FIELDS = tuple(name + "_raw" for name in DAY_NAMES)
 
 
-def _has_weekdays(frame: NativeFrame) -> bool:
+def _has_weekdays(frame: Tn4Frame) -> bool:
     fields = frame.decoded
     return all(day in fields for day in _DAY_FIELDS)
 
@@ -41,7 +41,7 @@ def _has_weekdays(frame: NativeFrame) -> bool:
 @dataclass(frozen=True, slots=True)
 class ScheduleSignal:
     status: ScheduleStatus
-    frame: NativeFrame
+    frame: Tn4Frame
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +49,7 @@ class ScheduleOverrideReport:
     """Last reported local override, not the current or next schedule event."""
 
     raw: int
-    frame: NativeFrame = field(compare=False, repr=False)
+    frame: Tn4Frame = field(compare=False, repr=False)
 
     @property
     def mode(self) -> LocalScheduleOverride | None:
@@ -78,7 +78,7 @@ class NativeCalendar:
 
 class ScheduleBook:
     def __init__(self) -> None:
-        self.blocks: dict[ScheduleKey, NativeFrame] = {}
+        self.blocks: dict[ScheduleKey, Tn4Frame] = {}
         self.signals: dict[int, ScheduleSignal] = {}
         self.revisions: dict[ScheduleKey, int] = {}
 
@@ -91,7 +91,7 @@ class ScheduleBook:
         for row in dependent_rows(key):
             self.invalidate(row)
 
-    def report(self, key: ScheduleKey, frame: NativeFrame) -> bool:
+    def report(self, key: ScheduleKey, frame: Tn4Frame) -> bool:
         old = self.blocks.get(key)
         if old is not None and old.message.payload == frame.message.payload:
             self.blocks[key] = frame
@@ -112,7 +112,7 @@ class ScheduleBook:
     def announce(
         self,
         status: ScheduleStatus,
-        frame: NativeFrame,
+        frame: Tn4Frame,
         profile: ScheduleProfile,
     ) -> bool:
         slot = status.schedule_id
@@ -183,7 +183,7 @@ class ScheduleBook:
 
     def snapshot(
         self,
-        identity: NativeIdentity | None,
+        identity: DeviceIdentity | None,
         *,
         addressable: bool,
     ) -> NativeCalendar:
@@ -203,7 +203,7 @@ class ScheduleBook:
         )
 
 
-def schedule_profile(identity: NativeIdentity | None) -> ScheduleProfile:
+def schedule_profile(identity: DeviceIdentity | None) -> ScheduleProfile:
     return (
         ScheduleProfile(identity.product, identity.z_number)
         if identity

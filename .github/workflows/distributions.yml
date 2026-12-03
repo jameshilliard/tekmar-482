@@ -45,7 +45,7 @@ jobs:
           revision="$(git -C "$GITHUB_WORKSPACE/firmware" rev-parse HEAD)"
           check='import sys
           from tekmar_tn4 import FirmwareBundle, FirmwareInfo, FirmwareTarget
-          from tekmar_tn4.native_payloads import decode_payload
+          from tekmar_tn4.protocol.tn4.payloads import decode_payload
           assert decode_payload(0x3d7, bytes.fromhex("0582"))["code"] == 5
           assert all(FirmwareBundle.load(t).info == FirmwareInfo(*t.value, sys.argv[1]) for t in FirmwareTarget)'
           uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"

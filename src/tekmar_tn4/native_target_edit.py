@@ -6,12 +6,13 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .native import NativeBlockQuery
-from .native_identity import NativeIdentity
-from .native_payloads.codec import require_type
-from .native_payloads.sensors import SETUP as SENSOR_SETUP
-from .native_payloads.sensors import SensorSlot, ThermostatSensors
-from .native_payloads.thermostat import (
+from .devices.identity import DeviceIdentity
+from .native_targets import floor_configured
+from .protocol.tn4.message import Tn4BlockQuery
+from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.sensors import SETUP as SENSOR_SETUP
+from .protocol.tn4.payloads.sensors import SensorSlot, ThermostatSensors
+from .protocol.tn4.payloads.thermostat import (
     FAN_SETUP,
     HUMIDITY_SETUP,
     FanSetup,
@@ -20,15 +21,14 @@ from .native_payloads.thermostat import (
     TargetTable,
     ThermostatTarget,
 )
-from .native_payloads.writes import BlockPatch, NativeField
-from .native_targets import floor_configured
+from .protocol.tn4.payloads.writes import BlockPatch, NativeField
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .native import NativeAddress
-    from .native_payloads.products import NativeProduct
     from .native_write import NativeBlockEditor, NativeWriteResult
+    from .protocol.tn4.message import Tn4Address
+    from .protocol.tn4.payloads.products import NativeProduct
 
 _UNAVAILABLE = 0xFF
 
@@ -54,15 +54,13 @@ class ThermostatTargetChange:
 
 async def _eligible(
     editor: NativeBlockEditor,
-    address: NativeAddress,
+    address: Tn4Address,
     product: NativeProduct,
     z: int | None,
     target: ThermostatTarget,
 ) -> bool:
     async def read(b: int) -> Mapping[str, object]:
-        return (
-            (await editor.read(NativeBlockQuery(address, b))).require_report().decoded
-        )
+        return (await editor.read(Tn4BlockQuery(address, b))).require_report().decoded
 
     if target not in product.candidate_blocks:
         return False
@@ -91,12 +89,12 @@ async def _eligible(
 
 async def edit_thermostat_target(
     editor: NativeBlockEditor,
-    address: NativeAddress,
+    address: Tn4Address,
     change: ThermostatTargetChange,
     *,
     preview: bool,
 ) -> NativeWriteResult:
-    identity = NativeIdentity.from_report(await editor.identification(address))
+    identity = DeviceIdentity.from_report(await editor.identification(address))
     if (
         identity is None
         or not (product := identity.product)
@@ -108,7 +106,7 @@ async def edit_thermostat_target(
     if not await _eligible(editor, address, product, identity.z_number, change.target):
         msg = f"{product.model}: {change.target.name.lower()} adjustment not available"
         raise ValueError(msg)
-    query = NativeBlockQuery(address, change.target)
+    query = Tn4BlockQuery(address, change.target)
     before = (await editor.read(query)).require_report()
     table = TargetTable.from_report(product.model, change.target, before.decoded)
     if (

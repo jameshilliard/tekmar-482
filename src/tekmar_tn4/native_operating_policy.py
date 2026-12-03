@@ -5,14 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from .native_payloads.codec import integer_field, require_type
-from .native_payloads.layouts import FIXED_BLOCKS, OperatingPolicyBlock
-from .native_payloads.thermostat import TargetSlot
+from .protocol.tn4.payloads.codec import integer_field, require_type
+from .protocol.tn4.payloads.layouts import FIXED_BLOCKS, OperatingPolicyBlock
+from .protocol.tn4.payloads.thermostat import TargetSlot
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .native import BlockKey, NativeFrame
+    from .protocol.tn4 import BlockKey, Tn4Frame
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +45,7 @@ class NativeOperatingPolicy:
     humidity_differential_raw: int | None
 
     @classmethod
-    def from_reports(cls, blocks: Mapping[BlockKey, NativeFrame]) -> Self | None:
+    def from_reports(cls, blocks: Mapping[BlockKey, Tn4Frame]) -> Self | None:
         """Project validated reports keyed by block and selector."""
         reports: dict[OperatingPolicyBlock, tuple[int | None, ...]] = {}
         for block in OperatingPolicyBlock:
