@@ -7,15 +7,16 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from ._native_payloads.climate import (
+from .native import NativeBlockQuery, NativeMessage
+from .native_identity import NativeIdentity, check_identity
+from .native_payloads.climate import (
     HEATING_SETUP,
     ThermostatConfiguration,
     ThermostatMode,
 )
-from ._native_payloads.schedules import SETUP_BLOCK, SINGLE_WEEK, ScheduleProfile
-from ._native_payloads.writes import BlockPatch, NativeField
-from .native import NativeBlockQuery, NativeMessage, require_enum
-from .native_identity import NativeIdentity, check_identity
+from .native_payloads.codec import require_type
+from .native_payloads.schedules import SETUP_BLOCK, SINGLE_WEEK, ScheduleProfile
+from .native_payloads.writes import BlockPatch, NativeField
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -82,7 +83,7 @@ class NativeBlockEditor:
         *,
         preview: bool,
     ) -> NativeWriteResult:
-        require_enum(mode, ThermostatMode)
+        require_type(mode, ThermostatMode)
         identity = NativeIdentity.from_report(await self.identification(target))
         product = identity.product if identity else None
         if identity is None or product is None or product.family != "thermostat":

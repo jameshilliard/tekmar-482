@@ -4,6 +4,7 @@ from datetime import UTC, datetime, time
 
 from tekmar_tn4 import (
     NATIVE_MESSAGE_NAMES,
+    BlockReportHeader,
     ModeSyncMessage,
     NativeAddress,
     NativeBlockQuery,
@@ -21,6 +22,26 @@ from tekmar_tn4 import (
 
 
 class NativeTests(unittest.TestCase):
+    def test_block_report_keeps_missing_selector_distinct_from_zero(self) -> None:
+        source = NativeAddress(1, 1)
+        for wire, expected, identifiable in (
+            ("560000", BlockReportHeader(0x56, 0, None), True),
+            ("380001f8", BlockReportHeader(0x38, 1, 0), True),
+            ("380001fb", BlockReportHeader(0x38, 1, 3), True),
+            ("38000000", BlockReportHeader(0x38, 0, None), False),
+            ("380001", BlockReportHeader(0x38, 1, None), False),
+        ):
+            with self.subTest(wire=wire):
+                header = NativeMessage(0x2E7, source, bytes.fromhex(wire)).block_report
+                assert header is not None
+                assert header == expected
+                assert header.identifiable is identifiable
+                assert header.key == (expected.block_id, expected.selector)
+        assert NativeMessage(0x2E7, source, bytes.fromhex("3800")).block_report is None
+        assert (
+            NativeMessage(0x2DF, source, bytes.fromhex("38000100")).block_report is None
+        )
+
     def test_named_486_headers_keep_payloads_opaque(self) -> None:
         assert tuple(SnowmeltMessage) == tuple(range(0x174, 0x180))
         assert tuple(ModeSyncMessage) == (0x301, 0x303, 0x305)

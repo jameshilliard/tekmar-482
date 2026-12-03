@@ -1,17 +1,31 @@
 """483 SW 11 schedule ownership, calendar layout and revision-specific behavior."""
 
-from collections.abc import Mapping
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import TYPE_CHECKING
 
-from .codec import Fields, Reader
 from .layouts import MULTI_WEEK
 from .products import NativeProduct, product_revision
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from .codec import Fields, Reader
+
 SINGLE_WEEK = range(0x10, 0x14)
-SETUP_BLOCK = 0x0f
-SCHEDULE_STATUS = 0x2f7
-DAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+SETUP_BLOCK = 0x0F
+SCHEDULE_STATUS = 0x2F7
+DAY_NAMES = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
 
 
 class ScheduleEvent(IntEnum):
@@ -23,6 +37,7 @@ class ScheduleEvent(IntEnum):
 
 class LocalScheduleOverride(IntEnum):
     """Block 37's local override state, not a row selector or broadcast event."""
+
     WAKE = 0
     UNOCCUPIED_4 = 1
     OCCUPIED_4 = 2
@@ -66,7 +81,8 @@ class ScheduleCycle(IntEnum):
 
     def days_for(self, day: int) -> tuple[int, ...]:
         if day not in range(7):
-            raise ValueError("expected a Monday-based weekday, 0..6")
+            msg = "expected a Monday-based weekday, 0..6"
+            raise ValueError(msg)
         if self is self.DAILY:
             return tuple(range(7))
         if self is not self.SEVEN_DAY and day < 5:
@@ -89,21 +105,27 @@ class DailyEvents(IntEnum):
 
     def display_event(self, event: ScheduleEvent) -> ScheduleEvent:
         if event not in self.events:
-            raise ValueError("event is not part of this schedule")
+            msg = "event is not part of this schedule"
+            raise ValueError(msg)
         if self is self.TWO:
-            return ScheduleEvent.OCCUPIED if event is ScheduleEvent.WAKE else ScheduleEvent.UNOCCUPIED
+            return (
+                ScheduleEvent.OCCUPIED
+                if event is ScheduleEvent.WAKE
+                else ScheduleEvent.UNOCCUPIED
+            )
         return event
 
 
 @dataclass(frozen=True, slots=True)
 class ScheduleStatus:
     """A native status announcement. It does not carry a local schedule binding."""
+
     role_flags: int
     state_flags: int
     time_to_next_edge: int
 
     @classmethod
-    def read(cls, reader: Reader) -> "ScheduleStatus":
+    def read(cls, reader: Reader) -> ScheduleStatus:
         role, states, edge = reader.take(3)
         return cls(role, states, edge)
 
@@ -125,7 +147,9 @@ class ScheduleStatus:
 
     @property
     def ownership_changed(self) -> bool:
-        return self.schedule_id != self.previous_id or self.master != self.previous_master
+        return (
+            self.schedule_id != self.previous_id or self.master != self.previous_master
+        )
 
     @property
     def events_raw(self) -> int:
@@ -147,13 +171,23 @@ class ScheduleStatus:
         return self._event(self.state_flags >> 2 & 3)
 
     def fields(self) -> Fields:
-        values: Fields = {"schedule_id": self.schedule_id, "master": int(self.master),
-                          "previous_schedule_id": self.previous_id, "previous_master": int(self.previous_master),
-                          "events": self.events_raw, "current_state": self.state_flags & 3,
-                          "next_state": self.state_flags >> 2 & 3, "duplicate_response": self.state_flags >> 4 & 1,
-                          "reserved": self.state_flags >> 5, "time_to_next_edge": self.time_to_next_edge,
-                          "ownership_changed": self.ownership_changed}
-        for name, event in (("current_event", self.current_event), ("next_event", self.next_event)):
+        values: Fields = {
+            "schedule_id": self.schedule_id,
+            "master": int(self.master),
+            "previous_schedule_id": self.previous_id,
+            "previous_master": int(self.previous_master),
+            "events": self.events_raw,
+            "current_state": self.state_flags & 3,
+            "next_state": self.state_flags >> 2 & 3,
+            "duplicate_response": self.state_flags >> 4 & 1,
+            "reserved": self.state_flags >> 5,
+            "time_to_next_edge": self.time_to_next_edge,
+            "ownership_changed": self.ownership_changed,
+        }
+        for name, event in (
+            ("current_event", self.current_event),
+            ("next_event", self.next_event),
+        ):
             if event is not None:
                 values[name] = event.name.lower()
         return values
@@ -165,40 +199,56 @@ class ScheduleProfile:
     z_number: int | None
 
     @classmethod
-    def from_identification(cls, fields: Mapping[str, object]) -> "ScheduleProfile":
+    def from_identification(cls, fields: Mapping[str, object]) -> ScheduleProfile:
         return cls(*product_revision(fields))
 
     def wire_day(self, block: int, day: int) -> int:
         """Calendar weekday to physical slot; the same mapping is used for readback."""
         if day not in range(7):
-            raise ValueError("expected a Monday-based weekday, 0..6")
+            msg = "expected a Monday-based weekday, 0..6"
+            raise ValueError(msg)
         if block in MULTI_WEEK:
             return day
         if block not in SINGLE_WEEK or self.product is None:
-            raise ValueError("identify the schedule owner before interpreting calendar weekdays")
+            msg = "identify the schedule owner before interpreting calendar weekdays"
+            raise ValueError(
+                msg,
+            )
         last = {"552": 13, "557": 2}.get(self.product.model)
         if last is not None:
             if self.z_number is None:
-                raise ValueError("calendar weekdays require the owner's revision")
+                msg = "calendar weekdays require the owner's revision"
+                raise ValueError(msg)
             if self.z_number <= last:
                 return (day + 1) % 7
         return day
 
     @property
     def shares_heating_schedule(self) -> bool:
-        # SW 11 block_support CSV: only these three models advertise a separate cooling ID.
-        return bool(self.product and SETUP_BLOCK in self.product.candidate_blocks
-                    and self.product.model not in ("540", "545", "546"))
+        # Only these three models advertise a separate cooling ID in SW 11.
+        return bool(
+            self.product
+            and SETUP_BLOCK in self.product.candidate_blocks
+            and self.product.model not in ("540", "545", "546"),
+        )
 
     def check_setup_edit(self, support: int, before: bytes, after: bytes) -> None:
         if before == after:
             return
         if self.product is None:
-            raise ValueError("identify the device before changing schedule setup")
-        if self.product.model not in ("545", "546") or (self.z_number is not None and self.z_number > 10):
+            msg = "identify the device before changing schedule setup"
+            raise ValueError(msg)
+        if self.product.model not in ("545", "546") or (
+            self.z_number is not None and self.z_number > 10
+        ):
             return
         # Both models can master a separate heat or cool schedule. Do not
         # infer a safe role from unsupported bytes in a positional response.
-        if support & 3 != 3 or any(v not in range(len(ScheduleBinding)) or 2 <= v <= 5
-                                  for v in (*before[:2], *after[:2])):
-            raise ValueError("schedule setup edit could drop 545/546 mastership on this revision")
+        if support & 3 != 3 or any(
+            v not in range(len(ScheduleBinding)) or 2 <= v <= 5
+            for v in (*before[:2], *after[:2])
+        ):
+            msg = "schedule setup edit could drop 545/546 mastership on this revision"
+            raise ValueError(
+                msg,
+            )

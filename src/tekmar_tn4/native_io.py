@@ -5,17 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from ._native_payloads.io import (
+from .constants import DEFAULT_BLOCK_TIMEOUT
+from .native import NativeAddress
+from .native_identity import NativeIdentity
+from .native_payloads.io import (
     IO_DISCOVERY,
     IO_REPLY,
     IoEndpoint,
     IoReport,
     io_terminal,
 )
-from ._native_payloads.queries import NativeStatusQuery, StatusRequest
-from .constants import DEFAULT_BLOCK_TIMEOUT
-from .native import NativeAddress
-from .native_identity import NativeIdentity
+from .native_payloads.queries import NativeStatusQuery, StatusRequest
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

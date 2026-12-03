@@ -29,7 +29,7 @@ jobs:
           fi
       - name: Install Arm binutils
         run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
-      - name: Verify host decoders against the submodule
+      - name: Verify the shared gateway ABI against the submodule
         run: python3 tools/bundle_firmware.py --check
       - name: Build source distribution including all supported flash images
         run: uv build --sdist
@@ -43,7 +43,11 @@ jobs:
         run: |
           set -- "$GITHUB_WORKSPACE"/dist/*.tar.gz
           revision="$(git -C "$GITHUB_WORKSPACE/firmware" rev-parse HEAD)"
-          check='import sys; from tekmar_tn4 import FirmwareBundle, FirmwareInfo, FirmwareTarget; assert all(FirmwareBundle.load(t).info == FirmwareInfo(*t.value, sys.argv[1]) for t in FirmwareTarget)'
+          check='import sys
+          from tekmar_tn4 import FirmwareBundle, FirmwareInfo, FirmwareTarget
+          from tekmar_tn4.native_payloads import decode_payload
+          assert decode_payload(0x3d7, bytes.fromhex("0582"))["code"] == 5
+          assert all(FirmwareBundle.load(t).info == FirmwareInfo(*t.value, sys.argv[1]) for t in FirmwareTarget)'
           uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
           uvx --from 'uv==0.9.11' uv run --isolated --no-project --python 3.14 --with "$1" python -c "$check" "$revision"
       - uses: actions/upload-artifact@v7

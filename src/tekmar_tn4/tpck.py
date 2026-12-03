@@ -64,9 +64,11 @@ class TpckParser:
         self,
         *,
         strict_checksum: bool = False,
+        strict_framing: bool = False,
         literal_header: bool = False,
     ) -> None:
         self.strict_checksum = strict_checksum
+        self.strict_framing = strict_framing
         self.literal_header = literal_header
         self._state = _State.WAIT_SOF
         self._escaped = False
@@ -95,6 +97,18 @@ class TpckParser:
                 packets.append(packet)
         return packets
 
+    def finish(self) -> None:
+        """Reject a capture ending in the middle of a TPCK frame."""
+        if self._state is not _State.WAIT_SOF:
+            msg = "incomplete TPCK frame"
+            raise ProtocolError(msg)
+
+    def _malformed(self) -> None:
+        self.reset()
+        if self.strict_framing:
+            msg = "invalid TPCK framing or length"
+            raise ProtocolError(msg)
+
     def feed(self, value: int) -> Packet | None:
         """Feed one byte into the parser."""
         value &= 0xFF
@@ -102,6 +116,8 @@ class TpckParser:
         if self._state is _State.WAIT_SOF:
             if value == SOF:
                 self._start_frame()
+            elif self.strict_framing:
+                self._malformed()
             return None
 
         # Stock 485 native packets have literal length/type. Only lengths
@@ -114,7 +130,7 @@ class TpckParser:
             elif prefix == ESC and value in _STUFFED_BYTES:
                 self._escaped = True
             else:
-                self.reset()
+                self._malformed()
                 if value == SOF:
                     self._start_frame()
                 return None
@@ -129,43 +145,45 @@ class TpckParser:
         if not literal:
             if self._escaped:
                 self._escaped = False
+                if self.strict_framing and value not in _STUFFED_BYTES:
+                    self._malformed()
             elif value == ESC:
                 self._escaped = True
                 return None
             elif value == SOF:
+                self._malformed()
                 self._start_frame()
                 return None
             elif value == EOF:
+                if self._state is not _State.EOF:
+                    self._malformed()
+                    return None
                 try:
-                    return self._finish_frame() if self._state is _State.EOF else None
+                    return self._finish_frame()
                 finally:
                     self.reset()
 
+        self._append(value)
+        return None
+
+    def _append(self, value: int) -> None:
         if self._state is _State.LENGTH:
             self._length = value
             self._state = _State.TYPE
-            return None
-
-        if self._state is _State.TYPE:
+        elif self._state is _State.TYPE:
             self._type = value
             self._data.clear()
             self._state = _State.DATA if self._length else _State.CHECKSUM
-            return None
-
-        if self._state is _State.DATA:
+        elif self._state is _State.DATA:
             self._data.append(value)
             if len(self._data) >= self._length:
                 self._state = _State.CHECKSUM
-            return None
-
-        if self._state is _State.CHECKSUM:
+        elif self._state is _State.CHECKSUM:
             self._checksum = value
             self._state = _State.EOF
-            return None
-
-        # The checksum must be followed by the unescaped frame terminator.
-        self.reset()
-        return None
+        else:
+            # The checksum must be followed by the unescaped frame terminator.
+            self._malformed()
 
     def _start_frame(self) -> None:
         self._state = _State.LENGTH

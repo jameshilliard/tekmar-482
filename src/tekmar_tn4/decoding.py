@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._native_payloads.faults import NetworkFault
 from .constants import (
     SETBACK_DESCRIPTION,
     ActiveDemand,
@@ -13,6 +12,7 @@ from .constants import (
     ThaSetback,
     ThaValue,
 )
+from .native_payloads.faults import NetworkFault
 from .units import celsius_to_fahrenheit, dege_to_celsius, degh_to_celsius
 
 if TYPE_CHECKING:

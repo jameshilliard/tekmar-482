@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Protocol
 
-from ._native_payloads.writes import BlockPatch
+from .native_payloads.writes import BlockPatch
 from .native_schedule import edit_schedule_time
 from .native_schedule_setup import edit_schedule_setup
 from .native_setpoint import edit_setpoint_target
@@ -16,14 +16,14 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from contextlib import AbstractAsyncContextManager
 
-    from ._native_payloads.climate import ThermostatMode
-    from ._native_payloads.layouts import SnowmeltBlock
-    from ._native_payloads.queries import NativeStatusQuery
-    from ._native_payloads.schedules import ScheduleBinding
-    from ._native_payloads.snowmelt import SnowmeltApplication
-    from ._native_payloads.writes import NativeField
     from .native import NativeAddress, NativeBlockQuery, NativeMessage, NativeTargets
     from .native_identity import NativeIdentity
+    from .native_payloads.climate import ThermostatMode
+    from .native_payloads.layouts import SnowmeltBlock
+    from .native_payloads.queries import NativeStatusQuery
+    from .native_payloads.schedules import ScheduleBinding
+    from .native_payloads.snowmelt import SnowmeltApplication
+    from .native_payloads.writes import NativeField
     from .native_schedule import ScheduleChange, ScheduleConfiguration, ScheduleTarget
     from .native_schedule_setup import ScheduleSetupChange, ScheduleSetupResult
     from .native_setpoint import SetpointTargetChange

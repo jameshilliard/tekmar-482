@@ -6,34 +6,32 @@ from tempfile import TemporaryDirectory
 
 from tekmar_tn4 import FirmwareTarget
 from tekmar_tn4._firmware_info import inspection_code
-from tools.bundle_firmware import PACKAGED_TARGETS, sync_decoders, verify_images
+from tools.bundle_firmware import PACKAGED_TARGETS, sync_gateway_abi, verify_images
 
 
-class DecoderBundleTests(unittest.TestCase):
-    def test_check_and_sync_missing_changed_and_removed_modules(self) -> None:
+class GatewayAbiTests(unittest.TestCase):
+    def test_sync_only_the_standalone_firmware_abi(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "tools"
             package = root / "package"
-            canonical = source / "payloads"
-            canonical.mkdir(parents=True)
-            (canonical / "__init__.py").touch()
+            source.mkdir()
+            package.mkdir()
             (source / "bridge_diagnostics.py").touch()
             (source / "firmware_info.py").touch()
-            sync_decoders(source, package, check=False)
-            module = canonical / "service.py"
-            copy = package / "_native_payloads" / module.name
-            for value in (b"first", b"second", None):
-                with self.subTest(value=value):
-                    if value is None:
-                        module.unlink()
-                    else:
-                        module.write_bytes(value)
-                    with self.assertRaisesRegex(RuntimeError, r"service\.py"):
-                        sync_decoders(source, package, check=True)
-                    sync_decoders(source, package, check=False)
-                    sync_decoders(source, package, check=True)
-                    assert (copy.read_bytes() if copy.exists() else None) == value
+            (source / "unrelated.py").touch()
+            with self.assertRaisesRegex(RuntimeError, "Stale bundled file"):
+                sync_gateway_abi(source, package, check=True)
+            sync_gateway_abi(source, package, check=False)
+            assert {p.name for p in package.iterdir()} == {
+                "_bridge_diagnostics.py",
+                "_firmware_info.py",
+            }
+            (source / "firmware_info.py").write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "_firmware_info"):
+                sync_gateway_abi(source, package, check=True)
+            sync_gateway_abi(source, package, check=False)
+            sync_gateway_abi(source, package, check=True)
 
 
 class ImageBundleTests(unittest.TestCase):

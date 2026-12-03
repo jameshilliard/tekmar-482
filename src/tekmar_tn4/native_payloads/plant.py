@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import TYPE_CHECKING
 
-from .codec import Fields, Reader
+if TYPE_CHECKING:
+    from .codec import Fields, Reader
 
-PLANT_OUTPUT = 0x24f
+PLANT_OUTPUT = 0x24F
 MIXING_PRESENT = 0x347
-MIXING_REPORT = 0x34f
+MIXING_REPORT = 0x34F
 MIXING_UPDATE = 0x357
 
 
@@ -54,7 +56,10 @@ class StageBits:
         return self._stages(self.operating_mask)
 
     def fields(self) -> Fields:
-        return {"stages_available_mask": self.available_mask, "stages_operating_mask": self.operating_mask}
+        return {
+            "stages_available_mask": self.available_mask,
+            "stages_operating_mask": self.operating_mask,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +70,11 @@ class StageCounts:
     @property
     def percent_on(self) -> float | None:
         """Fraction of stages on, not actual heat output or compressor modulation."""
-        return 100 * self.on / self.available if self.available and self.on <= self.available else None
+        return (
+            100 * self.on / self.available
+            if self.available and self.on <= self.available
+            else None
+        )
 
     def fields(self) -> Fields:
         return {"number_stages_on": self.on, "number_stages_available": self.available}
@@ -78,8 +87,11 @@ class Modulation:
     maximum: int
 
     def fields(self) -> Fields:
-        return {"current_modulation_level": self.current, "minimum_modulation_level": self.minimum,
-                "maximum_modulation_level": self.maximum}
+        return {
+            "current_modulation_level": self.current,
+            "minimum_modulation_level": self.minimum,
+            "maximum_modulation_level": self.maximum,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,11 +125,18 @@ class BoilerChillerOutput:
         return self.flags >> 6
 
     def fields(self) -> Fields:
-        result: Fields = {"state": self.flags & 15, "reserved": self.flags >> 4 & 3,
-                          "pump_status": self.pump_status, "input_temp_raw": self.input_raw,
-                          "outlet_temp_raw": self.outlet_raw}
+        result: Fields = {
+            "state": self.flags & 15,
+            "reserved": self.flags >> 4 & 3,
+            "pump_status": self.pump_status,
+            "input_temp_raw": self.input_raw,
+            "outlet_temp_raw": self.outlet_raw,
+        }
         if self.output_flags is not None:
-            result.update(output=self.output_flags & 31, return_protection=self.output_flags >> 5)
+            result.update(
+                output=self.output_flags & 31,
+                return_protection=self.output_flags >> 5,
+            )
         return result | self.stages.fields()
 
 
@@ -137,24 +156,43 @@ class HeatPumpOutput:
     @classmethod
     def read(cls, r: Reader, kind: PlantKind) -> HeatPumpOutput:
         flags = r.byte()
-        stages = StageCounts(*r.take(2)) if kind < 12 else Modulation(*r.take(3))
-        loop_pump = r.byte() if kind in (10, 11, 14, 15) else None
+        stages = (
+            StageCounts(*r.take(2))
+            if kind < PlantKind.MODULATING_AIR_TO_AIR_HEAT_PUMP
+            else Modulation(*r.take(3))
+        )
+        modulating_water = kind in (
+            PlantKind.MODULATING_WATER_TO_WATER_HEAT_PUMP,
+            PlantKind.MODULATING_AIR_TO_WATER_HEAT_PUMP,
+        )
+        has_loop_pump = modulating_water or kind in (
+            PlantKind.WATER_TO_WATER_HEAT_PUMP,
+            PlantKind.AIR_TO_WATER_HEAT_PUMP,
+        )
+        loop_pump = r.byte() if has_loop_pump else None
         return_temp = outlet_temp = None
         tail = b""
-        if kind in (9, 10, 11, 14, 15):
+        if has_loop_pump or kind is PlantKind.WATER_TO_AIR_HEAT_PUMP:
             # The indexed 14/15 reader skips a byte before the temperatures;
             # a longer tail also fits the packed layout followed by an extension.
-            if kind in (14, 15) and len(r.remaining) > 4:
+            if modulating_water and len(r.remaining) > 4:
                 tail = r.take(len(r.remaining))
             else:
                 return_temp, outlet_temp = r.word(), r.word()
         return cls(flags, stages, loop_pump, return_temp, outlet_temp, tail)
 
     def fields(self) -> Fields:
-        result: Fields = {"state": self.flags & 15, "ob_config": self.flags >> 4 & 1,
-                          "cooling": self.flags >> 5 & 1, "reserved": self.flags >> 6}
+        result: Fields = {
+            "state": self.flags & 15,
+            "ob_config": self.flags >> 4 & 1,
+            "cooling": self.flags >> 5 & 1,
+            "reserved": self.flags >> 6,
+        }
         if self.loop_pump_flags is not None:
-            result.update(loop_pump_status=self.loop_pump_flags & 3, loop_pump_reserved=self.loop_pump_flags >> 2)
+            result.update(
+                loop_pump_status=self.loop_pump_flags & 3,
+                loop_pump_reserved=self.loop_pump_flags >> 2,
+            )
         if self.return_temp_raw is not None:
             result["return_temp_raw"] = self.return_temp_raw
         if self.outlet_temp_raw is not None:
@@ -175,7 +213,13 @@ class PumpElectricOutput:
         return result | self.stages.fields() if self.stages is not None else result
 
 
-PlantBody = PlantEnable | ModulatingSignal | BoilerChillerOutput | HeatPumpOutput | PumpElectricOutput
+PlantBody = (
+    PlantEnable
+    | ModulatingSignal
+    | BoilerChillerOutput
+    | HeatPumpOutput
+    | PumpElectricOutput
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,7 +231,9 @@ class PlantOutput:
 
     @property
     def kind(self) -> PlantKind | None:
-        return PlantKind(self.type_id) if self.type_id in range(len(PlantKind)) else None
+        return (
+            PlantKind(self.type_id) if self.type_id in range(len(PlantKind)) else None
+        )
 
     @property
     def key(self) -> tuple[int, int]:
@@ -197,31 +243,54 @@ class PlantOutput:
     def read(cls, r: Reader) -> PlantOutput:
         device, kind = r.take(2)
         body: PlantBody | None = None
-        if kind in (0, 1):
-            body = PlantEnable(kind == 0, r.byte())
-        elif kind in (2, 3):
+        if kind in (PlantKind.HEAT_ENABLE, PlantKind.COOL_ENABLE):
+            body = PlantEnable(kind == PlantKind.HEAT_ENABLE, r.byte())
+        elif kind in (PlantKind.MODULATING_HEAT, PlantKind.MODULATING_COOL):
             body = ModulatingSignal(r.byte(), r.word())
-        elif kind in (4, 5, 6):
+        elif kind in (
+            PlantKind.STAGED_BOILER,
+            PlantKind.STAGED_CHILLER,
+            PlantKind.MODULATING_BOILER,
+        ):
             flags = r.byte()
             stages: StageBits | Modulation
-            if kind == 6:
+            if kind == PlantKind.MODULATING_BOILER:
                 stages = Modulation(*r.take(3))
             else:
                 packed = r.byte()
                 stages = StageBits(packed & 15, packed >> 4)
-            body = BoilerChillerOutput(flags, stages, r.byte(), r.byte(), None if kind == 5 else r.byte())
-        elif 8 <= kind <= 15:
+            body = BoilerChillerOutput(
+                flags,
+                stages,
+                r.byte(),
+                r.byte(),
+                None if kind == PlantKind.STAGED_CHILLER else r.byte(),
+            )
+        elif (
+            PlantKind.AIR_TO_AIR_HEAT_PUMP
+            <= kind
+            <= PlantKind.MODULATING_AIR_TO_WATER_HEAT_PUMP
+        ):
             body = HeatPumpOutput.read(r, PlantKind(kind))
-        elif kind in (16, 17, 18):
+        elif kind in (
+            PlantKind.STAGED_ELECTRIC,
+            PlantKind.ON_OFF_INJECTION_PUMP,
+            PlantKind.VARIABLE_SPEED_PUMP,
+        ):
             state = r.byte()
-            counts = StageCounts(*r.take(2)) if kind == 16 else None
+            counts = (
+                StageCounts(*r.take(2)) if kind == PlantKind.STAGED_ELECTRIC else None
+            )
             body = PumpElectricOutput(state, r.word(), counts)
         # No known body for modulating chiller (7) or an unknown subtype.
         return cls(device & 15, device >> 4, kind, body)
 
     def fields(self) -> Fields:
-        fields: Fields = {"device_total": self.device_total, "device_id": self.device_id,
-                          "device_type": self.type_id}
+        fields: Fields = {
+            "device_total": self.device_total,
+            "device_id": self.device_id,
+            "device_type": self.type_id,
+        }
         if self.kind is not None:
             fields["plant"] = self.kind.name.lower()
         return fields | self.body.fields() if self.body is not None else fields
@@ -241,9 +310,13 @@ class MixingPresent:
         return self.flags & 15
 
     def fields(self) -> Fields:
-        return {"actuator_type": self.actuator_type, "reserved": self.flags >> 4 & 3,
-                "adjustable_speed": self.flags >> 6 & 1, "system_pump_controllable": self.flags >> 7,
-                "motor_speed": self.motor_speed}
+        return {
+            "actuator_type": self.actuator_type,
+            "reserved": self.flags >> 4 & 3,
+            "adjustable_speed": self.flags >> 6 & 1,
+            "system_pump_controllable": self.flags >> 7,
+            "motor_speed": self.motor_speed,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,17 +332,35 @@ class MixingReport:
     @classmethod
     def read(cls, r: Reader) -> MixingReport:
         mode, pump, actuator, high, target, supply, ret = r.take(7)
-        return cls(mode, pump, actuator, high >> 6, (high & 3) << 8 | target,
-                   (high >> 2 & 3) << 8 | supply, (high >> 4 & 3) << 8 | ret)
+        return cls(
+            mode,
+            pump,
+            actuator,
+            high >> 6,
+            (high & 3) << 8 | target,
+            (high >> 2 & 3) << 8 | supply,
+            (high >> 4 & 3) << 8 | ret,
+        )
 
     def fields(self) -> Fields:
-        return {"output_mode": self.flags & 3, "cooling_logic": self.flags >> 2 & 1,
-                "reserved": self.flags >> 3 & 1, "external_demand": self.flags >> 4 & 1,
-                "adjustment_latched": self.flags >> 5 & 1, "output_limited": self.flags >> 6 & 1,
-                "fault": self.flags >> 7, "pump_output": self.pump_output, "actuator_percent": self.actuator & 63,
-                "decreasing": self.actuator >> 6 & 1, "increasing": self.actuator >> 7,
-                "target_raw": self.target_raw, "supply_raw": self.supply_raw, "return_raw": self.return_raw,
-                "return_sensor_fault": self.sensor_flags & 1, "supply_sensor_fault": self.sensor_flags >> 1}
+        return {
+            "output_mode": self.flags & 3,
+            "cooling_logic": self.flags >> 2 & 1,
+            "reserved": self.flags >> 3 & 1,
+            "external_demand": self.flags >> 4 & 1,
+            "adjustment_latched": self.flags >> 5 & 1,
+            "output_limited": self.flags >> 6 & 1,
+            "fault": self.flags >> 7,
+            "pump_output": self.pump_output,
+            "actuator_percent": self.actuator & 63,
+            "decreasing": self.actuator >> 6 & 1,
+            "increasing": self.actuator >> 7,
+            "target_raw": self.target_raw,
+            "supply_raw": self.supply_raw,
+            "return_raw": self.return_raw,
+            "return_sensor_fault": self.sensor_flags & 1,
+            "supply_sensor_fault": self.sensor_flags >> 1,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,6 +375,11 @@ class MixingUpdate:
         return cls(flags, (flags >> 6) << 8 | target, pump)
 
     def fields(self) -> Fields:
-        return {"output_mode": self.flags & 3, "cooling_logic": self.flags >> 2 & 1,
-                "clear_error": self.flags >> 3 & 1, "reserved": self.flags >> 4 & 3,
-                "target_raw": self.target_raw, "target_pump_output": self.target_pump_output}
+        return {
+            "output_mode": self.flags & 3,
+            "cooling_logic": self.flags >> 2 & 1,
+            "clear_error": self.flags >> 3 & 1,
+            "reserved": self.flags >> 4 & 3,
+            "target_raw": self.target_raw,
+            "target_pump_output": self.target_pump_output,
+        }

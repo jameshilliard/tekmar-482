@@ -5,8 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from ._native_payloads.layouts import SnowmeltBlock
-from ._native_payloads.schedules import (
+from .exceptions import TekmarError
+from .native import NativeBlockQuery, WeeklyEvent, schedule_slot
+from .native_payloads.codec import require_type
+from .native_payloads.layouts import SnowmeltBlock
+from .native_payloads.schedules import (
     DAY_NAMES,
     DailyEvents,
     ScheduleBinding,
@@ -14,10 +17,8 @@ from ._native_payloads.schedules import (
     ScheduleEvent,
     ScheduleProfile,
 )
-from ._native_payloads.snowmelt import SnowmeltApplication
-from ._native_payloads.writes import BlockPatch, NativeField
-from .exceptions import TekmarError
-from .native import NativeBlockQuery, WeeklyEvent, require_enum, schedule_slot
+from .native_payloads.snowmelt import SnowmeltApplication
+from .native_payloads.writes import BlockPatch, NativeField
 from .native_schedule import read_schedule_configuration, schedule_binding_field
 from .native_write import NativeWriteStatus
 
@@ -42,11 +43,11 @@ class ScheduleSetupChange:
 
     def __post_init__(self) -> None:
         if self.binding is not None:
-            require_enum(self.binding, ScheduleBinding)
+            require_type(self.binding, ScheduleBinding)
         if self.cycle is not None:
-            require_enum(self.cycle, ScheduleCycle)
+            require_type(self.cycle, ScheduleCycle)
         if self.daily_events is not None:
-            require_enum(self.daily_events, DailyEvents)
+            require_type(self.daily_events, DailyEvents)
         if self.binding is None and not (self.has_format or self.times):
             msg = "specify a schedule assignment, format or event time"
             raise ValueError(msg)
@@ -387,7 +388,7 @@ async def edit_schedule_setup(
     preview: bool,
 ) -> ScheduleSetupResult:
     if expected_binding is not None:
-        require_enum(expected_binding, ScheduleBinding)
+        require_type(expected_binding, ScheduleBinding)
     if expected_config is not None:
         if expected_config.target != target:
             msg = "the expected schedule configuration belongs to a different target"

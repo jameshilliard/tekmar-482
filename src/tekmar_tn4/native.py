@@ -8,7 +8,8 @@ from enum import IntFlag
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads import (
+from .constants import TN4_PORTS
+from .native_payloads import (
     BLOCK_SELECTORS,
     H_UNAVAILABLE,
     MESSAGE_NAMES,
@@ -16,12 +17,11 @@ from ._native_payloads import (
     SnowmeltBlock,
     decode_payload,
 )
-from ._native_payloads.climate import AIR_GROUP_CONFIG, AirGroupConfiguration
-from ._native_payloads.codec import Reader, ShortPayload
-from ._native_payloads.faults import NETWORK_ERROR, NetworkFault
-from ._native_payloads.io import IO_CHANGE, IO_DISCOVERY, IO_REPLY, IoReport
-from ._native_payloads.layouts import COMPACT_SELECTOR_WIDTH
-from ._native_payloads.line import (
+from .native_payloads.climate import AIR_GROUP_CONFIG, AirGroupConfiguration
+from .native_payloads.codec import Reader, ShortPayloadError, require_type
+from .native_payloads.faults import NETWORK_ERROR, NetworkFault
+from .native_payloads.io import IO_CHANGE, IO_DISCOVERY, IO_REPLY, IoReport
+from .native_payloads.line import (
     CLOCK_REPORT,
     GROUP_REPORT,
     GROUP_UPDATE,
@@ -32,34 +32,34 @@ from ._native_payloads.line import (
     group_command,
     line_report,
 )
-from ._native_payloads.plant import (
+from .native_payloads.plant import (
     MIXING_UPDATE,
     PLANT_OUTPUT,
     MixingUpdate,
     PlantOutput,
 )
-from ._native_payloads.queries import NativeStatusQuery, StatusRequest
-from ._native_payloads.scenes import SCENE_REPORT, NativeScene, SceneReport
-from ._native_payloads.schedules import (
+from .native_payloads.queries import NativeStatusQuery, StatusRequest
+from .native_payloads.scenes import SCENE_REPORT, NativeScene, SceneReport
+from .native_payloads.schedules import (
     SCHEDULE_STATUS,
     ScheduleEvent,
     ScheduleProfile,
     ScheduleStatus,
 )
-from ._native_payloads.service import (
+from .native_payloads.service import (
     CALIBRATION_MODE,
     CYCLE_LENGTH_REQUEST,
     NETWORK_TEST_MODE,
     NETWORK_TEST_TIME,
 )
-from ._native_payloads.setpoint import SETPOINT_STATUS, SetpointStatus
-from ._native_payloads.snowmelt import (
+from .native_payloads.setpoint import SETPOINT_STATUS, SetpointStatus
+from .native_payloads.snowmelt import (
     SNOW_BROADCAST_DESTINATION,
     SNOW_BROADCAST_KEYS,
     SNOW_REPORT,
     SnowmeltReport,
 )
-from ._native_payloads.thermostat import (
+from .native_payloads.thermostat import (
     FAN_STATUS,
     HUMIDITY_STATUS,
     SLAB_STATUS,
@@ -67,8 +67,7 @@ from ._native_payloads.thermostat import (
     HumidityStatus,
     SlabStatus,
 )
-from ._native_payloads.water import StageCommand, StageSelection
-from .constants import TN4_PORTS
+from .native_payloads.water import StageCommand, StageSelection
 from .units import celsius_to_degh, degh_to_celsius
 
 NATIVE_MESSAGE_NAMES = MappingProxyType(MESSAGE_NAMES)
@@ -77,9 +76,8 @@ if TYPE_CHECKING:
     from calendar import Day
     from collections.abc import Callable
     from datetime import datetime
-    from enum import Enum
 
-    from ._native_payloads.line import LineValue
+    from .native_payloads.line import LineValue
 
 _HEADER = 4
 _MAX_PAYLOAD = 63
@@ -96,12 +94,6 @@ _MULTI = 0x38
 _DAYS = 7
 _DISABLED = 144
 _UNIDENTIFIED_SCHEDULE = ScheduleProfile(None, None)
-
-
-def require_enum(value: object, kind: type[Enum]) -> None:
-    if not isinstance(value, kind):
-        msg = f"expected a {kind.__name__}"
-        raise TypeError(msg)
 
 
 def _uint(value: int, width: int) -> int:
@@ -168,6 +160,26 @@ def native_body_size(body: bytes) -> int:
     return _HEADER + (body[_HEADER - 1] & _MAX_PAYLOAD if len(body) >= _HEADER else 0)
 
 
+type BlockKey = tuple[int, int | None]
+
+
+@dataclass(frozen=True, slots=True)
+class BlockReportHeader:
+    """Addressed report identity; an indexed report may omit its selector."""
+
+    block_id: int
+    support_mask: int
+    selector: int | None
+
+    @property
+    def key(self) -> BlockKey:
+        return self.block_id, self.selector
+
+    @property
+    def identifiable(self) -> bool:
+        return self.selector is not None or self.block_id not in BLOCK_SELECTORS
+
+
 @dataclass(frozen=True, slots=True)
 class NativeMessage:
     message_id: int
@@ -218,7 +230,7 @@ class NativeMessage:
         priority: int,
     ) -> Self:
         """Build one native stage command without sending it or assuming a response."""
-        require_enum(command, StageCommand)
+        require_type(command, StageCommand)
         return cls(command, source, selection.payload, priority)
 
     @classmethod
@@ -299,7 +311,7 @@ class NativeMessage:
     @classmethod
     def scene_report(cls, scene: NativeScene, *, source: NativeAddress) -> Self:
         """Announce a scene to one line at the 483's priority and duration."""
-        require_enum(scene, NativeScene)
+        require_type(scene, NativeScene)
         return cls(SCENE_REPORT, source, scene.payload(), priority=0)
 
     @classmethod
@@ -331,7 +343,12 @@ class NativeMessage:
         priority: int = 1,
     ) -> Self:
         """Build a native group update for a single Raw port; no destination node."""
-        return cls(GROUP_UPDATE, source, group_command(group_id, enabled), priority)
+        return cls(
+            GROUP_UPDATE,
+            source,
+            group_command(group_id, enabled=enabled),
+            priority,
+        )
 
     @classmethod
     def zone_sync(
@@ -419,7 +436,7 @@ class NativeMessage:
             return None
         try:
             return StageSelection.read(Reader(self.payload))
-        except ShortPayload:
+        except ShortPayloadError:
             return None
 
     @property
@@ -443,6 +460,21 @@ class NativeMessage:
     @property
     def decoded(self) -> dict[str, str | int | float]:
         return decode_payload(self.message_id, self.payload)
+
+    @property
+    def block_report(self) -> BlockReportHeader | None:
+        data = self.payload
+        if self.message_id != _REPORT or len(data) < _BLOCK_HEADER:
+            return None
+        block = int.from_bytes(data[:2], "little")
+        support = data[2]
+        spec = BLOCK_SELECTORS.get(block)
+        selector = (
+            data[_BLOCK_HEADER] & spec.mask
+            if spec is not None and support & 1 and len(data) > _BLOCK_HEADER
+            else None
+        )
+        return BlockReportHeader(block, support, selector)
 
 
 class RxFlag(IntFlag):
@@ -508,7 +540,7 @@ class NativeFrame:
             return None
         try:
             return decode(Reader(self.message.payload))
-        except ShortPayload:
+        except ShortPayloadError:
             return None
 
     @property
@@ -557,7 +589,7 @@ class NativeFrame:
                 return SlabStatus.read(r)
             if self.message_id == HUMIDITY_STATUS:
                 return HumidityStatus.read(r)
-        except ShortPayload:
+        except ShortPayloadError:
             return None
         return None
 
@@ -570,9 +602,6 @@ class NativeFrame:
     def scene_report(self) -> SceneReport | None:
         """An observed announcement, possibly our own echo, not device state."""
         return self._read_payload(SCENE_REPORT, SceneReport.read)
-
-
-type BlockKey = tuple[int, int | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -591,8 +620,8 @@ class NativeBlockQuery:
             if self.selector is not None:
                 msg = f"block {self.block_id:#x} has no known selector"
                 raise ValueError(msg)
-        elif self.selector is None or not 0 <= self.selector <= spec[1]:
-            msg = f"block {self.block_id:#x} requires {spec[0]} in 0..{spec[1]}"
+        elif self.selector is None or not 0 <= self.selector <= spec.mask:
+            msg = f"block {self.block_id:#x} requires {spec.field} in 0..{spec.mask}"
             raise ValueError(msg)
 
     def request(self, source: NativeAddress) -> NativeMessage:
@@ -607,7 +636,7 @@ class NativeBlockQuery:
         """Build a 486-style poll; only verified short selector layouts are allowed."""
         if self.selector is None:
             tail = b"\x00"
-        elif (width := COMPACT_SELECTOR_WIDTH.get(self.block_id)) is not None:
+        elif (width := BLOCK_SELECTORS[self.block_id].compact_width) is not None:
             tail = self.selector.to_bytes(width, "little")
         else:
             msg = f"no verified compact selector for block {self.block_id:#x}"
@@ -621,29 +650,20 @@ class NativeBlockQuery:
 
     def matches(self, message: NativeMessage) -> bool:
         """Match the reporting node and payload; the stream checks the physical port."""
-        data = message.payload
+        report = message.block_report
         node = message.source.node & 31
         if (
-            message.message_id != _REPORT
+            report is None
+            or report.block_id != self.block_id
             or message.source.subnet != self.target.subnet
             or not node
             or not (self.target.request_mask() & (1 << (node - 1)))
-            or len(data) < _BLOCK_HEADER
-            or int.from_bytes(data[:2], "little") != self.block_id
         ):
             return False
         decoded = message.decoded
         if "truncated" in decoded or decoded.get("block_layout") == "ambiguous":
             return False
-        if self.selector is None:
-            return True
-        return (
-            len(data) > _BLOCK_HEADER
-            and bool(data[2] & 1)
-            and (
-                data[_BLOCK_HEADER] & BLOCK_SELECTORS[self.block_id][1] == self.selector
-            )
-        )
+        return self.selector is None or report.selector == self.selector
 
 
 @dataclass(frozen=True, slots=True)

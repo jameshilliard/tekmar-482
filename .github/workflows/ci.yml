@@ -47,6 +47,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
       - name: Build the pinned flash image
         run: TEKMAR_BUILD_REVISION=$(git -C firmware rev-parse HEAD) make -C firmware image-${{ matrix.board }}
+      - name: Compare client block edit vectors against the Rust state machine
+        if: matrix.board == '482-late'
+        run: uv run --locked --python 3.14 python -m tools.check_edit_vectors
       - name: Exercise the client against the ARM image
         if: matrix.board != '485'
         env:

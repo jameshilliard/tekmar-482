@@ -8,25 +8,22 @@ from math import isfinite
 from typing import TYPE_CHECKING
 
 from ._capture import GatewayTraceGap
-from ._native_payloads import BLOCK_SELECTORS
-from ._native_payloads.water import MASTER_PRESENT
 from ._observation import capture_ports
 from .exceptions import ConnectionClosedError
 from .native import NativeAddress, NativeFrame, NativeMessage, NativeTargets
 from .native_identity import NativeIdentity
+from .native_payloads.water import MASTER_PRESENT
 from .normal_trace import NormalNativeSession, NormalPeerCapture
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from ._native_payloads.io import IoEndpoint
+    from .native_payloads.io import IoEndpoint
     from .raw import CaptureRecord, RawLink, TxResult
 
-_REPORT = 0x2E7
 _MOVE = 0x3E7
 _MOVE_HEADER = 2
-_BLOCK_HEADER = 3
 _NODE_BITS = 31
 _HOST = NativeAddress(0, 0)
 
@@ -98,10 +95,10 @@ class NativeInventory:
             if last is not None
             else NativeDevice(frame.port, frame.message.source)
         )
-        if frame.message_id == _REPORT and len(data) >= _BLOCK_HEADER and data[2]:
+        if (report := frame.message.block_report) is not None and report.support_mask:
             fields = frame.decoded
             if "truncated" not in fields and fields.get("block_layout") != "ambiguous":
-                block = int.from_bytes(data[:2], "little")
+                block = report.block_id
                 current = device.identity
                 blocks = device.reported_blocks
                 selectors = device.reported_selectors
@@ -114,9 +111,8 @@ class NativeInventory:
                         selectors = frozenset()
                         device = replace(device, io_endpoints=frozenset())
                     current = identity
-                spec = BLOCK_SELECTORS.get(block)
-                if spec and data[2] & 1 and len(data) > _BLOCK_HEADER:
-                    selectors |= {(block, data[_BLOCK_HEADER] & spec[1])}
+                if report.selector is not None:
+                    selectors |= {(block, report.selector)}
                 device = replace(
                     device,
                     identity=current,

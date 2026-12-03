@@ -20,8 +20,8 @@ from .raw import BridgeStream, RawDispatcher
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
 
-    from ._native_payloads.queries import NativeStatusQuery
     from .native import NativeBlockQuery
+    from .native_payloads.queries import NativeStatusQuery
     from .native_status import NativeStatusBatch
     from .raw import NativeBlockBatch, RawLink, TxResult
 

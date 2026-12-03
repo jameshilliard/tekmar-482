@@ -5,23 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._native_payloads.climate import EXTRA_CLIMATE_SETUP
-from ._native_payloads.codec import integer_field
-from ._native_payloads.layouts import (
+from .native_payloads.climate import EXTRA_CLIMATE_SETUP
+from .native_payloads.codec import integer_field, require_type
+from .native_payloads.layouts import (
     ONBOARD_HUMIDITY_SETUP,
     SETPOINT_FIELDS,
     TEMPERATURE_LIMITS,
     FloorLimit,
     RoomLimit,
 )
-from ._native_payloads.sensors import (
+from .native_payloads.sensors import (
     ROOM_STATS,
     SensorRole,
     SensorSlot,
     ThermostatSensors,
 )
-from ._native_payloads.sensors import SETUP as SENSOR_SETUP
-from ._native_payloads.thermostat import (
+from .native_payloads.sensors import SETUP as SENSOR_SETUP
+from .native_payloads.thermostat import (
     FAN_SETUP,
     HUMIDITY_SETUP,
     FanDuctStatus,
@@ -33,14 +33,13 @@ from ._native_payloads.thermostat import (
     TargetTable,
     ThermostatTarget,
 )
-from .native import require_enum
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from ._native_payloads.climate import AirTarget
-    from ._native_payloads.products import NativeProduct
     from .native import NativeFrame
+    from .native_payloads.climate import AirTarget
+    from .native_payloads.products import NativeProduct
 
 type _Blocks = dict[tuple[int, int | None], NativeFrame]
 _INPUT_ONE = SensorSlot.EXTERNAL_1.block
@@ -76,7 +75,7 @@ class TemperatureLimitTable:
         return cls(limit, tuple(v if isinstance(v, int) else None for v in values))
 
     def raw(self, slot: TargetSlot) -> int | None:
-        require_enum(slot, TargetSlot)
+        require_type(slot, TargetSlot)
         return self.slots[slot]
 
 
@@ -109,7 +108,7 @@ class ThermostatAdjustments:
         return bool(raw) if raw in (0, 1) else None
 
     def table(self, target: ThermostatTarget) -> TargetTable | None:
-        require_enum(target, ThermostatTarget)
+        require_type(target, ThermostatTarget)
         return next((t for t in self.tables if t.target is target), None)
 
 

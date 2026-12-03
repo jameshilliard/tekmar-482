@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._native_payloads.products import (
+from .native_payloads.products import (
     NativeProduct,
     corrected_identification,
     identify_product,

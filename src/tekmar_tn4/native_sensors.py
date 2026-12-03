@@ -5,15 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._native_payloads.sensors import (
+from .constants import DEFAULT_BLOCK_TIMEOUT
+from .native import NativeAddress, NativeBlockQuery, NativeFrame
+from .native_identity import NativeIdentity
+from .native_payloads.sensors import (
     SENSOR_BLOCKS,
     SETUP,
     SensorSlot,
     ThermostatSensors,
 )
-from .constants import DEFAULT_BLOCK_TIMEOUT
-from .native import NativeAddress, NativeBlockQuery, NativeFrame
-from .native_identity import NativeIdentity
 from .native_state import (
     BLOCK_REPORT,
     BLOCK_UPDATE,

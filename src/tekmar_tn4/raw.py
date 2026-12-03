@@ -18,11 +18,11 @@ from ._capture import (
     InvalidReason,
     StampedRecord,
 )
-from ._native_payloads.queries import StatusRequest
 from ._raw_devices import DeviceOperations, RawDeviceOperations
 from .constants import TN4_PORTS
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
 from .native import NativeFrame, NativeMessage, native_body_size
+from .native_payloads.queries import StatusRequest
 from .native_status import StatusCollector
 from .native_write import BlockDelivery, NativeBlockEditor
 from .packet import TYPE_TN4
@@ -30,10 +30,10 @@ from .packet import TYPE_TN4
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 
-    from ._native_payloads.queries import NativeStatusQuery
     from .management import BridgeManagement, ErrorReporting
     from .native import NativeAddress, NativeBlockQuery, NativeTargets
     from .native_identity import NativeIdentity
+    from .native_payloads.queries import NativeStatusQuery
     from .native_status import NativeStatusBatch
     from .packet import Packet
     from .traffic import TrafficCounters

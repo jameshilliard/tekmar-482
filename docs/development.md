@@ -7,6 +7,20 @@ uv run pre-commit install
 
 ## Development checks
 
+The client owns the Python wire decoders in
+[`tekmar_tn4.native_payloads`](../src/tekmar_tn4/native_payloads/).
+The dashboard imports them; firmware development tools inspect framing without
+interpreting application payloads. Only the firmware identity record and the
+gateway diagnostics ABI are synchronized from the pinned firmware submodule
+because its image build and standalone board tools also use them.
+
+Use frozen dataclasses for wire records with known fields, and enums for
+known identifiers. For example, `NativeMessage.block_report` returns a
+`BlockReportHeader`; an indexed report with a missing selector is not the
+same as selector zero. Use mappings for registries and dynamic field displays,
+not as the interface between a parser and a consumer that needs a known field.
+Retain original bytes when a layout is unknown or incomplete.
+
 ```bash
 uv run ruff format src tests
 uv run ruff check --fix src tests
@@ -23,6 +37,7 @@ installed:
 
 ```bash
 git submodule update --init
+uv run python -m tools.check_edit_vectors
 make -C firmware image
 TEKMAR_TEST_FLASH_IMAGE=firmware/target/images/482-late.bin \
     uv run python -m unittest -v tests.test_firmware_interop
@@ -43,6 +58,13 @@ Pushes and pull requests only build and verify the artifact. They cannot
 publish a package.
 
 ## Trace replay
+
+Decode a binary gateway-to-host Raw TPCK capture offline, without connecting
+to a gateway or installing the serial extra:
+
+```bash
+tekmar-tn4 decode-capture capture.tpck --json
+```
 
 Tests and offline tools can replay scripted protocol traces without hardware:
 

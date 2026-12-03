@@ -7,8 +7,6 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self, assert_never
 
-from ._native_payloads.products import corrected_identification, identify_product
-from ._native_payloads.thermostat import fan_step
 from .constants import (
     DEVICE_FEATURES,
     MAX_PERCENT,
@@ -30,6 +28,8 @@ from .decoding import (
     decode_setback,
 )
 from .native_identity import _software_version
+from .native_payloads.products import corrected_identification, identify_product
+from .native_payloads.thermostat import fan_step
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

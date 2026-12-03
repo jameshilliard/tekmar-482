@@ -6,15 +6,15 @@ from enum import IntEnum
 from struct import Struct
 from typing import TYPE_CHECKING
 
-from ._native_payloads.queries import StatusRequest
 from ._normal_block import peer_frame, tx_outcome
 from .constants import TN4_PORTS
 from .exceptions import ProtocolError
+from .native_payloads.queries import StatusRequest
 from .raw import FailureReason
 
 if TYPE_CHECKING:
-    from ._native_payloads.queries import NativeStatusQuery
     from .native import NativeAddress
+    from .native_payloads.queries import NativeStatusQuery
     from .native_status import NativeStatusBatch, StatusCollector
 
 _KEY = Struct("<BBBBH")

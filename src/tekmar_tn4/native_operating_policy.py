@@ -5,10 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads.codec import integer_field
-from ._native_payloads.layouts import FIXED_BLOCKS, OperatingPolicyBlock
-from ._native_payloads.thermostat import TargetSlot
-from .native import require_enum
+from .native_payloads.codec import integer_field, require_type
+from .native_payloads.layouts import FIXED_BLOCKS, OperatingPolicyBlock
+from .native_payloads.thermostat import TargetSlot
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -23,7 +22,7 @@ class SetbackThresholds:
     slots: tuple[int | None, ...]
 
     def raw(self, slot: TargetSlot) -> int | None:
-        require_enum(slot, TargetSlot)
+        require_type(slot, TargetSlot)
         return self.slots[slot]
 
 

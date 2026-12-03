@@ -8,20 +8,20 @@ from enum import Enum
 from math import isfinite
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads.line import NETWORK_INIT_REQUEST, SetpointAssignment
-from ._native_payloads.products import product_revision
 from .constants import TN4_PORTS
 from .management import BridgeManagement
 from .native import NativeAddress, NativeBlockQuery, NativeMessage
 from .native_identity import check_identity
+from .native_payloads.line import NETWORK_INIT_REQUEST, SetpointAssignment
+from .native_payloads.products import product_revision
 from .raw import NativePortBusyError, TxResult, TxStatus
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from ._native_payloads.line import ZoneSyncAdjustment
-    from ._native_payloads.scenes import NativeScene
     from .native_identity import NativeIdentity
+    from .native_payloads.line import ZoneSyncAdjustment
+    from .native_payloads.scenes import NativeScene
     from .raw import BridgeStream, RawLink
 
 _HOST = NativeAddress(0, 0)

@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from ._native_payloads.codec import ShortPayload
-from ._native_payloads.water import (
+from .native import NativeAddress, NativeFrame
+from .native_identity import NativeIdentity
+from .native_payloads.codec import ShortPayloadError
+from .native_payloads.water import (
     DHW_STATUS,
     MASTER_PRESENT,
     MASTER_STATUS,
@@ -20,8 +22,6 @@ from ._native_payloads.water import (
     LoopTopology,
     TankStatus,
 )
-from .native import NativeAddress, NativeFrame
-from .native_identity import NativeIdentity
 from .native_plant import PLANT_REPORTS, PlantEquipment, WaterSample, read_sample
 from .raw import CaptureGap
 
@@ -246,7 +246,7 @@ class WaterMonitor:
         if frame.message_id in _STATUS:
             try:
                 return source.with_status(frame)
-            except ShortPayload:
+            except ShortPayloadError:
                 return None
         return None
 

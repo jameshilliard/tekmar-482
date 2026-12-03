@@ -5,29 +5,30 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads.layouts import SNOW_SLAB_TARGETS
-from ._native_payloads.layouts import SnowmeltBlock as Block
-from ._native_payloads.line import GROUP_IDS
-from ._native_payloads.queries import NativeStatusQuery
-from ._native_payloads.snowmelt import (
+from .native import SnowmeltSetpoint
+from .native_payloads.codec import require_type
+from .native_payloads.layouts import SNOW_SLAB_TARGETS
+from .native_payloads.layouts import SnowmeltBlock as Block
+from .native_payloads.line import GROUP_IDS
+from .native_payloads.queries import NativeStatusQuery
+from .native_payloads.snowmelt import (
     SnowmeltAddress,
     SnowmeltApplication,
     SnowmeltKey,
     SnowmeltReport,
     SnowmeltRole,
 )
-from .native import SnowmeltSetpoint, require_enum
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ._native_payloads.snowmelt import (
+    from .native import NativeFrame
+    from .native_identity import NativeIdentity
+    from .native_payloads.snowmelt import (
         SnowmeltOperatingState,
         SnowmeltPair,
         WaterDetection,
     )
-    from .native import NativeFrame
-    from .native_identity import NativeIdentity
     from .native_state import NativePath
 
 SNOW_GROUP_BLOCKS = (Block.MELT_GROUP, Block.STORM_GROUP)
@@ -238,7 +239,7 @@ class NativeSnowmelt:
 
     def setpoint(self, block: Block) -> SnowmeltSetpoint | None:
         """Return an editable stored slab target, not an operating sample."""
-        require_enum(block, Block)
+        require_type(block, Block)
         if block not in SNOW_SLAB_TARGETS:
             msg = "expected a melt, idle or storm target"
             raise ValueError(msg)

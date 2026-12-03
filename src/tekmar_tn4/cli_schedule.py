@@ -7,14 +7,14 @@ from calendar import Day
 from datetime import time
 from typing import TYPE_CHECKING
 
-from ._native_payloads.schedules import (
+from .native import schedule_slot, schedule_time
+from .native_payloads.schedules import (
     DAY_NAMES,
     DailyEvents,
     ScheduleBinding,
     ScheduleCycle,
     ScheduleEvent,
 )
-from .native import schedule_slot, schedule_time
 from .native_schedule import ScheduleChange, ScheduleChannel, ScheduleTarget
 from .native_schedule_setup import ScheduleSetupChange
 

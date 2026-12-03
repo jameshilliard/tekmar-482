@@ -1,11 +1,13 @@
 """Known tN4 service-frame layouts; these are not appliance capabilities."""
 
+from __future__ import annotations
+
 from .plant import MIXING_UPDATE
 
 CALIBRATION_MODE = 0x287
-CYCLE_LENGTH_REQUEST = 0x33f
+CYCLE_LENGTH_REQUEST = 0x33F
 NETWORK_TEST_TIME = 0x387
-NETWORK_TEST_MODE = 0x38f
+NETWORK_TEST_MODE = 0x38F
 
 _BASE_LENGTHS = {
     CALIBRATION_MODE: 1,

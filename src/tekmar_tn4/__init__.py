@@ -3,115 +3,6 @@
 from ._bridge_diagnostics import ErrorReason, ErrorSource
 from ._capture import GatewayTraceGap
 from ._firmware_info import FirmwareInfo, FirmwareTarget
-from ._native_payloads import SnowmeltBlock
-from ._native_payloads.catalog import FcMessage, SyncMode
-from ._native_payloads.climate import (
-    AirGroupConfiguration,
-    AirReading,
-    AirStatus,
-    AirTarget,
-    CoolingSetup,
-    HeatingStageSetup,
-    HeatPumpSetup,
-    StageSetup,
-    ThermostatConfiguration,
-    ThermostatMode,
-)
-from ._native_payloads.faults import NetworkFault, SensorCircuit
-from ._native_payloads.io import IoEndpoint, IoReport, IoType, io_terminal
-from ._native_payloads.layouts import FloorLimit, OperatingPolicyBlock, RoomLimit
-from ._native_payloads.line import (
-    ClockReport,
-    GatewayAccess,
-    GroupReport,
-    LineReportKind,
-    ModeSyncMessage,
-    NetworkLock,
-    OutdoorTemperature,
-    SetpointApplication,
-    SetpointAssignment,
-    WarmWeatherShutdown,
-    ZoneSyncAdjustment,
-    ZoneSyncReport,
-    ZoneTargetMode,
-)
-from ._native_payloads.plant import (
-    BoilerChillerOutput,
-    HeatPumpOutput,
-    MixingPresent,
-    MixingReport,
-    MixingUpdate,
-    ModulatingSignal,
-    Modulation,
-    PlantEnable,
-    PlantKind,
-    PlantOutput,
-    PumpElectricOutput,
-    StageBits,
-    StageCounts,
-)
-from ._native_payloads.products import NativeProduct
-from ._native_payloads.queries import (
-    NativeStatusQuery,
-    SnowmeltKey,
-    SnowmeltRole,
-    StatusRequest,
-)
-from ._native_payloads.scenes import NativeScene, SceneReport, SceneResponse
-from ._native_payloads.schedules import (
-    DailyEvents,
-    LocalScheduleOverride,
-    ScheduleBinding,
-    ScheduleCycle,
-    ScheduleEvent,
-    ScheduleProfile,
-    ScheduleStatus,
-)
-from ._native_payloads.sensors import (
-    RoomTemperatures,
-    SensorInput,
-    SensorRole,
-    SensorSlot,
-    ThermostatSensors,
-)
-from ._native_payloads.setpoint import SetpointReadings, SetpointStatus, SetpointTargets
-from ._native_payloads.snowmelt import (
-    SnowmeltAddress,
-    SnowmeltApplication,
-    SnowmeltMessage,
-    SnowmeltOperatingState,
-    SnowmeltPair,
-    SnowmeltReport,
-    WaterDetection,
-)
-from ._native_payloads.thermostat import (
-    FanDuctStatus,
-    FanSetup,
-    HumiditySetup,
-    HumidityStatus,
-    SlabStatus,
-    TargetSlot,
-    TargetTable,
-    ThermostatTarget,
-)
-from ._native_payloads.water import (
-    BoilerMaximum,
-    DhwStatus,
-    GeneralDemand,
-    HeatSource,
-    LoopAssignment,
-    LoopKind,
-    LoopSetupSlot,
-    LoopStatus,
-    LoopTopology,
-    RelayHeartbeat,
-    StageCommand,
-    StageDemand,
-    StageSelection,
-    TankStatus,
-    WaterCycle,
-)
-from ._native_payloads.writes import NativeField, WritableBlock
 from ._wire import GatewayEndpoint
 from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
 from .bridge import BridgeClient, PanelState
@@ -208,6 +99,7 @@ from .models import (
 )
 from .native import (
     NATIVE_MESSAGE_NAMES,
+    BlockReportHeader,
     NativeAddress,
     NativeBlockQuery,
     NativeFrame,
@@ -235,6 +127,115 @@ from .native_line import (
 )
 from .native_monitor import NativeMonitor
 from .native_operating_policy import NativeOperatingPolicy, SetbackThresholds
+from .native_payloads import SnowmeltBlock
+from .native_payloads.catalog import FcMessage, SyncMode
+from .native_payloads.climate import (
+    AirGroupConfiguration,
+    AirReading,
+    AirStatus,
+    AirTarget,
+    CoolingSetup,
+    HeatingStageSetup,
+    HeatPumpSetup,
+    StageSetup,
+    ThermostatConfiguration,
+    ThermostatMode,
+)
+from .native_payloads.faults import NetworkFault, SensorCircuit
+from .native_payloads.io import IoEndpoint, IoReport, IoType, io_terminal
+from .native_payloads.layouts import FloorLimit, OperatingPolicyBlock, RoomLimit
+from .native_payloads.line import (
+    ClockReport,
+    GatewayAccess,
+    GroupReport,
+    LineReportKind,
+    ModeSyncMessage,
+    NetworkLock,
+    OutdoorTemperature,
+    SetpointApplication,
+    SetpointAssignment,
+    WarmWeatherShutdown,
+    ZoneSyncAdjustment,
+    ZoneSyncReport,
+    ZoneTargetMode,
+)
+from .native_payloads.plant import (
+    BoilerChillerOutput,
+    HeatPumpOutput,
+    MixingPresent,
+    MixingReport,
+    MixingUpdate,
+    ModulatingSignal,
+    Modulation,
+    PlantEnable,
+    PlantKind,
+    PlantOutput,
+    PumpElectricOutput,
+    StageBits,
+    StageCounts,
+)
+from .native_payloads.products import NativeProduct
+from .native_payloads.queries import (
+    NativeStatusQuery,
+    StatusRequest,
+)
+from .native_payloads.scenes import NativeScene, SceneReport, SceneResponse
+from .native_payloads.schedules import (
+    DailyEvents,
+    LocalScheduleOverride,
+    ScheduleBinding,
+    ScheduleCycle,
+    ScheduleEvent,
+    ScheduleProfile,
+    ScheduleStatus,
+)
+from .native_payloads.sensors import (
+    RoomTemperatures,
+    SensorInput,
+    SensorRole,
+    SensorSlot,
+    ThermostatSensors,
+)
+from .native_payloads.setpoint import SetpointReadings, SetpointStatus, SetpointTargets
+from .native_payloads.snowmelt import (
+    SnowmeltAddress,
+    SnowmeltApplication,
+    SnowmeltKey,
+    SnowmeltMessage,
+    SnowmeltOperatingState,
+    SnowmeltPair,
+    SnowmeltReport,
+    SnowmeltRole,
+    WaterDetection,
+)
+from .native_payloads.thermostat import (
+    FanDuctStatus,
+    FanSetup,
+    HumiditySetup,
+    HumidityStatus,
+    SlabStatus,
+    TargetSlot,
+    TargetTable,
+    ThermostatTarget,
+)
+from .native_payloads.water import (
+    BoilerMaximum,
+    DhwStatus,
+    GeneralDemand,
+    HeatSource,
+    LoopAssignment,
+    LoopKind,
+    LoopSetupSlot,
+    LoopStatus,
+    LoopTopology,
+    RelayHeartbeat,
+    StageCommand,
+    StageDemand,
+    StageSelection,
+    TankStatus,
+    WaterCycle,
+)
+from .native_payloads.writes import NativeField, WritableBlock
 from .native_peer_link import PeerBusErrors, PeerBusEvents, PeerLinkCounters
 from .native_plant import PlantEquipment, WaterSample
 from .native_plant_registers import (
@@ -482,6 +483,7 @@ __all__ = [
     "AvailableInfo",
     "AvailableRuntime",
     "BaseRawStream",
+    "BlockReportHeader",
     "BoilerChillerOutput",
     "BoilerMaximum",
     "BridgeCapabilities",

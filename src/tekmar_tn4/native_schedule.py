@@ -7,8 +7,11 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from ._native_payloads.layouts import MULTI_WEEK
-from ._native_payloads.schedules import (
+from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
+from .native import NativeBlockQuery, schedule_slot, schedule_time
+from .native_payloads.codec import integer_field, require_type
+from .native_payloads.layouts import MULTI_WEEK
+from .native_payloads.schedules import (
     DAY_NAMES,
     SETUP_BLOCK,
     SINGLE_WEEK,
@@ -18,9 +21,7 @@ from ._native_payloads.schedules import (
     ScheduleEvent,
     ScheduleProfile,
 )
-from ._native_payloads.writes import BlockPatch, NativeField
-from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
-from .native import NativeBlockQuery, require_enum, schedule_slot, schedule_time
+from .native_payloads.writes import BlockPatch, NativeField
 from .native_write import NativeWriteStatus
 
 if TYPE_CHECKING:
@@ -51,7 +52,7 @@ class ScheduleTarget:
 
     def __post_init__(self) -> None:
         self.address.request_mask()
-        require_enum(self.channel, ScheduleChannel)
+        require_type(self.channel, ScheduleChannel)
         if self.system is not None and (
             self.system not in _SYSTEMS or self.channel is not ScheduleChannel.HEAT
         ):
@@ -73,14 +74,9 @@ class ScheduleChange:
     at: time | None
 
     def __post_init__(self) -> None:
-        require_enum(self.event, ScheduleEvent)
-        require_enum(self.day, Day)
+        require_type(self.event, ScheduleEvent)
+        require_type(self.day, Day)
         schedule_slot(self.at)
-
-
-def _integer(fields: Mapping[str, object], key: str) -> int | None:
-    value = fields.get(key)
-    return value if isinstance(value, int) else None
 
 
 def _known[E: IntEnum](kind: type[E], raw: int | None) -> E | None:
@@ -152,10 +148,10 @@ def _from_setup(
     fields = setup.decoded
     binding: int | None
     if target.system is not None:
-        master = _integer(fields, "master_flag")
+        master = integer_field(fields, "master_flag")
         binding = target.system + 1 if master == 1 else 0 if master == 0 else None
     else:
-        binding = _integer(
+        binding = integer_field(
             fields,
             schedule_binding_field(target, profile, fields).label,
         )
@@ -164,8 +160,8 @@ def _from_setup(
         profile,
         setup,
         binding,
-        _integer(fields, "schedule_cycling_rate"),
-        _integer(fields, "num_daily_events"),
+        integer_field(fields, "schedule_cycling_rate"),
+        integer_field(fields, "num_daily_events"),
     )
 
 
@@ -193,7 +189,7 @@ class ScheduleRow:
 
     def time_on(self, day: Day) -> time | None:
         """Return a known enabled time; use days to distinguish raw unknowns."""
-        require_enum(day, Day)
+        require_type(day, Day)
         slot = self.days[day]
         return (
             schedule_time(slot) if slot is not None and slot <= _DISABLED_SLOT else None
@@ -225,7 +221,7 @@ def _row(
         except ValueError:
             pass  # Raw report remains available; do not label unresolved weekdays.
         else:
-            days = tuple(_integer(fields, DAY_NAMES[i] + "_raw") for i in order)
+            days = tuple(integer_field(fields, DAY_NAMES[i] + "_raw") for i in order)
     count = config.daily_events
     if count is None:
         msg = "cannot label an event without a daily event configuration"

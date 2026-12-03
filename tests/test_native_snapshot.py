@@ -16,7 +16,7 @@ from tekmar_tn4 import (
     read_native_devices,
     read_native_snapshot,
 )
-from tekmar_tn4._native_payloads import BLOCK_SELECTORS
+from tekmar_tn4.native_payloads import BLOCK_SELECTORS
 from tekmar_tn4.raw import RawDispatcher
 
 

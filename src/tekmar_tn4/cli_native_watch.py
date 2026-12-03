@@ -6,11 +6,11 @@ from dataclasses import asdict
 from functools import partial
 from typing import TYPE_CHECKING
 
-from ._native_payloads.io import IoEndpoint, io_terminal
 from .cli_schedule import schedule_fields
 from .cli_status import climate_fields, plant_register_fields, water_fields
 from .management import BridgeManagement
 from .native import NativeAddress
+from .native_payloads.io import IoEndpoint, io_terminal
 from .native_snow_control import SnowmeltGroupStatus, SnowmeltOperation
 from .native_state import NativePath
 from .native_watch import watch_native
@@ -19,11 +19,11 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Iterable
 
-    from ._native_payloads.line import LineReportKind
     from ._observation import ObservationStream
     from .native_calendar import NativeCalendar, ScheduleOverrideReport
     from .native_io import IoDirectory
     from .native_operating_policy import NativeOperatingPolicy
+    from .native_payloads.line import LineReportKind
     from .native_peer_link import PeerLinkCounters
     from .native_plant_registers import PlantRegisters
     from .native_routes import NativeDeviceRoutes

@@ -19,16 +19,6 @@ from ._bridge_diagnostics import (
     ErrorSource,
 )
 from ._firmware_info import FirmwareInfo, FirmwareTarget
-from ._native_payloads.line import (
-    CLOCK_REPORT,
-    GROUP_UPDATE,
-    NETWORK_INIT_REQUEST,
-    ZONE_ADJUSTMENT,
-)
-from ._native_payloads.scenes import SCENE_REPORT
-from ._native_payloads.service import service_frame_supported
-from ._native_payloads.water import StageCommand
-from ._native_payloads.writes import BlockPatch
 from ._normal_block import (
     BlockCollector,
     block_edit_terminal,
@@ -42,7 +32,18 @@ from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
 from .error_reports import ALL_SOURCES, ErrorReports, GatewayErrorCounter, source_mask
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
-from .native import NativeAddress, NativeTargets, require_enum
+from .native import NativeAddress, NativeTargets
+from .native_payloads.codec import require_type
+from .native_payloads.line import (
+    CLOCK_REPORT,
+    GROUP_UPDATE,
+    NETWORK_INIT_REQUEST,
+    ZONE_ADJUSTMENT,
+)
+from .native_payloads.scenes import SCENE_REPORT
+from .native_payloads.service import service_frame_supported
+from .native_payloads.water import StageCommand
+from .native_payloads.writes import BlockPatch
 from .native_schedule import edit_schedule_time
 from .native_schedule_setup import edit_schedule_setup
 from .native_setpoint import edit_setpoint_target
@@ -65,16 +66,16 @@ if TYPE_CHECKING:
     from struct import Struct
 
     from ._bridge_diagnostics import ErrorReason
-    from ._native_payloads.climate import ThermostatMode
-    from ._native_payloads.layouts import SnowmeltBlock
-    from ._native_payloads.queries import NativeStatusQuery
-    from ._native_payloads.schedules import ScheduleBinding
-    from ._native_payloads.snowmelt import SnowmeltApplication
-    from ._native_payloads.water import StageSelection
-    from ._native_payloads.writes import NativeField
     from .client import TekmarTn4Client
     from .native import NativeBlockQuery, NativeFrame, NativeMessage
     from .native_identity import NativeIdentity
+    from .native_payloads.climate import ThermostatMode
+    from .native_payloads.layouts import SnowmeltBlock
+    from .native_payloads.queries import NativeStatusQuery
+    from .native_payloads.schedules import ScheduleBinding
+    from .native_payloads.snowmelt import SnowmeltApplication
+    from .native_payloads.water import StageSelection
+    from .native_payloads.writes import NativeField
     from .native_schedule import ScheduleChange, ScheduleConfiguration, ScheduleTarget
     from .native_schedule_setup import ScheduleSetupChange, ScheduleSetupResult
     from .native_setpoint import SetpointTargetChange
@@ -915,7 +916,7 @@ class BridgeManagement(_Management):
         timeout: float = 15,
     ) -> TxResult | None:
         """Attempt one stage command. None is expiry without starting the send."""
-        require_enum(command, StageCommand)
+        require_type(command, StageCommand)
         if port not in TN4_PORTS or not selection.nodes_mask:
             msg = (
                 "a stage command requires a physical port and at least one target node"

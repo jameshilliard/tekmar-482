@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._native_payloads.codec import integer_field
-from ._native_payloads.layouts import LOCAL_SCHEDULE_OVERRIDE, MULTI_WEEK
-from ._native_payloads.schedules import (
+from .native_payloads.codec import integer_field
+from .native_payloads.layouts import LOCAL_SCHEDULE_OVERRIDE, MULTI_WEEK
+from .native_payloads.schedules import (
     DAY_NAMES,
     SETUP_BLOCK,
     SINGLE_WEEK,
@@ -22,9 +22,9 @@ from .native_schedule import (
 )
 
 if TYPE_CHECKING:
-    from ._native_payloads.schedules import ScheduleStatus
     from .native import NativeFrame
     from .native_identity import NativeIdentity
+    from .native_payloads.schedules import ScheduleStatus
     from .native_schedule import NativeWeeklySchedule, ScheduleKey
 
 _WEEKLY_ROWS = frozenset((*SINGLE_WEEK, *MULTI_WEEK))

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads.layouts import LinkCounterBlock
+from .native_payloads.layouts import LinkCounterBlock
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

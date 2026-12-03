@@ -4,11 +4,14 @@ import json
 import unittest
 from contextlib import redirect_stderr
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from tekmar_tn4 import (
     NullTransport,
     PacketTransport,
+    ProtocolError,
     TekmarTn4Client,
     TraceReplayTransport,
     TraceStep,
@@ -67,6 +70,38 @@ def client_factory(
 
 
 class CliTest(unittest.IsolatedAsyncioTestCase):
+    async def test_decode_capture_without_transport(self) -> None:
+        frame = bytes.fromhex("ca0c010003190000007d71234205820335")
+        invalid = bytes.fromhex("ca0b01040200000000020900ab804835")
+        result = bytes.fromhex("ca03010200000635")
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.tpck"
+            args = build_parser().parse_args(["decode-capture", "--json", str(path)])
+            path.write_bytes(frame + invalid + result)
+            output = StringIO()
+            assert await run(args, stdout=output) == 0
+            report, fault, tx = map(json.loads, output.getvalue().splitlines())
+            assert (report["name"], report["id"], report["port"]) == (
+                "NetworkError",
+                0x3D7,
+                3,
+            )
+            assert report["fields"]["code"] == 5
+            assert (fault["bit_count"], fault["bits"]) == (9, "ab80")
+            assert tx["port"] == 0 and tx["tx_result"]
+            for corrupt in (
+                frame[:-1],
+                frame[:-2] + b"\xff\x35",
+                frame[:1] + b"\x0b" + frame[2:],
+                frame[:3] + b"\x2f" + frame[3:],
+                bytes.fromhex("ca0b01040200000000020900ab814935"),
+                bytes.fromhex("ca0b010003190000007d712342058035"),
+                bytes.fromhex("ca020180008335"),
+            ):
+                path.write_bytes(corrupt)
+                with self.assertRaises((ProtocolError, ValueError)):
+                    await run(args, stdout=StringIO())
+
     async def test_write_fields_catalog_requires_no_gateway(self) -> None:
         parser = build_parser()
         stdout = StringIO()

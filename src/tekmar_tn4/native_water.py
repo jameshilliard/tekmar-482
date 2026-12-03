@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 
 from ._capture import GatewayTraceGap
 from ._configuration_watch import ConfigurationReader
-from ._native_payloads.queries import NativeStatusQuery, StatusRequest
-from ._native_payloads.water import MASTER_PRESENT, SETUP_SLOTS
 from ._observation import DeferredReadError, ExpiredReadError, observation
 from ._water_monitor import WaterMonitor, WaterSource
 from .constants import TN4_PORTS
 from .native import NativeAddress, NativeFrame
+from .native_payloads.queries import NativeStatusQuery, StatusRequest
+from .native_payloads.water import MASTER_PRESENT, SETUP_SLOTS
 from .native_plant import WaterSample
 from .native_plant_registers import has_plant_registers
 from .native_state import BLOCK_REPORT, TAKING_ADDRESS, NativePath, NativeState

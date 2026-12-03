@@ -6,18 +6,18 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._native_payloads.layouts import MULTI_WEEK
-from ._native_payloads.schedules import SETUP_BLOCK
 from ._observation import OrderedNormalReads
 from .native import NativeBlockQuery, NativeFrame
+from .native_payloads.layouts import MULTI_WEEK
+from .native_payloads.schedules import SETUP_BLOCK
 from .native_state import BLOCK_REPORT, TAKING_ADDRESS, NativePath
 from .raw import CaptureGap
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from ._native_payloads.schedules import ScheduleStatus
     from .native import BlockKey, NativeAddress
+    from .native_payloads.schedules import ScheduleStatus
     from .native_state import NativeClimate, NativeState
     from .raw import CaptureRecord, NativeBlockBatch, NativeReader
 

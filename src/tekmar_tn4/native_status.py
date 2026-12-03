@@ -5,17 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._native_payloads import SnowmeltBlock
-from ._native_payloads.queries import NativeStatusQuery, SnowmeltRole, StatusRequest
 from .constants import DEFAULT_BLOCK_TIMEOUT
 from .exceptions import TekmarError
 from .native import NativeBlockQuery
+from .native_payloads import SnowmeltBlock
+from .native_payloads.queries import NativeStatusQuery, StatusRequest
+from .native_payloads.snowmelt import SnowmeltRole
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from ._native_payloads.snowmelt import SnowmeltPair
     from .native import NativeAddress, NativeFrame
+    from .native_payloads.snowmelt import SnowmeltPair
     from .raw import NativeReader, TxResult
 
 

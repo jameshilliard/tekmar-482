@@ -5,15 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads.codec import integer_field
-from ._native_payloads.layouts import (
+from .native_payloads.codec import integer_field
+from .native_payloads.layouts import (
     FILTER_DATA,
     FIXED_BLOCKS,
     RELAY_RUNTIME_BLOCKS,
     RELAY_STATUS,
     TERMINAL_RUNTIME_BLOCKS,
 )
-from ._native_payloads.writes import WritableBlock
+from .native_payloads.writes import WritableBlock
 from .native_targets import OutputSample
 
 if TYPE_CHECKING:

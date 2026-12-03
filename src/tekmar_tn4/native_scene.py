@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads.scenes import NativeScene, SceneResponse
-from ._native_payloads.writes import NativeField, WritableBlock
-from .native import NativeBlockQuery, require_enum
+from .native import NativeBlockQuery
 from .native_line import BroadcastIssue, BroadcastResult, LineBroadcast
+from .native_payloads.codec import require_type
+from .native_payloads.scenes import NativeScene, SceneResponse
+from .native_payloads.writes import NativeField, WritableBlock
 
 if TYPE_CHECKING:
     from .management import BridgeManagement
@@ -126,8 +127,8 @@ def scene_response_fields(
     scene: NativeScene,
     response: SceneResponse,
 ) -> dict[NativeField, int]:
-    require_enum(scene, NativeScene)
-    require_enum(response, SceneResponse)
+    require_type(scene, NativeScene)
+    require_type(response, SceneResponse)
     if (field := scene.response_field) is None:
         msg = f"scene {scene.value} has a fixed response"
         raise ValueError(msg)

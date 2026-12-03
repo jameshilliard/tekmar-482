@@ -6,9 +6,12 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._native_payloads.sensors import SETUP as SENSOR_SETUP
-from ._native_payloads.sensors import SensorSlot, ThermostatSensors
-from ._native_payloads.thermostat import (
+from .native import NativeBlockQuery
+from .native_identity import NativeIdentity
+from .native_payloads.codec import require_type
+from .native_payloads.sensors import SETUP as SENSOR_SETUP
+from .native_payloads.sensors import SensorSlot, ThermostatSensors
+from .native_payloads.thermostat import (
     FAN_SETUP,
     HUMIDITY_SETUP,
     FanSetup,
@@ -17,16 +20,14 @@ from ._native_payloads.thermostat import (
     TargetTable,
     ThermostatTarget,
 )
-from ._native_payloads.writes import BlockPatch, NativeField
-from .native import NativeBlockQuery, require_enum
-from .native_identity import NativeIdentity
+from .native_payloads.writes import BlockPatch, NativeField
 from .native_targets import floor_configured
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ._native_payloads.products import NativeProduct
     from .native import NativeAddress
+    from .native_payloads.products import NativeProduct
     from .native_write import NativeBlockEditor, NativeWriteResult
 
 _UNAVAILABLE = 0xFF
@@ -41,8 +42,8 @@ class ThermostatTargetChange:
     value: float
 
     def __post_init__(self) -> None:
-        require_enum(self.target, ThermostatTarget)
-        require_enum(self.slot, TargetSlot)
+        require_type(self.target, ThermostatTarget)
+        require_type(self.slot, TargetSlot)
         if isinstance(self.value, bool) or not math.isfinite(self.value):
             msg = "expected a finite thermostat adjustment"
             raise ValueError(msg)

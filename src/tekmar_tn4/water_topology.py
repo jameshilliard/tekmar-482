@@ -6,8 +6,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._native_payloads.water import LoopAssignment
 from .constants import TN4_PORTS
+from .native_payloads.water import LoopAssignment
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

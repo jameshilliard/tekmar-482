@@ -1,11 +1,15 @@
 """Native I/O services from the 483 SW 11 registry and IoChannel model."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import TYPE_CHECKING
 
-from .codec import Fields, Reader
+if TYPE_CHECKING:
+    from .codec import Fields, Reader
 
-IO_CHANGE, IO_REPLY, IO_REQUEST, IO_DISCOVERY, IO_DISCOVER = range(0x1f2, 0x1f7)
+IO_CHANGE, IO_REPLY, IO_REQUEST, IO_DISCOVERY, IO_DISCOVER = range(0x1F2, 0x1F7)
 
 
 class IoType(IntEnum):
@@ -27,18 +31,32 @@ class IoType(IntEnum):
 @dataclass(frozen=True, order=True, slots=True)
 class IoEndpoint:
     """Two payload octets, not a native frame's six-bit header node."""
+
     subnet: int
     node: int
 
     def __post_init__(self) -> None:
         if not (0 <= self.subnet <= 255 and 0 <= self.node <= 255):
-            raise ValueError("I/O endpoint must be two unsigned octets")
+            msg = "I/O endpoint must be two unsigned octets"
+            raise ValueError(msg)
 
 
 _TERMINALS = {
     "553": ("W1", "Acc", "Y", "G/O", "S1", "S2"),
     "557": ("Acc", "W2", "W1", "S1", "S2", "S3", "Y2", "Y1", "G1", "OB"),
-    "654": ("Ht", "Mod", "Mod", "Mod", "Alrt/Sys", "Red", "Sup", "Out/Bret", "Yel", "Brn Slab", "Blu"),
+    "654": (
+        "Ht",
+        "Mod",
+        "Mod",
+        "Mod",
+        "Alrt/Sys",
+        "Red",
+        "Sup",
+        "Out/Bret",
+        "Yel",
+        "Brn Slab",
+        "Blu",
+    ),
 }
 
 
@@ -58,12 +76,12 @@ class IoReport:
     label: bytes | None = None
 
     @classmethod
-    def read_value(cls, r: Reader) -> "IoReport":
+    def read_value(cls, r: Reader) -> IoReport:
         endpoint = IoEndpoint(*r.take(2))
         return cls(endpoint, r.byte(), r.byte(), r.word())
 
     @classmethod
-    def read_discovery(cls, r: Reader) -> "IoReport":
+    def read_discovery(cls, r: Reader) -> IoReport:
         endpoint = IoEndpoint(*r.take(2))
         channel, count = r.take(2)
         label = r.take(6)
@@ -95,13 +113,21 @@ class IoReport:
 
     @property
     def percent(self) -> int | None:
-        if self.kind in (IoType.HUMIDITY, IoType.VARIABLE_SPEED_PUMP, IoType.PWM_CYCLE) and self.value <= 100:
+        if (
+            self.kind in (IoType.HUMIDITY, IoType.VARIABLE_SPEED_PUMP, IoType.PWM_CYCLE)
+            and self.value <= 100
+        ):
             return self.value
         return None
 
     def fields(self) -> Fields:
-        fields: Fields = {"subnet_id": self.endpoint.subnet, "node_id": self.endpoint.node,
-                          "channel_id": self.channel, "type_id": self.type_id, "io_value": self.value}
+        fields: Fields = {
+            "subnet_id": self.endpoint.subnet,
+            "node_id": self.endpoint.node,
+            "channel_id": self.channel,
+            "type_id": self.type_id,
+            "io_value": self.value,
+        }
         if self.count is not None and self.label is not None:
             fields.update(channel_count=self.count, label_hex=self.label.hex())
             if (label := self.label_text) is not None:

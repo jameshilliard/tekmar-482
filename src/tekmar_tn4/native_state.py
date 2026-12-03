@@ -6,29 +6,6 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from ._native_payloads import BLOCK_SELECTORS
-from ._native_payloads.climate import (
-    AIR_GROUP_CONFIG,
-    AIR_MASTER,
-    AIR_MEMBER,
-    HEATING_SETUP,
-    MODE_BLOCKS,
-    AirGroupTargets,
-    AirStatus,
-    AirTarget,
-    ThermostatConfiguration,
-)
-from ._native_payloads.codec import Reader, ShortPayload
-from ._native_payloads.io import IoEndpoint
-from ._native_payloads.layouts import MULTI_WEEK, OperatingPolicyBlock
-from ._native_payloads.line import GroupReport, LineReportKind
-from ._native_payloads.queries import StatusRequest
-from ._native_payloads.schedules import SCHEDULE_STATUS
-from ._native_payloads.sensors import SENSOR_BLOCKS, ThermostatSensors
-from ._native_payloads.setpoint import SETPOINT_STATUS
-from ._native_payloads.snowmelt import SNOW_REPORT
-from ._native_payloads.thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS
-from ._native_payloads.water import MASTER_PRESENT
 from ._water_monitor import WaterMonitor
 from .constants import TN4_PORTS
 from .native import BlockKey, NativeAddress, NativeFrame
@@ -41,6 +18,29 @@ from .native_calendar import (
 from .native_identity import NativeIdentity
 from .native_io import IoBook, IoDirectory, IoDirectoryRead
 from .native_operating_policy import NativeOperatingPolicy
+from .native_payloads import BLOCK_SELECTORS
+from .native_payloads.climate import (
+    AIR_GROUP_CONFIG,
+    AIR_MASTER,
+    AIR_MEMBER,
+    HEATING_SETUP,
+    MODE_BLOCKS,
+    AirGroupTargets,
+    AirStatus,
+    AirTarget,
+    ThermostatConfiguration,
+)
+from .native_payloads.codec import Reader, ShortPayloadError
+from .native_payloads.io import IoEndpoint
+from .native_payloads.layouts import MULTI_WEEK, OperatingPolicyBlock
+from .native_payloads.line import GroupReport, LineReportKind
+from .native_payloads.queries import StatusRequest
+from .native_payloads.schedules import SCHEDULE_STATUS
+from .native_payloads.sensors import SENSOR_BLOCKS, ThermostatSensors
+from .native_payloads.setpoint import SETPOINT_STATUS
+from .native_payloads.snowmelt import SNOW_REPORT
+from .native_payloads.thermostat import FAN_STATUS, HUMIDITY_STATUS, SLAB_STATUS
+from .native_payloads.water import MASTER_PRESENT
 from .native_peer_link import PeerLinkCounters
 from .native_plant_registers import (
     PLANT_REGISTERS,
@@ -60,10 +60,10 @@ from .water_topology import water_systems
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from ._native_payloads.climate import AirGroupConfiguration, AirReading
-    from ._native_payloads.faults import NetworkFault
-    from ._native_payloads.line import LineValue
     from ._water_monitor import WaterSource
+    from .native_payloads.climate import AirGroupConfiguration, AirReading
+    from .native_payloads.faults import NetworkFault
+    from .native_payloads.line import LineValue
     from .native_routes import NativeDeviceRoutes
     from .native_schedule import NativeWeeklySchedule
     from .native_snowmelt import SnowmeltChannel
@@ -74,7 +74,6 @@ if TYPE_CHECKING:
 BLOCK_REPORT = 0x2E7
 BLOCK_UPDATE = 0x2DF
 TAKING_ADDRESS = 0x3E7
-_BLOCK_HEADER = 3
 _UPDATE_HEADER = 4
 _OLD_ADDRESS = 2
 _FAULT_WORD_BYTES = 2
@@ -643,18 +642,15 @@ class NativeState:
         return changed
 
     def _block(self, path: NativePath, frame: NativeFrame) -> bool:
-        data = frame.message.payload
-        if len(data) < _BLOCK_HEADER:
+        message = frame.message
+        data = message.payload
+        report = message.block_report
+        if report is None or not report.identifiable:
             return False
-        block = int.from_bytes(data[:2], "little")
+        block = report.block_id
         fields = frame.decoded
         if "truncated" in fields or fields.get("block_layout") == "ambiguous":
             return False
-        selector = None
-        if spec := BLOCK_SELECTORS.get(block):
-            if not data[2] & 1 or len(data) <= _BLOCK_HEADER:
-                return False
-            selector = data[_BLOCK_HEADER] & spec[1]
         peer = self._peers[path]
         if not block:
             old = peer.identity
@@ -669,7 +665,7 @@ class NativeState:
             elif old is not None:
                 self._reidentify.add(path)
             peer.identity = identity
-        key = (block, selector)
+        key = report.key
         if block in SETPOINT_BLOCKS:
             return peer.setpoint.report(block, frame)
         if block in SCHEDULE_BLOCKS:
@@ -720,7 +716,7 @@ class NativeState:
             return (target,) if peer.blocks.pop((block, None), None) is not None else ()
         if block in PLANT_REGISTERS:
             spec = BLOCK_SELECTORS.get(block)
-            selector = data[_UPDATE_HEADER] & spec[1] if spec else None
+            selector = data[_UPDATE_HEADER] & spec.mask if spec else None
             peer.plant.invalidate((block, selector))
             peer.blocks.pop((block, selector), None)
             return (target,)
@@ -734,7 +730,7 @@ class NativeState:
             peer.outputs.update(block, peer.blocks)
             return (target,)
         selector = (
-            (data[_UPDATE_HEADER] & BLOCK_SELECTORS[block][1])
+            (data[_UPDATE_HEADER] & BLOCK_SELECTORS[block].mask)
             if block in MULTI_WEEK
             else None
         )
@@ -901,7 +897,7 @@ class NativeState:
                 Reader(record.message.payload),
                 master=record.message_id == AIR_MASTER,
             )
-        except ShortPayload:
+        except ShortPayloadError:
             return ()
         target = self._air_groups.observe(air, path)
         # Unselected masters still supply the group code, not a public peer.

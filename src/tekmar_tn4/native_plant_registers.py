@@ -6,17 +6,16 @@ from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING
 
-from ._native_payloads.products import (
+from .native_payloads.codec import integer_field
+from .native_payloads.products import (
     AVAILABILITY_FIELDS,
     INSTANCE_AVAILABILITY,
     block_selectors,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from ._native_payloads.products import NativeProduct
     from .native import BlockKey, NativeFrame
+    from .native_payloads.products import NativeProduct
 
 _PUMP_SETUP = 0x41
 _BOILER_ENERGY = 0x4B
@@ -70,11 +69,6 @@ class RuntimeRegister(IntEnum):
     @property
     def hours_field(self) -> str:
         return self.name.lower() + "_hours"
-
-
-def _integer(fields: Mapping[str, object], name: str) -> int | None:
-    v = fields.get(name)
-    return v if isinstance(v, int) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +125,7 @@ class PlantRegisters:
             and self.product.model == "402"
             and (r := self.report(_BOILER_ENERGY))
         ):
-            return _integer(r.frame.decoded, "energy_usage_raw")
+            return integer_field(r.frame.decoded, "energy_usage_raw")
         return None
 
     @property
@@ -142,7 +136,7 @@ class PlantRegisters:
             and self.product.model == "402"
             and (r := self.report(_ENERGY_SAVINGS))
         ):
-            return _integer(r.frame.decoded, "energy_savings_time")
+            return integer_field(r.frame.decoded, "energy_savings_time")
         return None
 
     @property
@@ -150,8 +144,8 @@ class PlantRegisters:
         return tuple(
             EquipmentAvailability(
                 bank,
-                _integer(fields, "available_" + bank.value),
-                _integer(fields, "enabled_" + bank.value),
+                integer_field(fields, "available_" + bank.value),
+                integer_field(fields, "enabled_" + bank.value),
             )
             for report in self.reports
             if report.block in _BANKS
@@ -165,7 +159,7 @@ class PlantRegisters:
             EquipmentRuntime(
                 kind,
                 r.selector,
-                _integer(r.frame.decoded, kind.hours_field),
+                integer_field(r.frame.decoded, kind.hours_field),
             )
             for r in self.reports
             if r.selector is not None and r.block in RuntimeRegister
@@ -220,8 +214,8 @@ class PlantRegisterBook:
             name = AVAILABILITY_FIELDS[block]
             self._selection_changed(
                 block,
-                _integer(old.frame.decoded, name) if old else None,
-                _integer(frame.decoded, name),
+                integer_field(old.frame.decoded, name) if old else None,
+                integer_field(frame.decoded, name),
             )
         self.reports[key] = sample = PlantRegisterReport(
             block,
@@ -236,7 +230,7 @@ class PlantRegisterBook:
             block: value
             for block, name in AVAILABILITY_FIELDS.items()
             if (r := self.reports.get((block, None)))
-            and (value := _integer(r.frame.decoded, name)) is not None
+            and (value := integer_field(r.frame.decoded, name)) is not None
         }
 
     def missing(

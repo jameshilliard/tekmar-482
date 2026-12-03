@@ -1,9 +1,13 @@
 """Native 3D7 fault words shared by Raw reports and addressless tHA NetworkError."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
-from .codec import Fields, Reader
+if TYPE_CHECKING:
+    from .codec import Fields, Reader
 
 NETWORK_ERROR = 0x3D7
 
@@ -62,16 +66,39 @@ ERROR_DESCRIPTIONS: dict[int, str] = {
 
 # Descriptor tables are local to each code, not interchangeable sensor IDs.
 _DETAILS = {
-    0x01: ("adjust menu", "monitor menu", "schedule menu", "miscellaneous menu",
-           "control-variable read", "EEPROM update", "time menu", "test menu", "scene menu"),
+    0x01: (
+        "adjust menu",
+        "monitor menu",
+        "schedule menu",
+        "miscellaneous menu",
+        "control-variable read",
+        "EEPROM update",
+        "time menu",
+        "test menu",
+        "scene menu",
+    ),
     0x02: ("enclosure overheated", "internal sensor open", "internal sensor shorted"),
-    0x05: ("module on an unsupported bus", "required module missing", "module no longer present",
-           "module not responding", "multiple modules on one bus", "module internal fault"),
-    0x09: ("all thermostat sensors disabled", "bus/return sensor conflict", "stager setting conflict",
-           "unexpected reset control", "DHW tank sensor and demand both selected",
-           "heat/cool actuator already assigned", "configured bus energy source changed",
-           "required duct sensor missing", "duplicate snowmelt zone", "duplicate snow/ice sensor",
-           "no relay configured for heating"),
+    0x05: (
+        "module on an unsupported bus",
+        "required module missing",
+        "module no longer present",
+        "module not responding",
+        "multiple modules on one bus",
+        "module internal fault",
+    ),
+    0x09: (
+        "all thermostat sensors disabled",
+        "bus/return sensor conflict",
+        "stager setting conflict",
+        "unexpected reset control",
+        "DHW tank sensor and demand both selected",
+        "heat/cool actuator already assigned",
+        "configured bus energy source changed",
+        "required duct sensor missing",
+        "duplicate snowmelt zone",
+        "duplicate snow/ice sensor",
+        "no relay configured for heating",
+    ),
 }
 
 
@@ -87,20 +114,21 @@ class NetworkFault:
     raw: int
 
     def __post_init__(self) -> None:
-        if not 0 <= self.raw <= 0xffff:
-            raise ValueError("a network fault must be a u16")
+        if not 0 <= self.raw <= 0xFFFF:
+            msg = "a network fault must be a u16"
+            raise ValueError(msg)
 
     @classmethod
-    def read(cls, reader: Reader) -> "NetworkFault":
+    def read(cls, reader: Reader) -> NetworkFault:
         return cls(reader.word())
 
     @property
     def code(self) -> int:
-        return self.raw & 0xff
+        return self.raw & 0xFF
 
     @property
     def instance(self) -> int:
-        return (self.raw >> 8) & 0x3f
+        return (self.raw >> 8) & 0x3F
 
     @property
     def priority(self) -> int:
@@ -116,7 +144,9 @@ class NetworkFault:
 
     @property
     def circuit(self) -> SensorCircuit | None:
-        if 0x80 <= self.code <= 0x92 or self.code in (0x93, 0x94) and self.instance & 0x0f == 0:
+        if 0x80 <= self.code <= 0x92 or (
+            self.code in (0x93, 0x94) and self.instance & 0x0F == 0
+        ):
             return SensorCircuit.OPEN if self.instance & 0x20 else SensorCircuit.SHORT
         return None
 
@@ -127,35 +157,50 @@ class NetworkFault:
             items = _DETAILS[code]
             return items[descriptor] if descriptor < len(items) else None
         if code == 0x03:
-            return "duplicate reset controls" if descriptor == 0x1f else f"duplicate thermostat address {descriptor}"
+            return (
+                "duplicate reset controls"
+                if descriptor == 0x1F
+                else f"duplicate thermostat address {descriptor}"
+            )
         if code == 0x04:
-            return f"missing device {descriptor & 0x1f}"
+            return f"missing device {descriptor & 0x1F}"
         if code in (0x07, 0x08):
             role = "schedule" if code == 0x07 else "cool group"
             state = "duplicate" if descriptor & 0x20 else "missing"
-            return f"{state} master for {role} {descriptor & 0x1f}"
-        if code == 0x0a:
+            return f"{state} master for {role} {descriptor & 0x1F}"
+        if code == 0x0A:
             return f"alert input {descriptor}"
-        if code == 0x0b and descriptor:
+        if code == 0x0B and descriptor:
             # SW 11 displays the first asserted pump bit, numbered from one.
             return f"no flow proof for pump {(descriptor & -descriptor).bit_length()}"
         if 0x81 <= code <= 0x82:
-            index = descriptor & 0x0f
+            index = descriptor & 0x0F
             systems = ("boiler", "chiller", "heating duct", "cooling duct")
             return systems[index] if index < len(systems) else None
-        if 0x83 <= code <= 0x8a:
-            return f"plant device {(descriptor & 0x0f) + 1}"
-        if code in (0x90, 0x92) and descriptor & 0x0f:
-            return f"cool group {descriptor & 0x0f}"
+        if 0x83 <= code <= 0x8A:
+            return f"plant device {(descriptor & 0x0F) + 1}"
+        if code in (0x90, 0x92) and descriptor & 0x0F:
+            return f"cool group {descriptor & 0x0F}"
         if 0x95 <= code <= 0x99:
-            subject = ("heat pump", "edge sensor", "centre sensor", "water sensor", "remote sensor")[code - 0x95]
-            index = descriptor & (0x1f if code == 0x99 else 0x0f)
+            subject = (
+                "heat pump",
+                "edge sensor",
+                "centre sensor",
+                "water sensor",
+                "remote sensor",
+            )[code - 0x95]
+            index = descriptor & (0x1F if code == 0x99 else 0x0F)
             return f"{subject} {index + 1}" if index else subject
         return None
 
     def fields(self) -> Fields:
-        result: Fields = {"code": self.code, "instance": self.instance, "priority": self.priority,
-                          "description": self.description, "is_clear": int(self.is_clear)}
+        result: Fields = {
+            "code": self.code,
+            "instance": self.instance,
+            "priority": self.priority,
+            "description": self.description,
+            "is_clear": int(self.is_clear),
+        }
         if self.circuit is not None:
             result["circuit"] = self.circuit.value
         if self.detail is not None:

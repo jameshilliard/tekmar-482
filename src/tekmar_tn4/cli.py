@@ -10,19 +10,13 @@ from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from functools import partial
+from io import DEFAULT_BUFFER_SIZE
 from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 from ._capture import GatewayTraceGap
 from ._firmware_info import TARGETS_BY_NAME
-from ._native_payloads.climate import REMOTE_MODES, ThermostatMode
-from ._native_payloads.io import IoEndpoint
-from ._native_payloads.line import GROUP_IDS, SetpointApplication
-from ._native_payloads.queries import StatusRequest
-from ._native_payloads.scenes import NativeScene, SceneResponse
-from ._native_payloads.thermostat import TargetSlot, ThermostatTarget
-from ._native_payloads.writes import NativeField, WritableBlock
 from ._wire import GatewayEndpoint
 from .bridge import BridgeClient
 from .cli_errors import add_errors_command, run_errors
@@ -81,6 +75,13 @@ from .management import BridgeManagement
 from .native import NativeAddress, NativeBlockQuery, NativeFrame, NativeTargets, RxFlag
 from .native_discovery import NativeDevice, discover_native
 from .native_io import IoDirectory
+from .native_payloads.climate import REMOTE_MODES, ThermostatMode
+from .native_payloads.io import IoEndpoint
+from .native_payloads.line import GROUP_IDS, SetpointApplication
+from .native_payloads.queries import StatusRequest
+from .native_payloads.scenes import NativeScene, SceneResponse
+from .native_payloads.thermostat import TargetSlot, ThermostatTarget
+from .native_payloads.writes import NativeField, WritableBlock
 from .native_scene import scene_response_fields
 from .native_schedule import read_weekly_schedule
 from .native_schedule_setup import ScheduleSetupResult
@@ -93,7 +94,16 @@ from .native_target_edit import ThermostatTargetChange
 from .native_water import read_water
 from .native_write import NativeWriteStatus
 from .normal_trace import NormalNativeSession, NormalPeerCapture
-from .raw import CaptureGap, InvalidCapture, PortError, TxStatus
+from .packet import TYPE_TN4
+from .raw import (
+    CaptureGap,
+    InvalidCapture,
+    PortError,
+    TxResult,
+    TxStatus,
+    decode_raw_packet,
+)
+from .tpck import TpckParser
 from .trpc import (
     ResponseMatch,
     TrpcCommand,
@@ -156,6 +166,16 @@ def build_parser() -> argparse.ArgumentParser:
         description="Inspect and communicate with a tekmar tN4 gateway.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+    replay = subparsers.add_parser(
+        "decode-capture",
+        help="decode an offline gateway-to-host Raw TPCK capture",
+    )
+    replay.add_argument("capture", type=Path)
+    replay.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON object per record",
+    )
     parser.add_argument(
         "--vendor",
         action="store_true",
@@ -710,6 +730,14 @@ async def run(
     stdout: TextIO = sys.stdout,
 ) -> int:
     """Run an already-parsed command."""
+    if args.command == "decode-capture":
+        await asyncio.to_thread(
+            _decode_capture,
+            args.capture,
+            stdout,
+            as_json=args.json,
+        )
+        return 0
     if args.command == "write-fields":
         if args.vendor:
             msg = "this operation is not available with --vendor"
@@ -1520,11 +1548,33 @@ def _capture_gap_fields(gap: CaptureGap) -> dict[str, object]:
     return {"host_records_dropped": gap.dropped}
 
 
-def _capture_fields(frame: CaptureRecord) -> dict[str, object]:
+def _decode_capture(path: Path, stdout: TextIO, *, as_json: bool) -> None:
+    parser = TpckParser(strict_checksum=True, strict_framing=True, literal_header=True)
+    with path.open("rb") as source:
+        while chunk := source.read(DEFAULT_BUFFER_SIZE):
+            for packet in parser.feed_many(chunk):
+                if packet.type == TYPE_TN4:
+                    frame = decode_raw_packet(packet)
+                    fields = _capture_fields(frame)
+                    if isinstance(frame, NativeFrame):
+                        fields["name"] = frame.message.name
+                    stdout.write(
+                        (json.dumps(fields) if as_json else str(fields)) + "\n",
+                    )
+    parser.finish()
+
+
+def _capture_fields(frame: CaptureRecord | TxResult) -> dict[str, object]:
     if isinstance(frame, CaptureGap):
         return _capture_gap_fields(frame)
     if isinstance(frame, PortError):
         return {"port": frame.port, "port_error": frame.reason}
+    if isinstance(frame, TxResult):
+        return {
+            "port": frame.port,
+            "tx_result": frame.status.name,
+            "reason": frame.reason,
+        }
     if isinstance(frame, InvalidCapture):
         return {
             "invalid": frame.reason,

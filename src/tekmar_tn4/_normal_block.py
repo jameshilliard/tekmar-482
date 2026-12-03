@@ -7,10 +7,10 @@ from enum import IntEnum
 from struct import Struct
 from typing import TYPE_CHECKING
 
-from ._native_payloads import BLOCK_SELECTORS
 from .constants import TN4_PORTS
 from .exceptions import ProtocolError
 from .native import NativeFrame
+from .native_payloads import BLOCK_SELECTORS
 from .native_write import BlockDelivery, NativeWriteStatus
 from .raw import FailureReason, NativeBlockBatch, RejectReason, TxResult, TxStatus
 
@@ -83,7 +83,7 @@ def _key(port: int, query: NativeBlockQuery, *, edit: bool) -> bytes:
         query.target.subnet,
         nodes.bit_length() if edit else nodes,
         query.block_id,
-        selector[1] if selector else 0,
+        selector.mask if selector else 0,
         query.selector or 0,
     )
 

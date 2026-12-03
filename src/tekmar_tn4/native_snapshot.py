@@ -7,14 +7,14 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING
 
-from ._native_payloads import SnowmeltBlock
-from ._native_payloads.io import IoEndpoint
-from ._native_payloads.products import AVAILABILITY_FIELDS, block_selectors
-from ._native_payloads.queries import NativeStatusQuery, StatusRequest
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
 from .native import NativeAddress, NativeBlockQuery, NativeTargets
 from .native_discovery import NativeInventory
 from .native_io import local_io_endpoint, recover_io_directory
+from .native_payloads import SnowmeltBlock
+from .native_payloads.io import IoEndpoint
+from .native_payloads.products import AVAILABILITY_FIELDS, block_selectors
+from .native_payloads.queries import NativeStatusQuery, StatusRequest
 from .native_schedule import ScheduleDirectory
 from .native_sensors import ThermostatSensorMonitor
 from .native_state import NativePath, NativeState
@@ -23,11 +23,11 @@ from .raw import RejectReason, TxStatus
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterable
 
-    from ._native_payloads.products import NativeProduct
     from .native_discovery import NativeDevice
     from .native_identity import NativeIdentity
     from .native_io import IoDirectory, IoDirectoryRead
     from .native_operating_policy import NativeOperatingPolicy
+    from .native_payloads.products import NativeProduct
     from .native_peer_link import PeerLinkCounters
     from .native_plant_registers import PlantRegisters
     from .native_sensors import SensorObservation

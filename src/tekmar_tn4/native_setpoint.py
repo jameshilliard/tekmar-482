@@ -7,18 +7,18 @@ from enum import Enum
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from ._native_payloads.codec import fahrenheit
-from ._native_payloads.line import SetpointApplication, SetpointAssignment
-from ._native_payloads.setpoint import (
+from .native import NativeBlockQuery
+from .native_identity import NativeIdentity
+from .native_payloads.codec import fahrenheit, require_type
+from .native_payloads.line import SetpointApplication, SetpointAssignment
+from .native_payloads.setpoint import (
     APPLICATION_SETUP,
     OPERATION_SETUP,
     OVERRIDE_TIME,
     TARGET_BLOCKS,
     SetpointTargets,
 )
-from ._native_payloads.writes import BlockPatch, NativeField
-from .native import NativeBlockQuery, require_enum
-from .native_identity import NativeIdentity
+from .native_payloads.writes import BlockPatch, NativeField
 from .units import (
     celsius_to_degh,
     degh_to_celsius,
@@ -27,9 +27,9 @@ from .units import (
 )
 
 if TYPE_CHECKING:
-    from ._native_payloads.products import NativeProduct
-    from ._native_payloads.setpoint import SetpointReadings, SetpointStatus
     from .native import BlockKey, NativeAddress, NativeFrame, NativeMessage
+    from .native_payloads.products import NativeProduct
+    from .native_payloads.setpoint import SetpointReadings, SetpointStatus
     from .native_state import NativePath
     from .native_write import NativeBlockEditor, NativeWriteResult
 
@@ -143,8 +143,8 @@ class SetpointTargetChange:
     celsius: float | None
 
     def __post_init__(self) -> None:
-        require_enum(self.application, SetpointApplication)
-        require_enum(self.slot, SetpointSlot)
+        require_type(self.application, SetpointApplication)
+        require_type(self.slot, SetpointSlot)
         if self.celsius is None:
             if self.application is not SetpointApplication.HOT_TUB:
                 msg = "the native Off word is only documented for hot tub targets"

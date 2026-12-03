@@ -7,21 +7,22 @@ from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING
 
-from ._native_payloads.layouts import SNOW_SLAB_TARGETS
-from ._native_payloads.layouts import SnowmeltBlock as Block
-from ._native_payloads.line import GROUP_IDS
-from ._native_payloads.queries import NativeStatusQuery
-from ._native_payloads.snowmelt import (
+from .native import NativeBlockQuery, NativeMessage, SnowmeltSetpoint
+from .native_identity import NativeIdentity
+from .native_payloads.codec import require_type
+from .native_payloads.layouts import SNOW_SLAB_TARGETS
+from .native_payloads.layouts import SnowmeltBlock as Block
+from .native_payloads.line import GROUP_IDS
+from .native_payloads.queries import NativeStatusQuery
+from .native_payloads.snowmelt import (
     SnowmeltApplication,
     SnowmeltOperatingState,
     SnowmeltRole,
 )
-from ._native_payloads.snowmelt import (
+from .native_payloads.snowmelt import (
     SnowmeltKey as Key,
 )
-from ._native_payloads.writes import BlockPatch, NativeField
-from .native import NativeBlockQuery, NativeMessage, SnowmeltSetpoint, require_enum
-from .native_identity import NativeIdentity
+from .native_payloads.writes import BlockPatch, NativeField
 from .native_snowmelt import (
     SNOW_GROUP_BLOCKS,
     SNOW_GROUP_KEYS,
@@ -32,8 +33,8 @@ from .native_snowmelt import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from ._native_payloads.snowmelt import SnowmeltAddress
     from .native import NativeAddress, NativeFrame
+    from .native_payloads.snowmelt import SnowmeltAddress
     from .native_status import NativeStatusBatch
     from .native_write import NativeBlockEditor, NativeWriteResult
     from .raw import TxResult
@@ -56,7 +57,7 @@ class SnowmeltGroupBinding:
         operation: SnowmeltOperation,
     ) -> SnowmeltGroupBinding | None:
         """Resolve an unambiguous group from a configured controller zone."""
-        require_enum(operation, SnowmeltOperation)
+        require_type(operation, SnowmeltOperation)
         app = setup.application
         if app is None or not app.control_writes_supported:
             return None
@@ -189,7 +190,7 @@ async def apply_snowmelt_group(
     expected_zone: int | None,
     preview: bool,
 ) -> SnowmeltGroupResult:
-    require_enum(operation, SnowmeltOperation)
+    require_type(operation, SnowmeltOperation)
     if (not preview or expected_group is not None) and expected_group not in GROUP_IDS:
         msg = "a snowmelt broadcast needs an explicit expected group 1..12"
         raise ValueError(msg)
@@ -278,12 +279,12 @@ async def edit_snowmelt_setpoint(
     preview: bool,
 ) -> NativeWriteResult:
     """Check the peer and application before editing a stored slab target."""
-    require_enum(block, Block)
+    require_type(block, Block)
     if block not in SNOW_SLAB_TARGETS:
         msg = "expected a melt, idle or storm target"
         raise ValueError(msg)
     if expected_application is not None:
-        require_enum(expected_application, SnowmeltApplication)
+        require_type(expected_application, SnowmeltApplication)
 
     _, app = await _reported_application(editor, target)
     if expected_application is not None and app is not expected_application:

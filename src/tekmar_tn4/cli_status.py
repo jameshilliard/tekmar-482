@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
-from ._native_payloads.climate import ThermostatMode
-from ._native_payloads.layouts import FloorLimit, RoomLimit
-from ._native_payloads.queries import NativeStatusQuery, StatusRequest
-from ._native_payloads.thermostat import TargetSlot, ThermostatTarget
 from .constants import TN4_PORTS
 from .management import BridgeManagement
 from .native import NativeAddress
+from .native_payloads.climate import ThermostatMode
+from .native_payloads.layouts import FloorLimit, RoomLimit
+from .native_payloads.queries import NativeStatusQuery, StatusRequest
+from .native_payloads.thermostat import TargetSlot, ThermostatTarget
 from .native_state import NativePath
 from .native_status import read_snowmelt_status
 from .native_watch import watch_climate
@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable
 
-    from ._native_payloads.sensors import ThermostatSensors
     from ._observation import ObservationStream
+    from .native_payloads.sensors import ThermostatSensors
     from .native_plant import PlantEquipment, WaterSample, WaterValue
     from .native_plant_registers import PlantRegisters
     from .native_sensors import SensorObservation

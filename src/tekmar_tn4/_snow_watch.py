@@ -5,18 +5,18 @@ from __future__ import annotations
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from ._native_payloads.layouts import SnowmeltBlock
-from ._native_payloads.line import GROUP_IDS, GROUP_REPORT, GROUP_UPDATE
-from ._native_payloads.queries import NativeStatusQuery
-from ._native_payloads.snowmelt import SNOW_REPORT, SnowmeltKey, SnowmeltRole
+from .native_payloads.layouts import SnowmeltBlock
+from .native_payloads.line import GROUP_IDS, GROUP_REPORT, GROUP_UPDATE
+from .native_payloads.queries import NativeStatusQuery
+from .native_payloads.snowmelt import SNOW_REPORT, SnowmeltKey, SnowmeltRole
 from .native_snowmelt import SNOW_GROUP_BLOCKS, SNOW_GROUP_KEYS, SNOW_SETUP
 from .native_state import NativePath
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from ._native_payloads.snowmelt import SnowmeltAddress
     from .native import NativeFrame
+    from .native_payloads.snowmelt import SnowmeltAddress
     from .native_snowmelt import NativeSnowmelt
     from .native_state import NativeState
     from .raw import CaptureGap, NativeBlockBatch
