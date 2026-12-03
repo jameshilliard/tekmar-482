@@ -1,4 +1,4 @@
-"""Native fields backed by strings and descriptors in the 486 program image."""
+"""Snow sequence, mode synchronization and member/master status messages."""
 
 from enum import IntEnum
 
@@ -6,7 +6,7 @@ from .codec import Fields, Reader
 
 
 class FcMessage(IntEnum):
-    """The image calls the two groups fc_mbr and fc_mstr; FC is not expanded."""
+    """Apparent member request, member status and master status message IDs."""
     MEMBER_REQUEST = 0x390
     MEMBER = 0x393
     MASTER = 0x394
