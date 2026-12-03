@@ -93,8 +93,8 @@ class HumidityStatus:
     def read(cls, r: Reader) -> "HumidityStatus":
         count, flags, control = r.take(3)
         dewpoint, internal = r.word(), r.byte()
-        # SW 11's indexed reader overlaps the last sensor and first target.
-        # Both layouts put the optional targets after the declared sensor region.
+        # The 486 indexes the targets at 6+count and 7+count. Older indexed
+        # readers overlap the last sensor and first target; keep the sensors raw.
         return cls(flags, control, dewpoint, internal, r.take(count),
                    r.byte() if r.remaining else None, r.byte() if r.remaining else None)
 
@@ -102,14 +102,20 @@ class HumidityStatus:
     def relative_percent(self) -> int | None:
         return _percent(self.control_raw)
 
+    @property
+    def dewpoint_f(self) -> float | None:
+        return fahrenheit(self.dewpoint_raw)
+
     def fields(self) -> Fields:
-        values: Fields = {"count": len(self.sensor_bytes), "flags": self.flags, "control": self.control_raw,
-                          "dewpoint_raw": self.dewpoint_raw, "internal_sensor_raw": self.internal_raw,
-                          "sensor_bytes_hex": self.sensor_bytes.hex()}
-        for name, value in (("humidity_current_target", self.humidify_target_raw),
+        values: Fields = {"count": len(self.sensor_bytes), "flags": self.flags,
+                          "internal_sensor_raw": self.internal_raw, "sensor_bytes_hex": self.sensor_bytes.hex()}
+        values.update(temp("dewpoint", self.dewpoint_raw))
+        for name, value in (("control", self.control_raw), ("humidity_current_target", self.humidify_target_raw),
                             ("dehumidity_current_target", self.dehumidify_target_raw)):
             if value is not None:
                 values[name] = value
+                if (percent := _percent(value)) is not None:
+                    values[name + "_percent"] = percent
         return values
 
 
