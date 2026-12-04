@@ -97,6 +97,10 @@ class ClockReport:
         return self.payload[1] & 7
 
     @property
+    def extension(self) -> bytes:
+        return self.payload[6:]
+
+    @property
     def reported_time(self) -> time | None:
         try:
             return time(self.payload[1] >> 3, self.payload[0])
@@ -117,9 +121,15 @@ class ClockReport:
         return None
 
     @property
+    def weekday_matches(self) -> bool | None:
+        """Compare the reported weekday only when there is a calendar date."""
+        day = self.standard_date
+        return day.isoweekday() == self.weekday if day is not None else None
+
+    @property
     def wall_datetime(self) -> datetime | None:
         day, clock = self.standard_date, self.reported_time
-        if day is None or clock is None or day.isoweekday() != self.weekday:
+        if day is None or clock is None or self.weekday_matches is False:
             return None
         return datetime.combine(day, clock) + (_HOUR if self.daylight else timedelta())
 
@@ -132,7 +142,7 @@ class ClockReport:
             "date_supported": int(self.date_supported),
             "month_raw": month & 15,
             "dst_bit_raw": (month >> 4) & 1,
-            "reserved": month >> 5,
+            "month_padding": month >> 5,
             "day_raw": day,
             "year_from_2000": year,
         }
@@ -143,14 +153,14 @@ class ClockReport:
                 year=d.year,
                 month=d.month,
                 day=d.day,
-                weekday_matches=int(d.isoweekday() == self.weekday),
+                weekday_matches=int(self.weekday_matches is True),
             )
         if (wall := self.wall_datetime) is not None:
             fields["local_datetime"] = wall.isoformat(timespec="minutes")
         if len(self.payload) > 5:
             fields["dst_mode"] = self.payload[5]
-        if len(self.payload) > 6:
-            fields["extension_hex"] = self.payload[6:].hex()
+        if self.extension:
+            fields["extension_hex"] = self.extension.hex()
         return fields
 
 
@@ -233,9 +243,9 @@ class GroupReport:
             "group_id": self.group,
             "flags_raw": self.flags,
             "requested_enable": int(self.requested),
-            "requested_reserved": (self.flags >> 1) & 7,
+            "requested_padding": (self.flags >> 1) & 7,
             "actual_enable": int(self.actual),
-            "actual_reserved": self.flags >> 5,
+            "actual_padding": self.flags >> 5,
         }
 
 

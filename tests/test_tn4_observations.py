@@ -25,6 +25,61 @@ from tekmar_tn4.protocol.tn4 import (
 
 
 class Tn4ObservationTests(unittest.TestCase):
+    def test_group_report_padding_is_mapped_and_retained(self) -> None:
+        for flags in range(256):
+            with self.subTest(flags=flags):
+                message = Tn4Message(0x20F, Tn4Address(0, 1), bytes([3, flags]))
+                fields = message.decoded
+                self.assertEqual(fields["flags_raw"], flags)
+                self.assertEqual(fields["requested_enable"], flags & 1)
+                self.assertEqual(fields["actual_enable"], (flags >> 4) & 1)
+                self.assertEqual(fields["requested_padding"], (flags >> 1) & 7)
+                self.assertEqual(fields["actual_padding"], flags >> 5)
+                assessment = assess_observation(message.observation)
+                assert assessment is not None
+                self.assertIs(assessment.quality, DecodeQuality.COMPLETE)
+                self.assertIsNone(assessment.notice)
+
+    def test_clock_calendar_notice_is_independent_of_coverage(self) -> None:
+        # 2024-02-29 was Thursday (4); the transmitted date is standard time.
+        for padding in range(8):
+            for weekday in (1, 4):
+                with self.subTest(padding=padding, weekday=weekday):
+                    payload = bytes([42, 0x60 | weekday, padding << 5 | 1, 28, 24])
+                    frame = Tn4Frame(0, 0, bytes.fromhex("71f00045") + payload)
+                    fields = frame.decoded
+                    self.assertEqual(fields["month_padding"], padding)
+                    self.assertEqual(fields["weekday_matches"], int(weekday == 4))
+                    self.assertEqual("local_datetime" in fields, weekday == 4)
+                    assessment = assess_observation(frame.message.observation)
+                    assert assessment is not None
+                    self.assertIs(assessment.quality, DecodeQuality.COMPLETE)
+                    self.assertEqual(assessment.notice is None, weekday == 4)
+        message = Tn4Message(0x31F, Tn4Address(0, 1), bytes.fromhex("2a61ffffff"))
+        self.assertEqual(message.decoded["date_supported"], 0)
+        self.assertNotIn("weekday_matches", message.decoded)
+        self.assertNotIn("local_datetime", message.decoded)
+        assessment = assess_observation(message.observation)
+        assert assessment is not None
+        self.assertIs(assessment.quality, DecodeQuality.COMPLETE)
+        self.assertIsNone(assessment.notice)
+
+    def test_padding_does_not_hide_extensions_or_short_reports(self) -> None:
+        for mid, raw, expected in (
+            (0x20F, "03 ff 00", DecodeQuality.PARTIAL),
+            (0x31F, "2a 61 e1 1c 18 03 00", DecodeQuality.PARTIAL),
+            (0x20F, "03", DecodeQuality.INVALID),
+            (0x31F, "2a 61 e1 1c", DecodeQuality.INVALID),
+        ):
+            with self.subTest(mid=mid):
+                message = Tn4Message(mid, Tn4Address(0, 1), bytes.fromhex(raw))
+                assessment = assess_observation(message.observation)
+                assert assessment is not None
+                self.assertIs(assessment.quality, expected)
+                if expected is DecodeQuality.PARTIAL:
+                    self.assertEqual(message.decoded["extension_hex"], "00")
+                    self.assertEqual(assessment.notice is not None, mid == 0x31F)
+
     def test_fault_observation_is_shared_with_state_and_display(self) -> None:
         frame = Tn4Frame(0, 1, bytes.fromhex("7d700043 8fe1 aa"))
         observed = frame.message.observation

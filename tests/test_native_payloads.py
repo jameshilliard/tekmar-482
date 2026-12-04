@@ -226,9 +226,9 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(
             (
                 flags["requested_enable"],
-                flags["requested_reserved"],
+                flags["requested_padding"],
                 flags["actual_enable"],
-                flags["actual_reserved"],
+                flags["actual_padding"],
             ),
             (0, 7, 0, 5),
         )

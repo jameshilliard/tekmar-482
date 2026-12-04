@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, NamedTuple, Protocol, assert_never
 
 from .layouts import BLOCK_SELECTORS
+from .line import ClockReport, GroupReport
 from .products import corrected_identification, identify_product
 from .thermostat import HumidityStatus
 
@@ -29,6 +30,7 @@ class DecodeQuality(StrEnum):
 class DecodeAssessment(NamedTuple):
     quality: DecodeQuality
     reason: str
+    notice: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +251,23 @@ type Tn4Observation = (
 )
 
 
+def _assess_mapped_report(
+    extension: bytes,
+    notice: str | None = None,
+) -> DecodeAssessment:
+    if extension:
+        return DecodeAssessment(
+            DecodeQuality.PARTIAL,
+            "Unmapped report extension",
+            notice,
+        )
+    return DecodeAssessment(
+        DecodeQuality.COMPLETE,
+        "All reported fields are mapped",
+        notice,
+    )
+
+
 def assess_observation(value: Tn4Observation) -> DecodeAssessment | None:
     """Payload coverage, not link integrity or the device's operating condition."""
     match value:
@@ -274,6 +293,15 @@ def assess_observation(value: Tn4Observation) -> DecodeAssessment | None:
                 DecodeQuality.PARTIAL,
                 "RH flag bits have no verified meanings",
             )
+        case ReportObservation(value=GroupReport(), extension=extra):
+            return _assess_mapped_report(extra)
+        case ReportObservation(value=ClockReport() as clock, extension=extra):
+            notice = (
+                "Reported weekday disagrees with the calendar date"
+                if clock.weekday_matches is False
+                else None
+            )
+            return _assess_mapped_report(clock.extension or extra, notice)
         case IdentityBlock():
             quality = value.quality
             reason = (

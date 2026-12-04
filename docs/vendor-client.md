@@ -179,6 +179,9 @@ can supply the DST adjustment; use `dst=True` for an explicitly daylight
 wall time. An offset alone is not DST. `dst_mode` adds the optional sixth
 byte. On receive, `frame.clock.wall_datetime` is local time without a
 timezone and is absent for time-only, invalid or contradictory reports.
+`frame.clock.weekday_matches` is `None` when there is no valid calendar
+date to compare. A weekday mismatch produces a separate decode notice;
+it does not mean the wire layout is unknown.
 
 Humidity measurement and minimum/maximum humidity setpoints use independent
 device attribute bits. When attributes are unavailable, a humidity-capable model
