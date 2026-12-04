@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import binascii
+import errno
 import json
 import struct
 import unittest
@@ -107,6 +108,27 @@ def raw_wire(data: bytes) -> bytes:
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_normal_disconnect_is_not_a_read_deadline(self) -> None:
+        async def idle(
+            reader: asyncio.StreamReader,
+            _writer: asyncio.StreamWriter,
+        ) -> None:
+            await reader.read()
+
+        async with (
+            asyncio.timeout(3),
+            listen(idle) as endpoint,
+            endpoint.connect() as wire,
+            BridgeClient(wire).normal(select_mode=False) as client,
+            client.session.reports() as reports,
+        ):
+            self.assertIsNone(await client.session.read_packet(timeout=0.01))
+            error = TimeoutError(errno.ETIMEDOUT, "connection timed out")
+            wire.reader.set_exception(error)
+            with self.assertRaises(TimeoutError) as caught:
+                await anext(reports)
+            self.assertIs(caught.exception, error)
+
     def test_485_alert_reports(self) -> None:
         for data, expected in (
             ("02 00100000 0000", AlertInputReading(AlertInput.INPUT_1, active=False)),

@@ -512,10 +512,13 @@ class _SessionTransport:
 
     async def read_packet(self, timeout: float | None = None) -> Packet | None:
         await self.open()
+        deadline = asyncio.timeout(timeout)
         try:
-            async with asyncio.timeout(timeout):
+            async with deadline:
                 return await self._receive()
         except TimeoutError:
+            if not deadline.expired():
+                raise
             return None
 
     async def write_packet(self, packet: Packet) -> None:
