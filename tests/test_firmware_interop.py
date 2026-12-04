@@ -1086,9 +1086,11 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             return _block(3, "23 10000000", block, reply)
 
         identify = read("0000", "6e723149 00003f 8e9a01 c60402")
-        off = read("0300", "6e723146 030007 000409")
+        displayed_mode = "6e723146 030007 000409"
+        off = read("0300", displayed_mode)
         heat = read("0300", "6e723146 030007 010409")
-        target = read("0500", "6e723148 05001f 2a212a211e")
+        displayed_target = "6e723148 05001f 2a212a211e"
+        target = read("0500", displayed_target)
         retained = "6e723148 05001f 2d212a211e"
         cycle = read("0f00", "6e723146 0f000d 010101")
         weekend = read("1300", "6e72314a 13007f 0306090c0f1215")
@@ -1124,6 +1126,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 _THERMOSTAT,
                 ThermostatMode.HEAT,
                 expected_identity=expected,
+                expected_report=Tn4Frame(3, 42, bytes.fromhex(displayed_mode)),
                 preview=False,
             )
             assert mode.status is NativeWriteStatus.CONFIRMED
@@ -1134,6 +1137,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 _THERMOSTAT,
                 ThermostatTargetChange(ThermostatTarget.HEAT, TargetSlot.WAKE, 23),
                 expected_identity=expected,
+                expected_report=Tn4Frame(3, 42, bytes.fromhex(displayed_target)),
                 preview=False,
             )
             assert value.tx_result and value.tx_result.status is TxStatus.ACK

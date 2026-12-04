@@ -489,6 +489,33 @@ class TargetSessionTests(unittest.IsolatedAsyncioTestCase):
                 await task
             assert self.tx.empty()
 
+    async def test_displayed_block_must_match_the_live_port_peer_and_siblings(
+        self,
+    ) -> None:
+        live = _report(5, "1f 2a252a2521")
+        for expected in (
+            _report(5, "1f 2a252a2522"),
+            _report(5, "1f 2a252a2521", Tn4Path(TEST_PATH.port, TEST_PATH.subnet, 9)),
+            Tn4Frame(TEST_PATH.port + 1, 0, live.body),
+        ):
+            task = asyncio.create_task(
+                self.stream.write_thermostat_target(
+                    TEST_PATH.port,
+                    TEST_PATH.address,
+                    ThermostatTargetChange(_T.HEAT, _S.WAKE, 22),
+                    source=_HOST,
+                    expected_report=expected,
+                    preview=False,
+                ),
+            )
+            await self.query(0)
+            self.rx(identity(_MODERN))
+            await self.query(5)
+            self.rx(live)
+            with self.assertRaisesRegex(ValueError, "selected report"):
+                await task
+            assert self.tx.empty()
+
     async def test_unknown_or_disabled_actor_and_absent_slot_reject_before_send(
         self,
     ) -> None:

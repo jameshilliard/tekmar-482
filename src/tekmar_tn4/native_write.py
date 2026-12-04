@@ -86,6 +86,7 @@ class NativeBlockEditor:
         mode: ThermostatMode,
         *,
         preview: bool,
+        expected_report: Tn4Frame | None = None,
     ) -> NativeWriteResult:
         require_type(mode, ThermostatMode)
         identity = DeviceIdentity.from_report(await self.identification(target))
@@ -112,7 +113,13 @@ class NativeBlockEditor:
             HEATING_SETUP,
             {NativeField.MODE_SETTING: mode.value},
         )
-        return await self.write(query, patch, preview=preview, before=before)
+        return await self.write(
+            query,
+            patch,
+            preview=preview,
+            before=before,
+            expected_report=expected_report,
+        )
 
     async def write(
         self,
@@ -122,6 +129,7 @@ class NativeBlockEditor:
         preview: bool,
         profile: ScheduleProfile | None = None,
         before: Tn4Frame | None = None,
+        expected_report: Tn4Frame | None = None,
     ) -> NativeWriteResult:
         is_schedule = query.block_id in SINGLE_WEEK or query.block_id == SETUP_BLOCK
         if is_schedule:
@@ -134,6 +142,16 @@ class NativeBlockEditor:
             await self.identification(query.target)
         if before is None:
             before = (await self.read(query)).require_report()
+        if expected_report is not None and (
+            expected_report.port != before.port
+            or expected_report.message_id != before.message_id
+            or expected_report.message.source != before.message.source
+            or expected_report.message.payload != before.message.payload
+        ):
+            msg = (
+                "fresh block does not match the selected report; review the new values"
+            )
+            raise ValueError(msg)
         return await _write_verified_block(
             patch,
             before,

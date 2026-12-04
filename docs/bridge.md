@@ -443,6 +443,10 @@ humidity edits also require the corresponding setup or sensor assignment.
 An edit does not enable an output, change the operating mode or select a
 different setback. A confirmed edit reads the target back; a missing support
 bit, compact pre-write block or unrepresentable value cannot be written.
+For a user editing a previously displayed mode or target, pass its
+`expected_identity` and `expected_report` to the Python write method. The
+fresh report must match the selected port, peer and complete block payload
+before any update is sent. Capture timestamps need not match.
 
 To read a single block without interrupting Normal operation (addresses
 below are examples):

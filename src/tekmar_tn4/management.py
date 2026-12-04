@@ -781,6 +781,7 @@ class BridgeManagement(_Management):
         mode: ThermostatMode,
         *,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -789,7 +790,12 @@ class BridgeManagement(_Management):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await editor.write_mode(target, mode, preview=preview)
+            return await editor.write_mode(
+                target,
+                mode,
+                preview=preview,
+                expected_report=expected_report,
+            )
 
     async def write_thermostat_target(
         self,
@@ -798,6 +804,7 @@ class BridgeManagement(_Management):
         change: ThermostatTargetChange,
         *,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -806,7 +813,13 @@ class BridgeManagement(_Management):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await edit_thermostat_target(editor, target, change, preview=preview)
+            return await edit_thermostat_target(
+                editor,
+                target,
+                change,
+                preview=preview,
+                expected_report=expected_report,
+            )
 
     async def write_snowmelt_setpoint(
         self,

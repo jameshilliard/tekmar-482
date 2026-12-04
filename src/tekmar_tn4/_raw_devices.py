@@ -24,7 +24,13 @@ if TYPE_CHECKING:
     from .native_status import NativeStatusBatch
     from .native_target_edit import ThermostatTargetChange
     from .native_write import NativeBlockEditor, NativeWriteResult
-    from .protocol.tn4.message import Tn4Address, Tn4BlockQuery, Tn4Message, Tn4Targets
+    from .protocol.tn4.message import (
+        Tn4Address,
+        Tn4BlockQuery,
+        Tn4Frame,
+        Tn4Message,
+        Tn4Targets,
+    )
     from .protocol.tn4.payloads.climate import ThermostatMode
     from .protocol.tn4.payloads.layouts import SnowmeltBlock
     from .protocol.tn4.payloads.schedules import ScheduleBinding
@@ -56,6 +62,7 @@ class DeviceOperations(Protocol):
         *,
         source: Tn4Address,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult: ...
@@ -67,6 +74,7 @@ class DeviceOperations(Protocol):
         *,
         source: Tn4Address,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> NativeWriteResult: ...
@@ -189,6 +197,7 @@ class RawDeviceOperations(ABC):
         *,
         source: Tn4Address,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = 20,
         preview: bool = False,
     ) -> NativeWriteResult:
@@ -199,7 +208,12 @@ class RawDeviceOperations(ABC):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await editor.write_mode(target, mode, preview=preview)
+            return await editor.write_mode(
+                target,
+                mode,
+                preview=preview,
+                expected_report=expected_report,
+            )
 
     async def write_thermostat_target(
         self,
@@ -209,6 +223,7 @@ class RawDeviceOperations(ABC):
         *,
         source: Tn4Address,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = 20,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -219,7 +234,13 @@ class RawDeviceOperations(ABC):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await edit_thermostat_target(editor, target, change, preview=preview)
+            return await edit_thermostat_target(
+                editor,
+                target,
+                change,
+                preview=preview,
+                expected_report=expected_report,
+            )
 
     async def write_snowmelt_setpoint(
         self,

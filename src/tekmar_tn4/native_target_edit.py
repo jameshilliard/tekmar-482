@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from .native_write import NativeBlockEditor, NativeWriteResult
-    from .protocol.tn4.message import Tn4Address
+    from .protocol.tn4.message import Tn4Address, Tn4Frame
     from .protocol.tn4.payloads.products import NativeProduct
 
 _UNAVAILABLE = 0xFF
@@ -52,39 +52,45 @@ class ThermostatTargetChange:
         return self.target.encode_value(self.value, model)
 
 
-async def _eligible(
-    editor: NativeBlockEditor,
-    address: Tn4Address,
-    product: NativeProduct,
-    z: int | None,
-    target: ThermostatTarget,
-) -> bool:
-    async def read(b: int) -> Mapping[str, object]:
-        return (await editor.read(Tn4BlockQuery(address, b))).require_report().decoded
-
-    if target not in product.candidate_blocks:
-        return False
+def _setup_block(product: NativeProduct, target: ThermostatTarget) -> int | None:
     if target is ThermostatTarget.FAN:
-        return FanSetup.from_report(await read(FAN_SETUP)).enabled is True
+        return FAN_SETUP
     if target in (ThermostatTarget.HUMIDIFY, ThermostatTarget.DEHUMIDIFY):
-        return (
-            HumiditySetup.from_report(await read(HUMIDITY_SETUP)).enabled(target)
-            is True
-        )
+        return HUMIDITY_SETUP
     if target is ThermostatTarget.FLOOR:
-        b = (
+        return (
             SensorSlot.EXTERNAL_1.block
             if product.model in ("528", "538")
             else SENSOR_SETUP
         )
+    return None
+
+
+def target_edit_available(
+    product: NativeProduct,
+    z: int | None,
+    target: ThermostatTarget,
+    blocks: Mapping[int, Mapping[str, object]],
+) -> bool:
+    """Whether the reported setup confirms this thermostat adjustment."""
+    if product.family != "thermostat" or target not in product.candidate_blocks:
+        return False
+    b = _setup_block(product, target)
+    if b is None:
+        return True
+    if b not in blocks:
+        return False
+    if target is ThermostatTarget.FAN:
+        return FanSetup.from_report(blocks[b]).enabled is True
+    if target is ThermostatTarget.FLOOR:
         return (
             b in product.candidate_blocks
             and floor_configured(
-                ThermostatSensors.from_blocks(product, z, {b: await read(b)}),
+                ThermostatSensors.from_blocks(product, z, blocks),
             )
             is True
         )
-    return True
+    return HumiditySetup.from_report(blocks[b]).enabled(target) is True
 
 
 async def edit_thermostat_target(
@@ -93,6 +99,7 @@ async def edit_thermostat_target(
     change: ThermostatTargetChange,
     *,
     preview: bool,
+    expected_report: Tn4Frame | None = None,
 ) -> NativeWriteResult:
     identity = DeviceIdentity.from_report(await editor.identification(address))
     if (
@@ -103,7 +110,13 @@ async def edit_thermostat_target(
         msg = "target adjustment requires an identified thermostat"
         raise ValueError(msg)
     raw = change.wire_value(product.model)
-    if not await _eligible(editor, address, product, identity.z_number, change.target):
+    setup = _setup_block(product, change.target)
+    blocks = {}
+    if setup is not None and change.target in product.candidate_blocks:
+        blocks[setup] = (
+            (await editor.read(Tn4BlockQuery(address, setup))).require_report().decoded
+        )
+    if not target_edit_available(product, identity.z_number, change.target, blocks):
         msg = f"{product.model}: {change.target.name.lower()} adjustment not available"
         raise ValueError(msg)
     query = Tn4BlockQuery(address, change.target)
@@ -117,4 +130,10 @@ async def edit_thermostat_target(
         msg = "floor target exceeds the reported maximum"
         raise ValueError(msg)
     patch = BlockPatch.from_fields(change.target, {NativeField[change.slot.name]: raw})
-    return await editor.write(query, patch, before=before, preview=preview)
+    return await editor.write(
+        query,
+        patch,
+        before=before,
+        preview=preview,
+        expected_report=expected_report,
+    )
