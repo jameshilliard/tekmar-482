@@ -923,6 +923,18 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(anext(reports), timeout=1)
             assert await asyncio.wait_for(reports.next_event(), timeout=1) is None
 
+    async def test_reader_timeout_is_not_a_caller_deadline(self) -> None:
+        async with TekmarTn4Session(
+            FailingReadTransport(TimeoutError(_READER_FAILED)),
+        ) as session:
+            for timeout in (None, 1):
+                with self.assertRaisesRegex(TimeoutError, _READER_FAILED):
+                    await session.read_packet(timeout)
+                with self.assertRaisesRegex(TimeoutError, _READER_FAILED):
+                    await session.read_message(timeout)
+                with self.assertRaisesRegex(TimeoutError, _READER_FAILED):
+                    await session.read_until(lambda _: True, timeout=timeout)
+
     async def test_report_overflow_is_explicit_and_isolated_including_replay(
         self,
     ) -> None:
@@ -1147,6 +1159,10 @@ class BlockingWriteTransport(NullTransport):
 
 
 class FailingReadTransport(NullTransport):
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__()
+        self.error = error or ConnectionClosedError(_READER_FAILED)
+
     async def read_packet(self, timeout: float | None = None) -> Packet | None:
         del timeout
-        raise ConnectionClosedError(_READER_FAILED)
+        raise self.error

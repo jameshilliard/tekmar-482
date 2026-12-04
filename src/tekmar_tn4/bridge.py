@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
-from ._bridge_diagnostics import CAPTURE_COUNTERS, PANEL, PORT_DROPS
+from ._bridge_diagnostics import PORT_DROPS
 from .client import TekmarTn4Client
 from .constants import TN4_PORTS
 from .exceptions import (
@@ -22,7 +22,10 @@ from .management import (
     BridgeManagement,
     BridgeMethod,
     BridgeMode,
+    PanelState,
+    check_capture_window,
     decode_firmware_info,
+    sample_capture_counters,
     unpack_diagnostic,
 )
 from .protocol.packet import TYPE_TN4, TYPE_TRPC, Packet
@@ -50,7 +53,6 @@ if TYPE_CHECKING:
 _BAUD_PROBE_INTERVAL = 0.2
 _BAUD_PROBE_RETRIES = 5
 _RAW_EXTENSIONS = 1
-_TICK_MASK = 0xFFFFFFFF
 
 
 def _normal_client(
@@ -75,17 +77,6 @@ def _normal_client(
             },
         ),
     )
-
-
-@dataclass(frozen=True, slots=True)
-class PanelState:
-    boot_inputs: int
-    inputs: int
-    test_presses: int
-    dip_changes: int
-    led_mask: int
-    pin_mask: int
-    testing: bool
 
 
 class _NullCapabilitiesError(ProtocolError):
@@ -274,36 +265,19 @@ class BridgeClient:
 
     async def panel(self) -> PanelState:
         async with self._transaction():
-            boot, inputs, presses, changes, leds, pins, testing = unpack_diagnostic(
-                PANEL,
-                await self._call(BridgeMethod.PANEL),
-            )
-            return PanelState(boot, inputs, presses, changes, leds, pins, bool(testing))
+            return PanelState.decode(await self._call(BridgeMethod.PANEL))
 
     async def test_leds(self) -> None:
         async with self._transaction():
             await self._call(BridgeMethod.LED_TEST, update=True)
 
     async def probe(self, *, duration: float = 1) -> tuple[int, ...]:
-        if not 0 < duration < 2**32 / 1_000_000:
-            msg = "invalid capture window"
-            raise ValueError(msg)
+        check_capture_window(duration)
         async with self._transaction():
-            before = unpack_diagnostic(
-                CAPTURE_COUNTERS,
-                await self._call(BridgeMethod.COUNTERS),
-            )
-            await asyncio.sleep(duration)
-            after = unpack_diagnostic(
-                CAPTURE_COUNTERS,
-                await self._call(BridgeMethod.COUNTERS),
-            )
-            seen = sum(1 << i for i in self._ports if before[2 + i] != after[2 + i])
-            return (
-                (after[0] - before[0]) & _TICK_MASK,
-                (after[1] - before[1]) & _TICK_MASK,
-                seen,
-                *after[7 : 7 + len(self._ports)],
+            return await sample_capture_counters(
+                partial(self._call, BridgeMethod.COUNTERS),
+                self._ports,
+                duration,
             )
 
     async def _set_byte(

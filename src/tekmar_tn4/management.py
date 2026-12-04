@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
 from math import isfinite
 from typing import TYPE_CHECKING, Self
 
 from ._bridge_diagnostics import (
+    CAPTURE_COUNTERS,
     ERROR_REPORTING_METHOD,
     LINK_SERVICE_TIMING,
     LINK_TIMING_METHOD,
+    PANEL,
     PORT_TRANSMIT_TIMING,
     TRACE_STATE,
     WIRE_VERSION,
@@ -119,6 +121,49 @@ def unpack_diagnostic(layout: Struct, data: bytes) -> tuple[int, ...]:
         )
         raise ProtocolError(msg)
     return layout.unpack(data)
+
+
+@dataclass(frozen=True, slots=True)
+class PanelState:
+    boot_inputs: int
+    inputs: int
+    test_presses: int
+    dip_changes: int
+    led_mask: int
+    pin_mask: int
+    testing: bool
+
+    @classmethod
+    def decode(cls, data: bytes) -> Self:
+        boot, inputs, presses, changes, leds, pins, testing = unpack_diagnostic(
+            PANEL,
+            data,
+        )
+        return cls(boot, inputs, presses, changes, leds, pins, bool(testing))
+
+
+def check_capture_window(duration: float) -> None:
+    if not 0 < duration < 2**32 / 1_000_000:
+        msg = "invalid capture window"
+        raise ValueError(msg)
+
+
+async def sample_capture_counters(
+    read: Callable[[], Awaitable[bytes]],
+    ports: range,
+    duration: float,
+) -> tuple[int, ...]:
+    before = unpack_diagnostic(CAPTURE_COUNTERS, await read())
+    await asyncio.sleep(duration)
+    after = unpack_diagnostic(CAPTURE_COUNTERS, await read())
+    seen = sum(1 << i for i in ports if before[2 + i] != after[2 + i])
+    tick_mask = 0xFFFFFFFF
+    return (
+        (after[0] - before[0]) & tick_mask,
+        (after[1] - before[1]) & tick_mask,
+        seen,
+        *after[7 : 7 + len(ports)],
+    )
 
 
 class BridgeMode(IntEnum):
@@ -534,6 +579,31 @@ class BridgeManagement(_Management):
         reply = await self._exchange(TrpcCommand.request(BridgeMethod.BUILD))
         return decode_firmware_info(reply.extra)
 
+    async def panel(self) -> PanelState:
+        reply = await self._exchange(TrpcCommand.request(BridgeMethod.PANEL))
+        return PanelState.decode(reply.extra)
+
+    async def test_leds(self) -> None:
+        reply = await self._exchange(TrpcCommand.update(BridgeMethod.LED_TEST))
+        if reply.method_id != BridgeMethod.LED_TEST or reply.extra:
+            msg = "gateway did not acknowledge the LED test"
+            raise ProtocolError(msg)
+
+    async def probe(self, *, duration: float = 1) -> tuple[int, ...]:
+        check_capture_window(duration)
+
+        async def counters() -> bytes:
+            return (
+                await self._exchange(TrpcCommand.request(BridgeMethod.COUNTERS))
+            ).extra
+
+        with self._session.connection_scope():
+            caps = await self.capabilities()
+            if caps is None:
+                msg = "capture counters require custom firmware"
+                raise ProtocolError(msg)
+            return await sample_capture_counters(counters, caps.field_ports, duration)
+
     async def read_alert_inputs(self) -> tuple[AlertInputReading, ...]:
         """Read the three local 485 inputs in Normal mode without driving tN4."""
         with self._session.connection_scope():
@@ -610,27 +680,28 @@ class BridgeManagement(_Management):
     ) -> NativeBlockBatch:
         """Read one native bitmap and retain distinct peer reports on gateway expiry."""
         _check_source(source)
-        async with self._reader(port, wait_for_edits=wait_for_edits):
-            return await self._read_block(port, query, timeout)
+        return await self._read_block(
+            port,
+            query,
+            timeout,
+            self._read_lock(port, wait_for_edits=wait_for_edits),
+        )
 
-    @asynccontextmanager
-    async def _reader(self, port: int, *, wait_for_edits: bool) -> AsyncIterator[None]:
+    def _read_lock(self, port: int, *, wait_for_edits: bool) -> asyncio.Lock | None:
         if port not in TN4_PORTS:
             msg = "expected a physical tN4 port"
             raise ValueError(msg)
         if wait_for_edits:
-            with self._session.connection_scope():
-                async with self._session.normal_edit_locks[port]:
-                    yield
-        else:
-            self._check_edit_idle(port)
-            yield
+            return self._session.normal_edit_locks[port]
+        self._check_edit_idle(port)
+        return None
 
     async def _read_block(
         self,
         port: int,
         query: Tn4BlockQuery,
         timeout: float,
+        lock: asyncio.Lock | None = None,
     ) -> NativeBlockBatch:
         collector = BlockCollector(port, query)
         async with self._normal_events(
@@ -639,6 +710,7 @@ class BridgeManagement(_Management):
             collector.key(),
             timeout,
             progress_timeout=True,
+            lock=lock,
         ) as receive:
             while (result := collector.collect(await receive())) is None:
                 pass
@@ -837,8 +909,13 @@ class BridgeManagement(_Management):
     ) -> NativeStatusBatch:
         """Read peer status without changing mode, trace or link-ACK settings."""
         _check_source(source)
-        async with self._reader(port, wait_for_edits=wait_for_edits):
-            return await self._read_status(port, query, peer, timeout)
+        return await self._read_status(
+            port,
+            query,
+            peer,
+            timeout,
+            self._read_lock(port, wait_for_edits=wait_for_edits),
+        )
 
     async def _read_status(
         self,
@@ -846,6 +923,7 @@ class BridgeManagement(_Management):
         query: NativeStatusQuery,
         peer: Tn4Address | None,
         timeout: float,
+        lock: asyncio.Lock | None = None,
     ) -> NativeStatusBatch:
         collector = StatusCollector(query, peer)
         async with self._normal_events(
@@ -854,6 +932,7 @@ class BridgeManagement(_Management):
             status_key(port, query, peer),
             timeout,
             progress_timeout=True,
+            lock=lock,
         ) as receive:
             while True:
                 batch = status_result(port, collector, await receive())
@@ -979,15 +1058,13 @@ class BridgeManagement(_Management):
             msg = "expected a physical port for discovery"
             raise ValueError(msg)
         key = bytes((port, Tn4Targets(subnet).subnet))
-        async with (
-            self._reader(port, wait_for_edits=wait_for_edits),
-            self._normal_events(
-                BridgeMethod.NORMAL_DISCOVER,
-                BridgeFeature.NORMAL_DISCOVER,
-                key,
-                timeout,
-            ) as receive,
-        ):
+        async with self._normal_events(
+            BridgeMethod.NORMAL_DISCOVER,
+            BridgeFeature.NORMAL_DISCOVER,
+            key,
+            timeout,
+            lock=self._read_lock(port, wait_for_edits=wait_for_edits),
+        ) as receive:
             return self._link_result(port, await receive())
 
     async def _announce(
@@ -1069,6 +1146,7 @@ class BridgeManagement(_Management):
         *,
         service: TrpcService = TrpcService.REQUEST,
         progress_timeout: bool = False,
+        lock: asyncio.Lock | None = None,
     ) -> AsyncIterator[Callable[[], Awaitable[bytes]]]:
         if not isfinite(timeout) or timeout <= 0:
             msg = "Normal operation timeout must be finite and positive"
@@ -1076,13 +1154,17 @@ class BridgeManagement(_Management):
         command = _ExtensionCommand(service, method, payload=key)
         session = self._session
         with session.connection_scope():
-            async with session.reports(
-                include_matched=frozenset({command.method_id}),
-                predicate=lambda packet: (
-                    packet.method_id == command.method_id
-                    and packet.extra[:1] == key[:1]
-                ),
-            ) as events:
+            async with (
+                asyncio.timeout(timeout) as admission,
+                lock or nullcontext(),
+                session.reports(
+                    include_matched=frozenset({command.method_id}),
+                    predicate=lambda packet: (
+                        packet.method_id == command.method_id
+                        and packet.extra[:1] == key[:1]
+                    ),
+                ) as events,
+            ):
                 # Fence abandoned admission replies without waiting on other ports.
                 async with session.normal_operation_admission:
                     caps = await self.capabilities()
@@ -1097,6 +1179,8 @@ class BridgeManagement(_Management):
                     if ack.method_id != command.method_id or ack.extra != key:
                         msg = "gateway did not acknowledge this Normal operation"
                         raise ProtocolError(msg)
+                # From the matched acknowledgement on, use the result/progress window.
+                admission.reschedule(None)
 
                 async def receive() -> bytes:
                     if progress_timeout:
@@ -1228,10 +1312,44 @@ class BridgeManagement(_Management):
         ports: Iterable[int] | None = None,
         *,
         backlog: int = 512,
+        follow_trace: bool = False,
     ) -> AsyncIterator[NormalNativeSession]:
         """Borrow native reads and peer trace on this Normal connection."""
+        if follow_trace:
+            with self._session.connection_scope():
+                caps = await self._require_trace(
+                    BridgeFeature.NORMAL_TRACE | BridgeFeature.ORDERED_TRACE_GAPS,
+                )
+                mask = self._trace_mask(caps.field_ports if ports is None else ports)
+                peers = NormalPeerCapture(backlog, mask, None)
+                with self._session.trace_packets(peers, follow=True):
+                    before = await self._trace_state()
+                    if mask & ~before.port_mask:
+                        msg = "enable monitoring on the requested trace ports first"
+                        raise ProtocolError(msg)
+                    yield NormalNativeSession(self, peers)
+                    after = await self._trace_state()
+                    if mask & ~after.port_mask:
+                        msg = "requested ports stopped tracing during capture"
+                        raise ProtocolError(msg)
+                    peers.gateway_drops = self._drop_delta(before, after)
+            return
         async with self.peer_capture(ports, backlog=backlog) as peers:
             yield NormalNativeSession(self, peers)
+
+    @staticmethod
+    def _drop_delta(
+        before: NormalTraceState,
+        after: NormalTraceState,
+    ) -> tuple[int, ...]:
+        deltas = tuple(
+            b - a
+            for a, b in zip(before.gateway_drops, after.gateway_drops, strict=True)
+        )
+        if any(d < 0 for d in deltas):
+            msg = "lifetime trace drop count decreased during capture"
+            raise ProtocolError(msg)
+        return deltas
 
     @asynccontextmanager
     async def _capture(
@@ -1260,18 +1378,7 @@ class BridgeManagement(_Management):
                         trace.stop_at(self._trace_ack(before.port_mask))
                     await self._set_trace_mask(before.port_mask)
                     after = await self._trace_state()
-                    deltas = tuple(
-                        b - a
-                        for a, b in zip(
-                            before.gateway_drops,
-                            after.gateway_drops,
-                            strict=True,
-                        )
-                    )
-                    if any(d < 0 for d in deltas):
-                        msg = "lifetime trace drop count decreased during capture"
-                        raise ProtocolError(msg)
-                    trace.gateway_drops = deltas
+                    trace.gateway_drops = self._drop_delta(before, after)
 
             try:
                 await self._set_trace_mask(mask)

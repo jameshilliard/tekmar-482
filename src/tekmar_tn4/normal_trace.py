@@ -170,7 +170,7 @@ class NormalTrace(CaptureBuffer[TracePacket]):
 class NormalPeerCapture(CaptureBuffer[Tn4Frame | InvalidCapture | GatewayTraceGap]):
     """Peer evidence only, between trace-mask acknowledgements in UART order."""
 
-    def __init__(self, backlog: int, port_mask: int, start: Packet) -> None:
+    def __init__(self, backlog: int, port_mask: int, start: Packet | None) -> None:
         super().__init__(backlog)
         self.port_mask = port_mask
         self._start: Packet | None = start

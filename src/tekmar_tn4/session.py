@@ -202,7 +202,7 @@ class TekmarTn4Session:
         ] = {}
         self._observers: set[Callable[[TrpcPacket, TrpcCommand | None], None]] = set()
         self._packet_observers: set[Callable[[Packet], None]] = set()
-        self._trace: NormalTrace | NormalPeerCapture | None = None
+        self._traces: set[NormalTrace | NormalPeerCapture] = set()
         self._error_reports: ErrorReports | None = None
         self._coalesced_updates: OrderedDict[Hashable, _QueuedUpdate] = OrderedDict()
         self._writer_wake = asyncio.Event()
@@ -312,8 +312,7 @@ class TekmarTn4Session:
 
     async def _close(self) -> None:
         self._closed = True
-        if self._trace is not None:
-            self._trace.finish()
+        self._finish_traces()
         self._finish_errors()
         task = self._reader_task
         self._reader_task = None
@@ -342,26 +341,33 @@ class TekmarTn4Session:
 
     async def read_packet(self, timeout: float | None = None) -> Packet | None:
         """Read the next observed packet, returning None on timeout."""
-        generation = self._generation
+        return await self._read_backlog(
+            lambda: self._packet_backlog.pop(0) if self._packet_backlog else None,
+            timeout,
+        )
 
-        async def wait_next() -> Packet | None:
-            async with self._condition:
+    async def _read_backlog[T](
+        self,
+        take: Callable[[], T | None],
+        timeout: float | None,
+    ) -> T | None:
+        generation = self._generation
+        deadline = asyncio.timeout(timeout)
+        try:
+            async with deadline, self._condition:
                 while True:
                     self._check_generation(generation)
-                    if self._packet_backlog:
-                        return self._packet_backlog.pop(0)
+                    if (item := take()) is not None:
+                        return item
                     if self._reader_error is not None:
                         raise self._reader_error
                     if self._closed:
                         return None
                     await self._condition.wait()
-
-        try:
-            if timeout is None:
-                return await wait_next()
-            return await asyncio.wait_for(wait_next(), timeout)
         except TimeoutError:
-            return None
+            if deadline.expired():
+                return None
+            raise
 
     async def write_packet(self, packet: Packet) -> None:
         """Write original bytes, tracking decodable tRPC commands like send()."""
@@ -377,32 +383,16 @@ class TekmarTn4Session:
         await self._write_transport(packet)
 
     async def _write_transport(self, packet: Packet) -> None:
-        if self._trace is not None:
-            self._trace.record(packet, outbound=True)
+        for trace in self._traces:
+            trace.record(packet, outbound=True)
         await self.transport.write_packet(packet)
 
     async def read_message(self, timeout: float | None = None) -> TrpcPacket | None:
         """Read the next unmatched tRPC message, returning None on timeout."""
-        generation = self._generation
-
-        async def wait_next() -> TrpcPacket | None:
-            async with self._condition:
-                while True:
-                    self._check_generation(generation)
-                    if self._message_backlog:
-                        return self._message_backlog.pop(0)
-                    if self._reader_error is not None:
-                        raise self._reader_error
-                    if self._closed:
-                        return None
-                    await self._condition.wait()
-
-        try:
-            if timeout is None:
-                return await wait_next()
-            return await asyncio.wait_for(wait_next(), timeout)
-        except TimeoutError:
-            return None
+        return await self._read_backlog(
+            lambda: self._message_backlog.pop(0) if self._message_backlog else None,
+            timeout,
+        )
 
     async def read_until(
         self,
@@ -411,26 +401,10 @@ class TekmarTn4Session:
         timeout: float | None = None,
     ) -> TrpcPacket | None:
         """Read unmatched tRPC messages until one matches or timeout expires."""
-        generation = self._generation
-
-        async def wait_match() -> TrpcPacket | None:
-            async with self._condition:
-                while True:
-                    self._check_generation(generation)
-                    if (message := self._pop_message_backlog(predicate)) is not None:
-                        return message
-                    if self._reader_error is not None:
-                        raise self._reader_error
-                    if self._closed:
-                        return None
-                    await self._condition.wait()
-
-        try:
-            if timeout is None:
-                return await wait_match()
-            return await asyncio.wait_for(wait_match(), timeout)
-        except TimeoutError:
-            return None
+        return await self._read_backlog(
+            lambda: self._pop_message_backlog(predicate),
+            timeout,
+        )
 
     async def write_message(self, message: TrpcPacket) -> None:
         """Write one tRPC message."""
@@ -789,18 +763,34 @@ class TekmarTn4Session:
             self._error_reports = None
 
     @contextmanager
-    def trace_packets(self, trace: NormalTrace | NormalPeerCapture) -> Iterator[None]:
-        """Attach one diagnostic observer without consuming application replies."""
+    def trace_packets(
+        self,
+        trace: NormalTrace | NormalPeerCapture,
+        *,
+        follow: bool = False,
+    ) -> Iterator[None]:
+        """Own the trace or follow its current configuration with a separate buffer."""
         self._raise_if_unavailable()
-        if self._trace is not None:
+        if follow and not self._traces:
+            msg = "no active Normal trace to follow"
+            raise ProtocolError(msg)
+        if (not follow and self._traces) or trace in self._traces:
             msg = "a Normal trace already owns this session"
             raise ProtocolError(msg)
-        self._trace = trace
+        self._traces.add(trace)
         try:
             yield
         finally:
-            self._trace = None
-            trace.finish()
+            if not follow and trace in self._traces:
+                self._finish_traces()
+            else:
+                self._traces.discard(trace)
+                trace.finish()
+
+    def _finish_traces(self, err: BaseException | None = None) -> None:
+        for trace in self._traces:
+            trace.finish(err)
+        self._traces.clear()
 
     async def _read_loop(self) -> None:
         while not self._closed:
@@ -897,8 +887,8 @@ class TekmarTn4Session:
                 callback(packet)
             except Exception:
                 LOGGER.exception("tekmar tN4 packet observer failed")
-        if self._trace is not None:
-            self._trace.record(packet, outbound=False)
+        for trace in self._traces:
+            trace.record(packet, outbound=False)
         async with self._condition:
             self._packet_backlog.append(packet)
             self._trim_packet_backlog()
@@ -1205,8 +1195,7 @@ class TekmarTn4Session:
 
     async def _set_reader_error(self, err: BaseException) -> None:
         self._closed = True
-        if self._trace is not None:
-            self._trace.finish(err)
+        self._finish_traces(err)
         self._finish_errors(err)
         self._reader_error = err
         await self._fail_pending(err)

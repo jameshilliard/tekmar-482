@@ -1,6 +1,7 @@
 import asyncio
 import json
 import unittest
+from contextlib import ExitStack
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
@@ -11,11 +12,13 @@ from tekmar_tn4 import (
     GatewayTraceGap,
     InvalidCapture,
     NormalPeerCapture,
+    NormalTrace,
     ProtocolError,
     TekmarTn4Client,
     Tn4Frame,
     Tn4Path,
     Tn4State,
+    TracePacket,
     discover_native,
     watch_native,
 )
@@ -55,6 +58,55 @@ async def restore(wire: Wire, *, tail: bool = False) -> None:
 
 
 class PeerCaptureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_follow_existing_trace_never_changes_mask_or_consumes_owner_records(
+        self,
+    ) -> None:
+        state = "040bf04b5404" + "00" * 40
+        wire = Script(
+            ("0101f04b54", _CAPS),
+            ("010bf04b54", state),
+            ("010bf04b54", state),
+        )
+        owner = NormalTrace(16)
+        packet = trace("00 02 01000000" + _IDENTITY + " 01")
+        async with TekmarTn4Client(wire) as client, asyncio.timeout(1):
+            with client.session.trace_packets(owner):
+                async with BridgeManagement(client).native_session(
+                    [2],
+                    follow_trace=True,
+                ) as shared:
+                    wire.queue_packet(trace("00 04 01000000" + _STATUS + " 00"))
+                    wire.queue_packet(packet)
+                    received = await shared.peers.read()
+                    assert isinstance(received, Tn4Frame) and received.port == 2
+                assert not owner.closed and shared.peers.closed
+                assert shared.peers.gateway_drops == (0,) * 5
+                assert any(
+                    isinstance(r, TracePacket) and r.packet == packet
+                    for r in owner.drain()
+                )
+        assert not wire.rows
+
+    async def test_follow_refuses_a_disabled_port_and_wakes_on_owner_exit(self) -> None:
+        wire = Script(("0101f04b54", _CAPS), ("010bf04b54", "040bf04b5404" + "00" * 40))
+        async with TekmarTn4Client(wire) as client, asyncio.timeout(1):
+            follower = NormalPeerCapture(4, 4, None)
+            with ExitStack() as owner:
+                owner.enter_context(client.session.trace_packets(NormalTrace(8)))
+                with self.assertRaisesRegex(ProtocolError, "enable monitoring"):
+                    async with BridgeManagement(client).native_session(
+                        [4],
+                        follow_trace=True,
+                    ):
+                        self.fail("accepted a disabled port")
+                with client.session.trace_packets(follower, follow=True):
+                    pending = asyncio.create_task(follower.read())
+                    await asyncio.sleep(0)
+                    owner.close()
+                    with self.assertRaises(ConnectionClosedError):
+                        await pending
+        assert not wire.rows
+
     async def test_fences_filter_in_one_uart_burst_and_restore(self) -> None:
         wire = Wire()
 

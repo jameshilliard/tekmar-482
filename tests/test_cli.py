@@ -28,6 +28,7 @@ from tekmar_tn4.cli import (
     parse_fields,
     parse_host_port,
     run,
+    supports_normal_session,
 )
 
 if TYPE_CHECKING:
@@ -70,6 +71,21 @@ def client_factory(
 
 
 class CliTest(unittest.IsolatedAsyncioTestCase):
+    def test_session_sharing_rejects_transport_and_reporting_changes(self) -> None:
+        parser = build_parser()
+        for words, expected in (
+            (["discover", "--passive"], True),
+            (["discover", "--raw"], False),
+            (["panel"], True),
+            (["panel", "--auto-update"], False),
+            (["discover", "--vendor"], True),
+            (["discover", "--vendor", "--manage-reporting"], False),
+            (["discover", "--vendor", "--disable-setback"], False),
+        ):
+            with self.subTest(words=words):
+                args = parser.parse_args([*words, "--tcp", "127.0.0.1:3001"])
+                self.assertIs(supports_normal_session(args), expected)
+
     async def test_decode_capture_without_transport(self) -> None:
         frame = bytes.fromhex("ca0c010003190000007d71234205820335")
         invalid = bytes.fromhex("ca0b01040200000000020900ab804835")

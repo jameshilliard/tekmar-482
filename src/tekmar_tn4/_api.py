@@ -5,7 +5,7 @@ from ._capture import GatewayTraceGap
 from ._firmware_info import FirmwareInfo, FirmwareTarget
 from ._wire import GatewayEndpoint
 from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
-from .bridge import BridgeClient, PanelState
+from .bridge import BridgeClient
 from .client import TekmarTn4Client
 from .constants import (
     DEFAULT_BAUDRATE,
@@ -81,6 +81,7 @@ from .management import (
     BridgeMode,
     ErrorReporting,
     LinkServiceTiming,
+    PanelState,
     PortTransmitTiming,
     TransmitTimingMiss,
 )

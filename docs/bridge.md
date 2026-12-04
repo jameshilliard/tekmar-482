@@ -462,7 +462,10 @@ to read multiple peers with **one** on-wire request. Node 1 is bit 0;
 node 31 is bit 30. The gateway waits ten seconds to send, then ten seconds
 between distinct peer replies; duplicates never extend the wait. For a slow
 line, allow over twenty seconds for the host's initial wait to cover both
-windows. After each part `--timeout` starts again. A gateway expiry returns
+windows. The host first allows one `timeout` interval for admission, including
+any wait for an edit on that port and gateway negotiation. An acknowledged
+read gets its own result window; each distinct part starts that window again.
+A gateway expiry returns
 the actual transmit outcome, any replies, and the remaining `missing_nodes`.
 A host timeout or gateway control-queue drop is an error, not evidence of
 device absence. Reads and edits

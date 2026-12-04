@@ -7,7 +7,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import asdict
 from functools import partial
 from io import DEFAULT_BUFFER_SIZE
@@ -123,6 +123,7 @@ from .raw import (
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from contextlib import AbstractAsyncContextManager
 
     from .models import (
         AvailableInfo,
@@ -145,6 +146,7 @@ class CliError(Exception):
 
 
 ClientFactory = Callable[[argparse.Namespace], TekmarTn4Client]
+type _CommandLink = BridgeClient | TekmarTn4Client
 _MAX_TCP_PORT = 65535
 _WATCH_COMMANDS = frozenset({"watch-native", "watch-climate"})
 _OBSERVED_READS = _WATCH_COMMANDS | {"read-water"}
@@ -152,6 +154,7 @@ _CAPTURE_COMMANDS = _OBSERVED_READS | {"monitor", "discover", "dump"}
 _ADDRESSED_READS = frozenset(
     {"read-block", "read-device", "read-schedule", "read-sensors"},
 )
+GATEWAY_COMMANDS = frozenset({"gateway-info", "panel", "led-test", "probe"})
 _BLOCK_EDITS = frozenset(
     {
         "write-block",
@@ -162,6 +165,21 @@ _BLOCK_EDITS = frozenset(
         "write-schedule",
         "configure-schedule",
     },
+)
+_SHARED_NORMAL_COMMANDS = (
+    _ADDRESSED_READS
+    | _BLOCK_EDITS
+    | GATEWAY_COMMANDS
+    | frozenset(LINE_COMMANDS)
+    | {
+        "read-status",
+        "read-water",
+        "discover",
+        "dump",
+        "set-device-group",
+        "set-snowmelt-group",
+        "stage-command",
+    }
 )
 
 
@@ -729,13 +747,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
 
+def supports_normal_session(args: argparse.Namespace) -> bool:
+    """Whether a command can borrow a Normal session without changing its mode."""
+    if getattr(args, "auto_update", False) or getattr(args, "raw", False):
+        return False
+    if args.vendor:
+        return (
+            args.command in {"gateway-info", "discover", "dump"}
+            and not getattr(args, "manage_reporting", False)
+            and getattr(args, "setback_enable", None) is None
+        )
+    return args.command in _SHARED_NORMAL_COMMANDS
+
+
 async def run(
     args: argparse.Namespace,
     *,
     client_factory: ClientFactory | None = None,
+    normal_client: TekmarTn4Client | None = None,
     stdout: TextIO = sys.stdout,
 ) -> int:
-    """Run an already-parsed command."""
+    """Run a parsed command, optionally borrowing a Normal session and its trace."""
+    if normal_client is not None and (
+        client_factory is not None or not supports_normal_session(args)
+    ):
+        msg = "this operation cannot borrow a Normal session"
+        raise CliError(msg)
     if args.command == "decode-capture":
         await asyncio.to_thread(
             _decode_capture,
@@ -766,7 +803,7 @@ async def run(
                 stdout.write(f"{block:#04x} {block.name.lower()}: {', '.join(names)}\n")
         return 0
     if not args.vendor:
-        return await _native(args, stdout)
+        return await _native(args, stdout, normal_client)
     if (
         hasattr(args, "block_timeout")
         or hasattr(args, "line_status")
@@ -793,7 +830,11 @@ async def run(
         msg = "this operation is not available with --vendor"
         raise CliError(msg)
     factory = client_factory or client_from_args
-    async with factory(args) as client:
+    async with (
+        nullcontext(normal_client)
+        if normal_client is not None
+        else factory(args) as client
+    ):
         if args.command == "gateway-info":
             await _gateway_info(client, args, stdout)
         elif args.command == "discover":
@@ -899,61 +940,85 @@ async def _manage_firmware(
     return {"updated": changed}
 
 
-async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
+@asynccontextmanager
+async def _command_link(
+    args: argparse.Namespace,
+    client: TekmarTn4Client | None,
+) -> AsyncIterator[_CommandLink]:
+    if client is not None:
+        with client.session.connection_scope():
+            yield client
+        return
+    async with open_gateway(_endpoint(args), auto_update=args.auto_update) as bridge:
+        if not isinstance(bridge, BridgeClient):
+            msg = "expected native firmware"
+            raise CliError(msg)
+        yield bridge
+
+
+def _exclusive(link: _CommandLink) -> BridgeClient:
+    if not isinstance(link, BridgeClient):
+        msg = "this operation requires exclusive gateway access"
+        raise CliError(msg)
+    return link
+
+
+def _normal_client(link: _CommandLink) -> AbstractAsyncContextManager[TekmarTn4Client]:
+    return (
+        nullcontext(link)
+        if isinstance(link, TekmarTn4Client)
+        else link.normal(select_mode=False)
+    )
+
+
+async def _native(
+    args: argparse.Namespace,
+    stdout: TextIO,
+    client: TekmarTn4Client | None,
+) -> int:
     def emit(value: object) -> None:
         stdout.write((json.dumps(value) if args.json else str(value)) + "\n")
         if args.command in {"watch-climate", "watch-native", "trace-normal", "errors"}:
             stdout.flush()
 
     if handler := _NATIVE_SENDS.get(args.command):
-        return await handler(args, emit)
+        return await handler(args, emit, client)
     _validate_native_args(args)
-    endpoint = _endpoint(args)
     if args.command in {"install", "update", "backup-firmware"}:
-        emit(await _manage_firmware(args, endpoint))
+        emit(await _manage_firmware(args, _endpoint(args)))
         return 0
-    async with open_gateway(endpoint, auto_update=args.auto_update) as bridge:
-        if not isinstance(bridge, BridgeClient):
-            msg = "expected native firmware"
-            raise CliError(msg)
-        if args.command == "gateway-info":
-            emit({"firmware": "custom", **asdict(await bridge.firmware_info())})
-        elif args.command == "panel":
-            emit(asdict(await bridge.panel()))
-        elif args.command == "led-test":
-            await bridge.test_leds()
-        elif args.command == "probe":
-            emit({"timers_mask_timestamps": await bridge.probe(duration=args.duration)})
+    async with _command_link(args, client) as bridge:
+        if args.command in GATEWAY_COMMANDS:
+            response = await run_gateway_command(args, _controls(bridge))
+            if response is not None:
+                emit(response)
         elif args.command == "errors":
-            await run_errors(bridge, args, emit)
+            await run_errors(_exclusive(bridge), args, emit)
         elif args.command == "timing":
-            async with bridge.normal(select_mode=False) as client:
-                management = BridgeManagement(client)
+            physical = _exclusive(bridge)
+            async with physical.normal(select_mode=False) as normal:
+                management = BridgeManagement(normal)
                 emit(
                     {
                         "service": asdict(await management.link_service_timing()),
                         "ports": [
                             asdict(await management.port_transmit_timing(port))
-                            for port in dict.fromkeys(args.port or bridge.field_ports)
+                            for port in dict.fromkeys(args.port or physical.field_ports)
                         ],
                     },
                 )
         elif args.command == "trace-normal" or (
             args.command == "request" and args.trace_port
         ):
-            await _normal_trace(bridge, args, emit)
+            await _normal_trace(_exclusive(bridge), args, emit)
         elif args.command == "request":
-            async with bridge.normal() as client:
-                await _request(client, args, stdout)
+            async with _exclusive(bridge).normal() as normal:
+                await _request(normal, args, stdout)
         elif args.command in _BLOCK_EDITS:
             return await _native_block_edit(bridge, args, emit)
-        elif args.command in {
-            "read-block",
-            "read-device",
-            "read-sensors",
+        elif args.command in _ADDRESSED_READS | {
             "set-device-group",
             "set-snowmelt-group",
-            "read-schedule",
         }:
             return await _native_addressed(bridge, args, emit)
         elif args.command in {
@@ -964,7 +1029,7 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
         }:
             return await _native_status(bridge, args, emit)
         elif args.command == "send":
-            async with bridge.stream(diagnostics=False) as stream:
+            async with _exclusive(bridge).stream(diagnostics=False) as stream:
                 try:
                     async with asyncio.timeout(10):
                         result = await stream.send(args.port, bytes.fromhex(args.body))
@@ -988,21 +1053,40 @@ async def _native(args: argparse.Namespace, stdout: TextIO) -> int:
     return 0
 
 
+def _controls(link: _CommandLink) -> BridgeManagement | BridgeClient:
+    return BridgeManagement(link) if isinstance(link, TekmarTn4Client) else link
+
+
+async def run_gateway_command(
+    args: argparse.Namespace,
+    controls: BridgeManagement | BridgeClient,
+) -> dict[str, object] | None:
+    """Run a gateway-local command without changing mode or opening a connection."""
+    match args.command:
+        case "gateway-info":
+            return {"firmware": "custom", **asdict(await controls.firmware_info())}
+        case "panel":
+            return asdict(await controls.panel())
+        case "probe":
+            return {
+                "timers_mask_timestamps": await controls.probe(duration=args.duration),
+            }
+        case "led-test":
+            await controls.test_leds()
+            return None
+        case _:
+            msg = f"not a gateway-local command: {args.command}"
+            raise CliError(msg)
+
+
 async def _native_status(
-    bridge: BridgeClient,
+    bridge: _CommandLink,
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> int:
     if args.command == "read-status":
-        if args.raw:
-            async with bridge.stream(
-                ack_ports=(args.port,) if args.ack else (),
-                diagnostics=False,
-            ) as stream:
-                answer = await read_status_from_args(stream, args)
-        else:
-            async with bridge.normal(select_mode=False) as client:
-                answer = await read_status_from_args(BridgeManagement(client), args)
+        async with _addressed_session(bridge, args) as stream:
+            answer = await read_status_from_args(stream, args)
         emit(_status_fields(answer))
         return int(not answer.answered)
     async with _capture_session(bridge, args) as peers:
@@ -1049,6 +1133,7 @@ async def _native_status(
 async def _broadcast(
     args: argparse.Namespace,
     emit: Callable[[object], None],
+    client: TekmarTn4Client | None,
 ) -> int:
     announcement, description = prepare_broadcast(args)
     if not args.raw and (args.source_subnet or args.source_node):
@@ -1060,25 +1145,17 @@ async def _broadcast(
     if not args.confirm:
         emit({"preview": description})
         return 0
-    async with open_gateway(_endpoint(args), auto_update=args.auto_update) as bridge:
-        if not isinstance(bridge, BridgeClient):
-            msg = "expected native firmware"
-            raise CliError(msg)
-        if not args.raw:
-            async with bridge.normal(select_mode=False) as client:
-                return await send_broadcast(
-                    BridgeManagement(client),
-                    announcement,
-                    args.timeout,
-                    emit,
-                )
-        async with bridge.stream(diagnostics=False) as stream:
-            return await send_broadcast(stream, announcement, args.timeout, emit)
+    async with (
+        _command_link(args, client) as bridge,
+        _addressed_session(bridge, args) as stream,
+    ):
+        return await send_broadcast(stream, announcement, args.timeout, emit)
 
 
 async def _stage_command(
     args: argparse.Namespace,
     emit: Callable[[object], None],
+    client: TekmarTn4Client | None,
 ) -> int:
     command, selection = stage_from_args(args)
     if not isfinite(args.timeout) or args.timeout <= 0:
@@ -1087,19 +1164,18 @@ async def _stage_command(
     if not args.confirm:
         emit({"preview": stage_preview(args.port, command, selection)})
         return 0
-    async with open_gateway(_endpoint(args), auto_update=args.auto_update) as bridge:
-        if not isinstance(bridge, BridgeClient):
-            msg = "expected native firmware"
-            raise CliError(msg)
-        async with bridge.normal(select_mode=False) as client:
-            return await send_stage(
-                BridgeManagement(client),
-                args.port,
-                command,
-                selection,
-                args.timeout,
-                emit,
-            )
+    async with (
+        _command_link(args, client) as bridge,
+        _normal_client(bridge) as normal,
+    ):
+        return await send_stage(
+            BridgeManagement(normal),
+            args.port,
+            command,
+            selection,
+            args.timeout,
+            emit,
+        )
 
 
 _NATIVE_SENDS = dict.fromkeys(LINE_COMMANDS, _broadcast) | {
@@ -1173,22 +1249,22 @@ def _emit_peer_details(state: Tn4State, emit: Callable[[object], None]) -> None:
 
 @asynccontextmanager
 async def _addressed_session(
-    bridge: BridgeClient,
+    bridge: _CommandLink,
     args: argparse.Namespace,
 ) -> AsyncIterator[BridgeManagement | BridgeStream]:
-    if args.raw:
-        async with bridge.stream(
-            ack_ports=(args.port,) if args.ack else (),
+    if getattr(args, "raw", False):
+        async with _exclusive(bridge).stream(
+            ack_ports=(args.port,) if getattr(args, "ack", False) else (),
             diagnostics=False,
         ) as stream:
             yield stream
     else:
-        async with bridge.normal(select_mode=False) as client:
+        async with _normal_client(bridge) as client:
             yield BridgeManagement(client)
 
 
 async def _native_addressed(
-    bridge: BridgeClient,
+    bridge: _CommandLink,
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> int:
@@ -1275,19 +1351,12 @@ async def _native_addressed(
 
 
 async def _native_block_edit(
-    bridge: BridgeClient,
+    bridge: _CommandLink,
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> int:
-    if args.raw:
-        async with bridge.stream(
-            ack_ports=(args.port,) if args.ack else (),
-            diagnostics=False,
-        ) as stream:
-            result = await _run_block_edit(stream, args)
-    else:
-        async with bridge.normal(select_mode=False) as client:
-            result = await _run_block_edit(BridgeManagement(client), args)
+    async with _addressed_session(bridge, args) as stream:
+        result = await _run_block_edit(stream, args)
     if isinstance(result, ScheduleSetupResult):
         emit(
             {
@@ -1421,7 +1490,7 @@ def _capture_normal(args: argparse.Namespace) -> bool:
 
 @asynccontextmanager
 async def _capture_session(
-    bridge: BridgeClient,
+    bridge: _CommandLink,
     args: argparse.Namespace,
 ) -> AsyncIterator[NormalNativeSession | BridgeStream]:
     if _capture_normal(args):
@@ -1431,12 +1500,15 @@ async def _capture_session(
             else getattr(args, "ports", None)
         )
         async with (
-            bridge.normal(select_mode=False) as client,
-            BridgeManagement(client).native_session(ports) as peers,
+            _normal_client(bridge) as client,
+            BridgeManagement(client).native_session(
+                ports,
+                follow_trace=isinstance(bridge, TekmarTn4Client),
+            ) as peers,
         ):
             yield peers
     else:
-        async with bridge.stream(
+        async with _exclusive(bridge).stream(
             ack_ports=getattr(args, "ack_port", ()),
             diagnostics=args.command not in _OBSERVED_READS,
         ) as raw:
@@ -1444,7 +1516,7 @@ async def _capture_session(
 
 
 async def _native_capture(
-    bridge: BridgeClient,
+    bridge: _CommandLink,
     args: argparse.Namespace,
     emit: Callable[[object], None],
 ) -> None:
@@ -1457,10 +1529,11 @@ async def _native_capture(
         msg = "duration and frame limit must be positive"
         raise CliError(msg)
     if args.command == "dump":
+        controls = _controls(bridge)
         emit(
             {
-                "panel": asdict(await bridge.panel()),
-                **asdict(await bridge.firmware_info()),
+                "panel": asdict(await controls.panel()),
+                **asdict(await controls.firmware_info()),
             },
         )
 
@@ -1520,7 +1593,7 @@ async def _native_capture(
     if raw_dump is not None:
         # A discovery deadline can cancel a probe before its TxResult. The
         # previous stream has drained that send before we reuse its port.
-        async with bridge.stream(ack_ports=args.ack_port) as scan:
+        async with _exclusive(bridge).stream(ack_ports=args.ack_port) as scan:
             # A new session must not inherit the previous loop mapping.
             observed = Tn4State()
             await dump(scan, raw_dump)

@@ -56,6 +56,30 @@ class Wire(NullTransport):
 
 
 class NormalBlockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_deadline_covers_port_wait_and_admission(self) -> None:
+        wire = Wire()
+        async with TekmarTn4Client(wire) as client:
+            manager = BridgeManagement(client)
+            for lock in (
+                client.session.normal_edit_locks[2],
+                client.session.normal_operation_admission,
+            ):
+                async with lock, asyncio.timeout(1):
+                    # The outer deadline is only a test watchdog.
+                    with self.assertRaises(TimeoutError):
+                        await manager.read_block_group(
+                            2,
+                            _QUERY,
+                            timeout=0.01,
+                            wait_for_edits=True,
+                        )
+                assert wire.out.empty() and not client.session.report_subscription_count
+            async with asyncio.timeout(1):
+                with self.assertRaises(TimeoutError):
+                    await manager.read_block(2, _QUERY, timeout=0.01)
+            await wire.expect(_CAP)
+            assert wire.out.empty() and not client.session.report_subscription_count
+
     async def test_cli_uses_normal_without_switching_or_enabling_link_ack(self) -> None:
         script = Script(
             (_CAP, _SUPPORT),

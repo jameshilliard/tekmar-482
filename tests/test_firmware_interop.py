@@ -779,16 +779,17 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             _block(4, "2a 80000000", "0000", "6e72a209 00003f 440d03 b60402"),
         )
         evidence: list[Tn4Path] = []
+        admitted = asyncio.Event()
         complete = asyncio.Event()
         rejections = 0
 
         def on_packet(packet: Packet, outbound: bool, _literal: bool) -> None:  # noqa: FBT001
             nonlocal rejections
-            if (
-                not outbound
-                and packet.type == 6
-                and packet.data == bytes.fromhex("0406f04b54 0ff04b54 01")
-            ):
+            if outbound or packet.type != 6:
+                return
+            if packet.data.startswith(bytes.fromhex("040ff04b54 03")):
+                admitted.set()
+            elif packet.data == bytes.fromhex("0406f04b54 0ff04b54 01"):
                 rejections += 1
 
         def observe(path: Tn4Path, state: Tn4State) -> None:
@@ -803,12 +804,13 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 manager.native_session([3, 4]) as capture,
                 asyncio.TaskGroup() as tasks,
             ):
-                with self.assertRaises(TimeoutError):
-                    await manager.read_block(
-                        3,
-                        Tn4BlockQuery(_THERMOSTAT, 0x41),
-                        timeout=0.02,
-                    )
+                read = tasks.create_task(
+                    manager.read_block(3, Tn4BlockQuery(_THERMOSTAT, 0x41)),
+                )
+                await admitted.wait()
+                read.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await read
                 watch = tasks.create_task(
                     watch_native(capture, [blocked, healthy], on_change=observe),
                 )
