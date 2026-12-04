@@ -147,7 +147,11 @@ class BridgeClient:
                 if (packet := self._parser.feed(byte)) is not None:
                     self._observe(packet, outbound=False)
                     return packet
-            chunk = await self._wire.reader.read(256)
+            try:
+                chunk = await self._wire.reader.read(256)
+            except OSError as err:
+                msg = f"gateway read failed: {err}"
+                raise ConnectionClosedError(msg) from err
             if not chunk:
                 msg = "gateway disconnected"
                 raise ConnectionClosedError(msg)
@@ -159,9 +163,13 @@ class BridgeClient:
 
     async def _write_packet(self, packet: Packet) -> None:
         self._observe(packet, outbound=True)
-        await self._wire.write(
-            serialize(packet, literal_header=self._parser.literal_header),
-        )
+        try:
+            await self._wire.write(
+                serialize(packet, literal_header=self._parser.literal_header),
+            )
+        except OSError as err:
+            msg = f"gateway write failed: {err}"
+            raise ConnectionClosedError(msg) from err
 
     async def _write_raw(self, body: bytes) -> None:
         await self._write_packet(Packet(TYPE_TN4, body))

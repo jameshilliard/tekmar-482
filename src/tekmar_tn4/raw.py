@@ -353,6 +353,9 @@ class RawLink(Protocol):
 class BridgeStream(RawLink, NativeReader, DeviceOperations, Protocol):
     """Extended Raw link with addressed device operations."""
 
+    @property
+    def management(self) -> BridgeManagement: ...
+
     async def read_status(
         self,
         port: int,
@@ -413,20 +416,20 @@ class RawDispatcher(RawDeviceOperations):
         self._error: Exception | None = None
 
     @property
-    def error_reporting(self) -> ErrorReporting:
+    def management(self) -> BridgeManagement:
         self._check_active()
         if self._management is None:
             msg = "no management session attached to the Raw dispatcher"
             raise ProtocolError(msg)
-        return self._management.error_reporting
+        return self._management
+
+    @property
+    def error_reporting(self) -> ErrorReporting:
+        return self.management.error_reporting
 
     @property
     def traffic(self) -> TrafficCounters:
-        self._check_active()
-        if self._management is None:
-            msg = "no management session attached to the Raw dispatcher"
-            raise ProtocolError(msg)
-        return self._management.traffic
+        return self.management.traffic
 
     def _check_active(self) -> None:
         if self._error is not None:

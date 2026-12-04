@@ -31,6 +31,7 @@ from tekmar_tn4 import (
     StockFirmwareError,
     TekmarTn4Client,
     Tn4Frame,
+    TrpcMethod,
     TrpcPacket,
     TxResult,
     TxStatus,
@@ -109,25 +110,64 @@ def raw_wire(data: bytes) -> bytes:
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_normal_disconnect_is_not_a_read_deadline(self) -> None:
+        received = asyncio.Event()
+
+        async def idle(
+            reader: asyncio.StreamReader,
+            _writer: asyncio.StreamWriter,
+        ) -> None:
+            await reader.readexactly(1)
+            received.set()
+            await reader.read()
+
+        for deadline in (None, 1):
+            received.clear()
+            async with (
+                asyncio.timeout(3),
+                listen(idle) as endpoint,
+                endpoint.connect() as wire,
+                BridgeClient(wire).normal(select_mode=False) as client,
+                client.session.reports() as reports,
+            ):
+                self.assertIsNone(await client.session.read_packet(timeout=0.01))
+                read = asyncio.create_task(
+                    client.session.read_message(timeout=deadline),
+                )
+                request = asyncio.create_task(
+                    client.request_response(
+                        TrpcMethod.PROTOCOL_VERSION,
+                        timeout=deadline,
+                    ),
+                )
+                await received.wait()
+                error = TimeoutError(errno.ETIMEDOUT, "connection timed out")
+                wire.reader.set_exception(error)
+                for waiter in (read, request, anext(reports)):
+                    with self.assertRaises(ConnectionClosedError) as caught:
+                        await waiter
+                    self.assertIs(caught.exception.__cause__, error)
+
+    async def test_normal_write_failure_is_not_a_missing_reply(self) -> None:
         async def idle(
             reader: asyncio.StreamReader,
             _writer: asyncio.StreamWriter,
         ) -> None:
             await reader.read()
 
+        error = TimeoutError(errno.ETIMEDOUT, "socket write timed out")
         async with (
             asyncio.timeout(3),
             listen(idle) as endpoint,
             endpoint.connect() as wire,
             BridgeClient(wire).normal(select_mode=False) as client,
-            client.session.reports() as reports,
         ):
-            self.assertIsNone(await client.session.read_packet(timeout=0.01))
-            error = TimeoutError(errno.ETIMEDOUT, "connection timed out")
-            wire.reader.set_exception(error)
-            with self.assertRaises(TimeoutError) as caught:
-                await anext(reports)
-            self.assertIs(caught.exception, error)
+            with (
+                patch.object(type(wire), "write", side_effect=error) as write,
+                self.assertRaises(ConnectionClosedError) as caught,
+            ):
+                await client.request_response(TrpcMethod.PROTOCOL_VERSION, timeout=None)
+            self.assertIs(caught.exception.__cause__, error)
+            write.assert_awaited_once()
 
     def test_485_alert_reports(self) -> None:
         for data, expected in (

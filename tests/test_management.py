@@ -17,6 +17,7 @@ from tekmar_tn4 import (
     TransmitTimingMiss,
 )
 from tekmar_tn4.protocol.packet import TYPE_TRPC, Packet
+from tekmar_tn4.raw import NativePortBusyError
 
 
 class Script(NullTransport):
@@ -126,7 +127,7 @@ class ManagementTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await manager.request_identity(Tn4Path(2, 0x42, 0))
             await manager.request_identity(target)
-            with self.assertRaisesRegex(ProtocolError, "busy"):
+            with self.assertRaisesRegex(NativePortBusyError, "busy"):
                 await manager.request_identity(target)
             with self.assertRaisesRegex(ProtocolError, "did not accept"):
                 await manager.request_identity(target)

@@ -344,6 +344,8 @@ class _Management:
                 if command.method in _PORT_OPERATIONS:
                     raise _OccupiedPortError(packet)
                 msg = "gateway is busy; management operation was not accepted"
+                if command.method is BridgeMethod.NORMAL_IDENTITY:
+                    raise NativePortBusyError(msg)
             elif reason == b"\x02":
                 msg = "gateway rejected the management service or payload"
             elif reason == b"\x03":
