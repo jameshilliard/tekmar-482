@@ -172,6 +172,7 @@ _SHARED_NORMAL_COMMANDS = (
     | GATEWAY_COMMANDS
     | frozenset(LINE_COMMANDS)
     | {
+        "block-cache",
         "read-status",
         "read-water",
         "discover",
@@ -469,6 +470,16 @@ def _add_gateway_commands(
         help="read service-loop and per-port transmit timing without changing mode",
     )
     timing.add_argument("--port", type=int, choices=TN4_PORTS, action="append")
+    cache = subparsers.add_parser(
+        "block-cache",
+        parents=[common],
+        help="read the MCU's block cache and change evidence without querying devices",
+    )
+    cache.add_argument(
+        "--rows",
+        action="store_true",
+        help="also enumerate cached block payloads",
+    )
 
 
 def _add_block_commands(
@@ -994,6 +1005,24 @@ async def _native(
                 emit(response)
         elif args.command == "errors":
             await run_errors(_exclusive(bridge), args, emit)
+        elif args.command == "block-cache":
+            async with _normal_client(bridge) as normal:
+                cache = BridgeManagement(normal).block_cache
+                emit({"stats": asdict(await cache.stats())})
+                async for change in cache.changes():
+                    emit({"read_discovery": asdict(change)})
+                if args.rows:
+                    async for row in cache.rows():
+                        emit(
+                            {
+                                "path": asdict(row.path),
+                                "block": row.slots.header.block_id,
+                                "selector": row.slots.header.selector,
+                                "generation": row.generation,
+                                "payload": row.payload.hex(),
+                                "slots": row.slots.supported(),
+                            },
+                        )
         elif args.command == "timing":
             physical = _exclusive(bridge)
             async with physical.normal(select_mode=False) as normal:

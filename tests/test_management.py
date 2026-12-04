@@ -33,6 +33,19 @@ class Script(NullTransport):
 
 
 class ManagementTest(unittest.IsolatedAsyncioTestCase):
+    async def test_cache_walk_ignores_other_hosts_directory_and_cursor_replies(
+        self,
+    ) -> None:
+        script = Script(
+            (
+                "0117f04b54010000",
+                "0417f04b5400 0417f04b54012b00 0417f04b54010000",
+            ),
+        )
+        async with TekmarTn4Client(script) as client:
+            assert [r async for r in BridgeManagement(client).block_cache.rows()] == []
+        assert not script.rows
+
     def test_field_ports_and_gateway_error_source_follow_the_board(self) -> None:
         for count in (4, 5):
             caps = BridgeCapabilities.from_payload(bytes((7, 0, count, 7)))

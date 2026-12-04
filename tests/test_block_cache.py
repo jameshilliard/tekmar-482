@@ -1,0 +1,131 @@
+"""Wire oracles for the MCU cache, independent of firmware layout helpers."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import aclosing
+from unittest import IsolatedAsyncioTestCase
+
+from tekmar_tn4 import (
+    BlockCache,
+    BlockCacheSnapshot,
+    CachedBlock,
+    CacheNotice,
+    ProtocolError,
+    ReportSubscription,
+    SlotChange,
+    Tn4Path,
+    TrpcCommand,
+    TrpcPacket,
+    TrpcService,
+)
+from tekmar_tn4.management import BridgeMethod
+
+DIRECTORY = bytes.fromhex(
+    "00 4001 0100 0800000000000000 0300000000000000 0100000000000000 08 01",
+)
+ROW = bytes.fromhex("01 2a00 0800000000000000 02 aa 0c 1400 02 ff01")
+CHANGE = bytes.fromhex(
+    "02 0100000000000000 34120000 02 aa 0c 1400 00 02 "
+    "0000000000000000 0001000000000000",
+)
+
+
+class TestBlockCache(IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.responses: dict[bytes, bytes] = {
+            b"": DIRECTORY,
+            bytes.fromhex("010000"): b"\x01\0\0" + ROW[1:],
+            bytes.fromhex("012b00"): bytes.fromhex("012b00"),
+            bytes.fromhex("0200"): b"\x02\0" + CHANGE[1:],
+        }
+        self.updates: list[bytes] = []
+        self.cache = BlockCache(self.request, self.update)
+
+    async def request(self, body: bytes) -> bytes:
+        return self.responses[body]
+
+    async def update(self, body: bytes) -> bytes:
+        self.updates.append(body)
+        return body
+
+    async def test_snapshot_and_changes_are_passive(self) -> None:
+        stats = await self.cache.stats()
+        assert (stats.capacity, stats.used, stats.missed_reports) == (320, 1, 3)
+        assert stats.reporting
+        rows = [row async for row in self.cache.rows()]
+        assert len(rows) == 1
+        assert rows[0].payload == bytes.fromhex("140002ff01")
+        assert rows[0].slots.supported() == {1: 1}
+        assert rows[0].path == Tn4Path(2, 0xAA, 12)
+        assert self.cache.decode_delta(ROW) == rows[0]
+        assert self.cache.decode_delta(b"\x03") is CacheNotice.RESYNC
+        changes = [c async for c in self.cache.changes()]
+        assert len(changes) == 1
+        assert changes[0].changes == (SlotChange(1, 0, 1),)
+        assert changes[0].gateway_ms == 0x1234
+        assert changes[0].selector is None
+        assert not self.updates
+        await self.cache.set_reporting(enabled=True)
+        assert self.updates == [b"\x01"]
+
+    async def test_invalid_rows_are_not_imported_as_state(self) -> None:
+        for tail in ("44000207", "1400850102", "14002101020304"):
+            with self.subTest(tail=tail), self.assertRaises(ProtocolError):
+                self.cache.decode_delta(ROW[:14] + bytes.fromhex(tail))
+        for bad in (b"", b"\x01", b"\x03\x00", ROW[:13] + b"\xff" + ROW[14:]):
+            with self.subTest(bad=bad), self.assertRaises(ProtocolError):
+                self.cache.decode_delta(bad)
+        self.responses[bytes.fromhex("012b00")] = bytes.fromhex("012b00") + ROW[1:]
+        with self.assertRaisesRegex(ProtocolError, "cursor"):
+            _ = [r async for r in self.cache.rows()]
+
+    async def test_invalid_stats_and_evidence(self) -> None:
+        self.responses[b""] = DIRECTORY[:-1] + b"\x02"
+        with self.assertRaises(ProtocolError):
+            await self.cache.stats()
+        self.responses[b""] = DIRECTORY
+        self.responses[b"\x02\x00"] = b"\x02\0" + CHANGE[1:-8] + bytes(8)
+        with self.assertRaises(ProtocolError):
+            _ = [c async for c in self.cache.changes()]
+
+    async def test_concurrent_snapshot_delta_and_resync(self) -> None:
+        queue: asyncio.Queue[
+            tuple[TrpcPacket, TrpcCommand | None] | BaseException | None
+        ] = asyncio.Queue()
+
+        def send(data: bytes) -> None:
+            queue.put_nowait(
+                (
+                    TrpcPacket(
+                        TrpcService.REPORT,
+                        BridgeMethod.NORMAL_BLOCK_CACHE,
+                        extra=data,
+                    ),
+                    None,
+                ),
+            )
+
+        async def request(body: bytes) -> bytes:
+            if body == bytes.fromhex("010000") and self.responses[body] != body:
+                send(ROW[:3] + (9).to_bytes(8, "little") + ROW[11:-1] + b"\0")
+                self.responses[b""] = (
+                    DIRECTORY[:5] + (9).to_bytes(8, "little") + DIRECTORY[13:]
+                )
+            return await self.request(body)
+
+        cache = BlockCache(request, self.update)
+        reports = ReportSubscription(queue, lambda: None)
+        async with aclosing(cache.follow(reports)) as updates:
+            snapshot = await anext(updates)
+            assert isinstance(snapshot, BlockCacheSnapshot)
+            assert snapshot.generation == 9 and snapshot.rows[0].payload[-1] == 0
+            send(ROW[:3] + (10).to_bytes(8, "little") + ROW[11:])
+            delta = await anext(updates)
+            assert isinstance(delta, CachedBlock) and delta.generation == 10
+            self.responses[bytes.fromhex("010000")] = bytes.fromhex("010000")
+            self.responses[b""] = DIRECTORY[:3] + bytes(2) + self.responses[b""][5:]
+            send(b"\x03")
+            replacement = await anext(updates)
+            assert isinstance(replacement, BlockCacheSnapshot) and not replacement.rows
+            assert self.updates == [b"\x01"]

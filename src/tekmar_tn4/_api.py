@@ -5,6 +5,15 @@ from ._capture import GatewayTraceGap
 from ._firmware_info import FirmwareInfo, FirmwareTarget
 from ._wire import GatewayEndpoint
 from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
+from .block_cache import (
+    BlockCache,
+    BlockCacheSnapshot,
+    BlockCacheStats,
+    CachedBlock,
+    CacheNotice,
+    ReadDiscoveredChange,
+    SlotChange,
+)
 from .bridge import BridgeClient
 from .client import TekmarTn4Client
 from .constants import (
@@ -488,6 +497,9 @@ __all__ = [
     "AvailableInfo",
     "AvailableRuntime",
     "BaseRawStream",
+    "BlockCache",
+    "BlockCacheSnapshot",
+    "BlockCacheStats",
     "BlockReportHeader",
     "BoilerChillerOutput",
     "BoilerMaximum",
@@ -499,6 +511,8 @@ __all__ = [
     "BridgeStream",
     "BroadcastIssue",
     "BroadcastResult",
+    "CacheNotice",
+    "CachedBlock",
     "CaptureGap",
     "CaptureRecord",
     "ClimateChange",
@@ -649,6 +663,7 @@ __all__ = [
     "PumpElectricOutput",
     "RawLink",
     "RawTcpTpckTransport",
+    "ReadDiscoveredChange",
     "RejectReason",
     "RelayHeartbeat",
     "ReportOverflowError",
@@ -704,6 +719,7 @@ __all__ = [
     "SetpointTargets",
     "SetpointValues",
     "SlabStatus",
+    "SlotChange",
     "SnowmeltAddress",
     "SnowmeltApplication",
     "SnowmeltBlock",

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum, IntFlag
+from functools import partial
 from math import isfinite
 from typing import TYPE_CHECKING, Self
 
@@ -31,6 +32,7 @@ from ._normal_block import (
 )
 from ._normal_status import status_key, status_read_terminal, status_result
 from .alert_inputs import ALERT_INPUT_METHOD, AlertInput, AlertInputReading
+from .block_cache import NORMAL_BLOCK_CACHE_METHOD, BlockCache
 from .constants import DEFAULT_BLOCK_TIMEOUT, TN4_PORTS
 from .error_reports import ALL_SOURCES, ErrorReports, GatewayErrorCounter, source_mask
 from .exceptions import ConnectionClosedError, ProtocolError, TekmarError
@@ -74,6 +76,7 @@ if TYPE_CHECKING:
     from struct import Struct
 
     from ._bridge_diagnostics import ErrorReason
+    from .block_cache import BlockCacheSnapshot, CachedBlock
     from .client import TekmarTn4Client
     from .devices.identity import DeviceIdentity
     from .devices.state import Tn4Path
@@ -187,6 +190,7 @@ class BridgeFeature(IntFlag):
     LINK_TIMING = 16384
     NORMAL_STAGE_COMMAND = 32768
     NORMAL_SERVICE_FRAME = 65536
+    NORMAL_BLOCK_CACHE = 1 << 17
 
 
 class BridgeMethod(IntEnum):
@@ -212,6 +216,7 @@ class BridgeMethod(IntEnum):
     LINK_TIMING = LINK_TIMING_METHOD
     NORMAL_STAGE_COMMAND = 0x544BF015
     NORMAL_SERVICE_FRAME = 0x544BF016
+    NORMAL_BLOCK_CACHE = NORMAL_BLOCK_CACHE_METHOD
 
 
 _PORT_OPERATIONS = frozenset(
@@ -353,7 +358,10 @@ class _ExtensionCommand(TrpcCommand):
         return TrpcPacket(self.service_id, self.method_id, extra=self.payload)
 
 
+@dataclass(frozen=True, slots=True)
 class _ManagementMatch(ResponseMatch):
+    prefix: bytes = b""
+
     def matches(self, message: TrpcPacket) -> bool:
         if self.service_ids is None or message.service_id not in self.service_ids:
             return False
@@ -361,7 +369,9 @@ class _ManagementMatch(ResponseMatch):
             return not message.extra
         if message.method_id == BridgeMethod.ERROR:
             return message.extra[:4] == self.method_id.to_bytes(4, "little")
-        return super().matches(message)
+        return ResponseMatch.matches(self, message) and message.extra.startswith(
+            self.prefix,
+        )
 
 
 class _Management:
@@ -370,15 +380,21 @@ class _Management:
     def __init__(self, client: TekmarTn4Client) -> None:
         self._session = client.session
 
-    async def _exchange(self, command: TrpcCommand) -> TrpcPacket:
+    async def _exchange(
+        self,
+        command: TrpcCommand,
+        *,
+        prefix: bytes = b"",
+    ) -> TrpcPacket:
         exchange = (
             self._session.update_response
             if command.service == TrpcService.UPDATE
             else self._session.request_response
         )
+        match = _ManagementMatch.for_command(command)
         packet = await exchange(
             command,
-            response_match=_ManagementMatch.for_command(command),
+            response_match=replace(match, prefix=prefix) if prefix else match,
         )
         if packet is None:
             msg = f"no reply to management method {int(command.method):#x}"
@@ -525,6 +541,35 @@ class BridgeManagement(_Management):
         super().__init__(client)
         self.error_reporting = ErrorReporting(client)
         self.traffic = TrafficCounters(self._traffic_request)
+        self.block_cache = BlockCache(
+            partial(self._cache_exchange, TrpcService.REQUEST),
+            partial(self._cache_exchange, TrpcService.UPDATE),
+        )
+
+    async def _cache_exchange(self, service: TrpcService, body: bytes) -> bytes:
+        reply = await self._exchange(
+            _ExtensionCommand(service, BridgeMethod.NORMAL_BLOCK_CACHE, payload=body),
+            prefix=body or b"\0",
+        )
+        if reply.method_id != BridgeMethod.NORMAL_BLOCK_CACHE:
+            msg = "gateway does not implement the Normal block cache"
+            raise ProtocolError(msg)
+        return reply.extra
+
+    @asynccontextmanager
+    async def watch_block_cache(
+        self,
+    ) -> AsyncIterator[AsyncIterator[BlockCacheSnapshot | CachedBlock]]:
+        """Follow a snapshot and ordered changes without polling tN4."""
+
+        def relevant(packet: TrpcPacket) -> bool:
+            return (
+                packet.service is TrpcService.REPORT
+                and packet.method_id == BridgeMethod.NORMAL_BLOCK_CACHE
+            )
+
+        async with self._session.reports(predicate=relevant) as reports:
+            yield self.block_cache.follow(reports)
 
     async def _traffic_request(self, body: bytes) -> bytes:
         reply = await self._exchange(

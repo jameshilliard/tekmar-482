@@ -17,10 +17,12 @@ from typing import TYPE_CHECKING
 from tekmar_tn4 import (
     AddressFields,
     AvailableInfo,
+    BlockCacheSnapshot,
     BridgeClient,
     BridgeFeature,
     BridgeManagement,
     BridgeMode,
+    CachedBlock,
     ConnectionClosedError,
     DeviceIdentity,
     DeviceIdentityMismatchError,
@@ -239,6 +241,32 @@ _SETPOINT = Tn4Address(0x31, 7)
 
 @unittest.skipUnless(_IMAGE, "set TEKMAR_TEST_FLASH_IMAGE to run the ARM interop suite")
 class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
+    async def test_late_cache_subscriber_and_read_discovery(self) -> None:
+        script = (
+            _block(3, "23 10000000", "0000", "6e723149 00003f 8e9a01 c60402"),
+            _block(3, "23 10000000", "1400", "6e723144 140002 00"),
+            _block(3, "23 10000000", "1400", "6e723144 140002 01"),
+        )
+        query = Tn4BlockQuery(_THERMOSTAT, 0x14)
+        async with _gateway(script) as manager:
+            await manager.read_block(3, Tn4BlockQuery(_THERMOSTAT, 0))
+            await manager.read_block(3, query)
+            async with manager.watch_block_cache() as updates:
+                initial = await anext(updates)
+                assert isinstance(initial, BlockCacheSnapshot)
+                assert len(initial.rows) == 2
+                assert any(r.message.decoded.get("units") == 0 for r in initial.rows)
+                await manager.read_block(3, query)
+                delta = await anext(updates)
+                assert (
+                    isinstance(delta, CachedBlock)
+                    and delta.message.decoded["units"] == 1
+                )
+            findings = [c async for c in manager.block_cache.changes()]
+            assert len(findings) == 1
+            assert (findings[0].block_id, findings[0].changes[0].slot) == (0x14, 1)
+            assert (await manager.block_cache.stats()).reporting
+
     async def test_build_reply_matches_the_flash_record(self) -> None:
         assert _IMAGE is not None
         image = await asyncio.to_thread(Path(_IMAGE).read_bytes)
@@ -924,6 +952,7 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 ("76f23148 01032a0006000000", "76f23148 2105500106000000", outdoor),
             ),
             (3, setup_read, ("6e723146 030007 020401",)),
+            (3, "6d700007 1400 23 10000000", ("6e723144 140002 00",)),
             (
                 3,
                 "32700000",

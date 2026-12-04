@@ -1,5 +1,34 @@
 # Monitor device and gateway state
 
+## Read the MCU's retained blocks
+
+On custom firmware in Normal mode, `tekmar-tn4 block-cache --tcp HOST:PORT`
+shows cache occupancy, missed reports and retained read-discovered changes.
+Add `--rows` to include every cached payload. These are UART reads; they do
+not scan the field bus, change a thermostat or enable tracing. An initial
+observation or an unanswered device query is not a change.
+
+A client connecting to an already running gateway can start from its cache
+and follow changes without polling:
+
+```python
+from tekmar_tn4 import BlockCacheSnapshot, BridgeManagement
+
+async with BridgeManagement(client).watch_block_cache() as updates:
+    async for update in updates:
+        if isinstance(update, BlockCacheSnapshot):
+            blocks = {(r.path, r.slots.header.key): r for r in update.rows}
+        else:
+            blocks[update.path, update.slots.header.key] = update
+```
+
+The iterator merges changes concurrent with the initial walk. A lost delta or
+retired slot triggers a replacement snapshot. Closing the iterator does not
+disable reporting for other attached clients. The snapshot is last reported
+state, not proof a device is online or that a write was applied. See the
+[firmware reference](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/block-cache.md)
+for capacity limits and how to interpret read-discovered differences.
+
 ## Status services
 
 Use `read-status` for one service or `NativeMonitor` for a continuing observation.
