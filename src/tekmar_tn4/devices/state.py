@@ -43,7 +43,13 @@ from tekmar_tn4.native_thermostat_equipment import (
     OUTPUT_RUNTIME_BLOCKS,
     ThermostatEquipment,
 )
-from tekmar_tn4.protocol.tn4 import BlockKey, Tn4Address, Tn4Frame, TruncatedPayload
+from tekmar_tn4.protocol.tn4 import (
+    BlockKey,
+    ReportObservation,
+    Tn4Address,
+    Tn4Frame,
+    TruncatedPayload,
+)
 from tekmar_tn4.protocol.tn4.payloads import BLOCK_SELECTORS
 from tekmar_tn4.protocol.tn4.payloads.climate import (
     AIR_GROUP_CONFIG,
@@ -56,7 +62,7 @@ from tekmar_tn4.protocol.tn4.payloads.climate import (
     AirTarget,
     ThermostatConfiguration,
 )
-from tekmar_tn4.protocol.tn4.payloads.codec import Reader, ShortPayloadError
+from tekmar_tn4.protocol.tn4.payloads.faults import NetworkFault
 from tekmar_tn4.protocol.tn4.payloads.io import IoEndpoint
 from tekmar_tn4.protocol.tn4.payloads.layouts import MULTI_WEEK, OperatingPolicyBlock
 from tekmar_tn4.protocol.tn4.payloads.line import GroupReport, LineReportKind
@@ -88,7 +94,6 @@ if TYPE_CHECKING:
         AirGroupConfiguration,
         AirReading,
     )
-    from tekmar_tn4.protocol.tn4.payloads.faults import NetworkFault
     from tekmar_tn4.protocol.tn4.payloads.line import LineValue
     from tekmar_tn4.raw import CaptureRecord
     from tekmar_tn4.water_topology import WaterSystem
@@ -100,7 +105,6 @@ BLOCK_UPDATE = 0x2DF
 TAKING_ADDRESS = 0x3E7
 _UPDATE_HEADER = 4
 _OLD_ADDRESS = 2
-_FAULT_WORD_BYTES = 2
 _NODE = 31
 _CLIMATE_BLOCKS = frozenset((*MODE_BLOCKS, *SENSOR_BLOCKS, *ADJUSTMENT_BLOCKS))
 
@@ -773,13 +777,17 @@ class Tn4State:
             previous = peer.line.get(key)
             peer.line[key] = report
             return previous != report
-        if (fault := record.network_fault) is not None:
+        observed = record.message.observation
+        if isinstance(observed, ReportObservation) and isinstance(
+            observed.value,
+            NetworkFault,
+        ):
             peer = self._peers[path]
             before = peer.fault
             peer.fault = NativeFaultReport(
                 path,
-                fault,
-                record.message.payload[_FAULT_WORD_BYTES:],
+                observed.value,
+                observed.extension,
                 record,
             )
             return before != peer.fault
@@ -914,12 +922,8 @@ class Tn4State:
         path: Tn4Path,
         record: Tn4Frame,
     ) -> tuple[Tn4Path, ...]:
-        try:
-            air = AirStatus.read(
-                Reader(record.message.payload),
-                master=record.message_id == AIR_MASTER,
-            )
-        except ShortPayloadError:
+        air = record.message.report_as(AirStatus)
+        if air is None:
             return ()
         target = self._air_groups.observe(air, path)
         # Unselected masters still supply the group code, not a public peer.

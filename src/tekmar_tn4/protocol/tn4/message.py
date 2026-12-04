@@ -21,20 +21,20 @@ from .payloads import (
     decode_observation,
     observation_fields,
 )
-from .payloads.climate import AIR_GROUP_CONFIG, AirGroupConfiguration
-from .payloads.codec import Reader, ShortPayloadError, require_type
-from .payloads.faults import NETWORK_ERROR, NetworkFault
-from .payloads.io import IO_CHANGE, IO_DISCOVERY, IO_REPLY, IoReport
+from .payloads.climate import AirGroupConfiguration
+from .payloads.codec import require_type
+from .payloads.faults import NetworkFault
+from .payloads.io import IoReport
 from .payloads.line import (
     CLOCK_REPORT,
-    GROUP_REPORT,
     GROUP_UPDATE,
     ZONE_ADJUSTMENT,
     ClockReport,
     GroupReport,
+    LineValue,
     ZoneSyncAdjustment,
+    as_line_report,
     group_command,
-    line_report,
 )
 from .payloads.observations import (
     BLOCK_REPORT,
@@ -43,18 +43,17 @@ from .payloads.observations import (
     BlockSlots,
     HumidityObservation,
     IdentityBlock,
+    ReportObservation,
     Tn4Observation,
     TruncatedPayload,
 )
 from .payloads.plant import (
     MIXING_UPDATE,
-    PLANT_OUTPUT,
     MixingUpdate,
     PlantOutput,
 )
 from .payloads.scenes import SCENE_REPORT, NativeScene, SceneReport
 from .payloads.schedules import (
-    SCHEDULE_STATUS,
     ScheduleEvent,
     ScheduleProfile,
     ScheduleStatus,
@@ -65,17 +64,13 @@ from .payloads.service import (
     NETWORK_TEST_MODE,
     NETWORK_TEST_TIME,
 )
-from .payloads.setpoint import SETPOINT_STATUS, SetpointStatus
+from .payloads.setpoint import SetpointStatus
 from .payloads.snowmelt import (
     SNOW_BROADCAST_DESTINATION,
     SNOW_BROADCAST_KEYS,
-    SNOW_REPORT,
     SnowmeltReport,
 )
 from .payloads.thermostat import (
-    FAN_STATUS,
-    HUMIDITY_STATUS,
-    SLAB_STATUS,
     FanDuctStatus,
     HumidityStatus,
     SlabStatus,
@@ -87,10 +82,9 @@ TN4_MESSAGE_NAMES = MappingProxyType(MESSAGE_NAMES)
 
 if TYPE_CHECKING:
     from calendar import Day
-    from collections.abc import Callable
     from datetime import datetime
 
-    from .payloads.line import LineValue
+    from .payloads.observations import ReportValue
 
 _HEADER = 4
 _MAX_PAYLOAD = 63
@@ -426,10 +420,7 @@ class Tn4Message:
         """Stage/purge/override targets, not a report of the device output."""
         if self.message_id not in StageCommand:
             return None
-        try:
-            return StageSelection.read(Reader(self.payload))
-        except ShortPayloadError:
-            return None
+        return self.report_as(StageSelection)
 
     @property
     def destination_nodes(self) -> tuple[Tn4Address, ...] | None:
@@ -457,6 +448,17 @@ class Tn4Message:
     def observation(self) -> Tn4Observation:
         """Decode on first use; capture and forwarding need only the original bytes."""
         return decode_observation(self.message_id, self.payload)
+
+    @property
+    def report_value(self) -> ReportValue | None:
+        observed = self.observation
+        if isinstance(observed, HumidityObservation):
+            return observed.status
+        return observed.value if isinstance(observed, ReportObservation) else None
+
+    def report_as[T](self, kind: type[T]) -> T | None:
+        value = self.report_value
+        return value if isinstance(value, kind) else None
 
     @property
     def block_report(self) -> BlockReportHeader | None:
@@ -528,89 +530,66 @@ class Tn4Frame:
 
     @property
     def clock(self) -> ClockReport | None:
-        return self._read_payload(CLOCK_REPORT, ClockReport.read)
+        return self.message.report_as(ClockReport)
 
     @property
     def group_report(self) -> GroupReport | None:
-        return self._read_payload(GROUP_REPORT, GroupReport.read)
+        return self.message.report_as(GroupReport)
 
     @property
     def line_value(self) -> LineValue | None:
         """A line announcement, including possible self echoes, not peer acceptance."""
-        return line_report(self.message_id, self.message.payload)
-
-    def _read_payload[T](
-        self,
-        message_id: int,
-        decode: Callable[[Reader], T],
-    ) -> T | None:
-        if self.message_id != message_id:
-            return None
-        try:
-            return decode(Reader(self.message.payload))
-        except ShortPayloadError:
-            return None
+        return as_line_report(self.message.report_value)
 
     @property
     def network_fault(self) -> NetworkFault | None:
-        return self._read_payload(NETWORK_ERROR, NetworkFault.read)
+        return self.message.report_as(NetworkFault)
 
     @property
     def setpoint_status(self) -> SetpointStatus | None:
-        return self._read_payload(SETPOINT_STATUS, SetpointStatus.read)
+        return self.message.report_as(SetpointStatus)
 
     @property
     def io_report(self) -> IoReport | None:
         """An observed value; I/O requests and short reports are not samples."""
-        mid = self.message_id
-        if mid == IO_DISCOVERY:
-            return self._read_payload(mid, IoReport.read_discovery)
-        if mid in (IO_CHANGE, IO_REPLY):
-            return self._read_payload(mid, IoReport.read_value)
-        return None
+        return self.message.report_as(IoReport)
 
     @property
     def schedule_status(self) -> ScheduleStatus | None:
-        return self._read_payload(SCHEDULE_STATUS, ScheduleStatus.read)
+        return self.message.report_as(ScheduleStatus)
 
     @property
     def air_group_configuration(self) -> AirGroupConfiguration | None:
         """The peer's announced role, independent of addressed thermostat setup."""
-        return self._read_payload(AIR_GROUP_CONFIG, AirGroupConfiguration.read)
+        return self.message.report_as(AirGroupConfiguration)
 
     @property
     def plant_output(self) -> PlantOutput | None:
-        return self._read_payload(PLANT_OUTPUT, PlantOutput.read)
+        return self.message.report_as(PlantOutput)
 
     @property
     def mixing_update(self) -> MixingUpdate | None:
         """A requested output, not a report from the controlled actuator."""
-        return self._read_payload(MIXING_UPDATE, MixingUpdate.read)
+        return self.message.report_as(MixingUpdate)
 
     @property
     def thermostat_output(self) -> FanDuctStatus | SlabStatus | HumidityStatus | None:
-        if self.message_id == HUMIDITY_STATUS:
-            value = self.message.observation
-            return value.status if isinstance(value, HumidityObservation) else None
-        r = Reader(self.message.payload)
-        try:
-            if self.message_id == FAN_STATUS:
-                return FanDuctStatus.read(r)
-            if self.message_id == SLAB_STATUS:
-                return SlabStatus.read(r)
-        except ShortPayloadError:
-            return None
-        return None
+        output = self.message.report_value
+        return (
+            output
+            if isinstance(output, (FanDuctStatus, SlabStatus, HumidityStatus))
+            else None
+        )
 
     @property
     def snowmelt_report(self) -> SnowmeltReport | None:
         """Return all declared pairs in wire order; leave extensions in the frame."""
-        return self._read_payload(SNOW_REPORT, SnowmeltReport.read)
+        return self.message.report_as(SnowmeltReport)
 
     @property
     def scene_report(self) -> SceneReport | None:
         """An observed announcement, possibly our own echo, not device state."""
-        return self._read_payload(SCENE_REPORT, SceneReport.read)
+        return self.message.report_as(SceneReport)
 
 
 @dataclass(frozen=True, slots=True)

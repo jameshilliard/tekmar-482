@@ -7,12 +7,14 @@ from tekmar_tn4.devices.identity import (
     DeviceIdentityMismatchError,
     check_identity,
 )
+from tekmar_tn4.devices.state import Tn4Path, Tn4State
 from tekmar_tn4.protocol.tn4 import (
     AmbiguousBlock,
     DecodeQuality,
     HumidityObservation,
     IdentityBlock,
     OpaquePayload,
+    ReportObservation,
     Tn4Address,
     Tn4BlockQuery,
     Tn4Frame,
@@ -23,6 +25,21 @@ from tekmar_tn4.protocol.tn4 import (
 
 
 class Tn4ObservationTests(unittest.TestCase):
+    def test_fault_observation_is_shared_with_state_and_display(self) -> None:
+        frame = Tn4Frame(0, 1, bytes.fromhex("7d700043 8fe1 aa"))
+        observed = frame.message.observation
+        assert isinstance(observed, ReportObservation)
+        self.assertIs(frame.network_fault, observed.value)
+        state = Tn4State()
+        state.observe(frame)
+        report = state.fault_report(Tn4Path.from_frame(frame))
+        assert report is not None
+        self.assertIs(report.fault, observed.value)
+        self.assertEqual(report.extension, observed.extension)
+        self.assertEqual(observed.extension, b"\xaa")
+        self.assertEqual(frame.decoded["extension_hex"], "aa")
+        self.assertIsNone(Tn4Frame(0, 1, bytes.fromhex("7d700041 8f")).network_fault)
+
     def test_humidity_shares_one_observation_without_discarding_bytes(self) -> None:
         wire = bytes.fromhex("7230004b 02 a5 30 3412 28 81 82 20 45 fe")
         frame = Tn4Frame(0, 1, wire)

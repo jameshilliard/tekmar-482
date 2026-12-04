@@ -49,7 +49,6 @@ from .line import (
     GROUP_UPDATE,
     LINE_MESSAGES,
     NETWORK_INIT_REQUEST,
-    LineValue,
     ModeSyncMessage,
 )
 from .observations import (
@@ -60,6 +59,7 @@ from .observations import (
     HumidityObservation,
     IdentityBlock,
     OpaquePayload,
+    ReportObservation,
     Tn4Observation,
     TruncatedPayload,
     read_block,
@@ -136,9 +136,13 @@ from .water import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from .observations import ReportValue
 
-def _line_fields(read: Callable[[Reader], LineValue]) -> Callable[[Reader], Fields]:
-    return lambda r: read(r).fields()
+
+def _report(
+    read: Callable[[Reader], ReportValue],
+) -> Callable[[Reader], ReportObservation]:
+    return lambda r: ReportObservation(read(r), r.remaining)
 
 
 def block_request(r: Reader) -> Fields:
@@ -442,21 +446,21 @@ def master_present(r: Reader) -> Fields:
 
 
 DECODERS: dict[int, tuple[str, Callable[[Reader], Fields | Tn4Observation]]] = {
-    **{mid: (name, _line_fields(read)) for mid, (name, read) in LINE_MESSAGES.items()},
+    **{mid: (name, _report(read)) for mid, (name, read) in LINE_MESSAGES.items()},
     0x011: ("ZoneSynchQuery", octets()),
-    TANK_STATUS: ("TankStatus", lambda r: TankStatus.read(r).fields()),
+    TANK_STATUS: ("TankStatus", _report(TankStatus.read)),
     SNOW_REQUEST: ("SnowmeltZoneStatusRequest", snow_request),
     SnowmeltMessage.SEQUENCE_TYPE: ("SnowSeqType", snow_sequence),
-    IO_REPLY: ("IORequestResponse", lambda r: IoReport.read_value(r).fields()),
+    IO_REPLY: ("IORequestResponse", _report(IoReport.read_value)),
     IO_REQUEST: ("IORequest", octets("subnet_id", "node_id", "channel_id")),
-    IO_DISCOVERY: ("IODiscoverReport", lambda r: IoReport.read_discovery(r).fields()),
+    IO_DISCOVERY: ("IODiscoverReport", _report(IoReport.read_discovery)),
     IO_DISCOVER: ("IODiscoverRequest", octets("subnet_id", "node_id")),
     GROUP_UPDATE: ("SetpointRemoteEnable", octets("group_id", "enable")),
     0x1F7: ("FactorySelfTestProbe", octets()),
-    FAN_STATUS: ("FanDuctStatus", lambda r: FanDuctStatus.read(r).fields()),
-    SLAB_STATUS: ("SlabStatus", lambda r: SlabStatus.read(r).fields()),
+    FAN_STATUS: ("FanDuctStatus", _report(FanDuctStatus.read)),
+    SLAB_STATUS: ("SlabStatus", _report(SlabStatus.read)),
     CALIBRATION_MODE: ("CalibrationMode", octets("mode")),
-    SCHEDULE_STATUS: ("ScheduleStatus", lambda r: ScheduleStatus.read(r).fields()),
+    SCHEDULE_STATUS: ("ScheduleStatus", _report(ScheduleStatus.read)),
     ModeSyncMessage.REPORT: ("ModeSyncReport", mode_report),
     ModeSyncMessage.ENABLE: ("ModeSyncEnable", mode_enable),
     0x307: ("WWSDRequest", octets()),
@@ -464,26 +468,26 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields | Tn4Observation]]] = {
     0x322: ("RHQuery", humidity_query),
     HUMIDITY_STATUS: ("RHReport", HumidityObservation.read),
     0x327: ("OutdoorTemperatureRequest", octets()),
-    MIXING_PRESENT: ("MixingModulePresent", lambda r: MixingPresent.read(r).fields()),
-    MIXING_REPORT: ("MixingModuleReport", lambda r: MixingReport.read(r).fields()),
-    MIXING_UPDATE: ("MixingModuleUpdate", lambda r: MixingUpdate.read(r).fields()),
+    MIXING_PRESENT: ("MixingModulePresent", _report(MixingPresent.read)),
+    MIXING_REPORT: ("MixingModuleReport", _report(MixingReport.read)),
+    MIXING_UPDATE: ("MixingModuleUpdate", _report(MixingUpdate.read)),
     **{
         kind: (
             kind.name.title().replace("_", ""),
-            lambda r: StageSelection.read(r).fields(),
+            _report(StageSelection.read),
         )
         for kind in StageCommand
     },
-    GENERAL_DEMAND: ("GeneralDemand", lambda r: GeneralDemand.read(r).fields()),
+    GENERAL_DEMAND: ("GeneralDemand", _report(GeneralDemand.read)),
     AIR_GROUP_CONFIG: (
         "AirGroupMasterConfig",
-        lambda r: AirGroupConfiguration.read(r).fields(),
+        _report(AirGroupConfiguration.read),
     ),
     AIR_MASTER: (
         "AirGroupMasterStatus",
-        lambda r: AirStatus.read(r, master=True).fields(),
+        _report(lambda r: AirStatus.read(r, master=True)),
     ),
-    WATER_CYCLE: ("WaterCycleStart", lambda r: WaterCycle(r.byte()).fields()),
+    WATER_CYCLE: ("WaterCycleStart", _report(lambda r: WaterCycle(r.byte()))),
     NETWORK_TEST_TIME: ("NetworkTestTime", lambda r: {"additional_time": r.word()}),
     NETWORK_TEST_MODE: (
         "NetworkTestMode",
@@ -494,7 +498,7 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields | Tn4Observation]]] = {
     FcMessage.MASTER: ("FCMasterStatus", fc_master),
     PLANT_LOOP_STATUS: (
         "PlantLoopStatus",
-        lambda r: LoopStatus.read(r, master=False).fields(),
+        _report(lambda r: LoopStatus.read(r, master=False)),
     ),
     0x3E7: (
         "TakingAddress",
@@ -505,33 +509,33 @@ DECODERS: dict[int, tuple[str, Callable[[Reader], Fields | Tn4Observation]]] = {
     ),
     0x3EF: ("AddressTaken", octets()),
     MASTER_PRESENT: ("MasterPresent", master_present),
-    SNOW_REPORT: ("SnowmeltZoneStatus", lambda r: SnowmeltReport.read(r).fields()),
-    IO_CHANGE: ("IOChangeReport", lambda r: IoReport.read_value(r).fields()),
-    SETPOINT_STATUS: ("SetpointStatus", lambda r: SetpointStatus.read(r).fields()),
-    DHW_STATUS: ("DHWStatus", lambda r: DhwStatus.read(r).fields()),
-    PLANT_OUTPUT: ("PlantOutputStatus", lambda r: PlantOutput.read(r).fields()),
+    SNOW_REPORT: ("SnowmeltZoneStatus", _report(SnowmeltReport.read)),
+    IO_CHANGE: ("IOChangeReport", _report(IoReport.read_value)),
+    SETPOINT_STATUS: ("SetpointStatus", _report(SetpointStatus.read)),
+    DHW_STATUS: ("DHWStatus", _report(DhwStatus.read)),
+    PLANT_OUTPUT: ("PlantOutputStatus", _report(PlantOutput.read)),
     0x2D7: ("BlockRequest", block_request),
     0x2DF: ("BlockUpdate", block_update),
     BLOCK_REPORT: ("BlockReport", read_block),
     BOILER_MAXIMUM: (
         "MaximumBoilerPercent",
-        lambda r: BoilerMaximum(r.byte()).fields(),
+        _report(lambda r: BoilerMaximum(r.byte())),
     ),
     CYCLE_LENGTH_REQUEST: (
         "CycleLengthRequest",
         lambda r: {"air_group_id": r.byte(), "requested_length": r.byte()},
     ),
-    STAGE_DEMAND: ("StageHeatDemand", lambda r: StageDemand.read(r).fields()),
+    STAGE_DEMAND: ("StageHeatDemand", _report(StageDemand.read)),
     AIR_MEMBER: (
         "AirGroupMemberStatus",
-        lambda r: AirStatus.read(r, master=False).fields(),
+        _report(lambda r: AirStatus.read(r, master=False)),
     ),
     RELAY_HEARTBEAT: (
         "RelayStatusHeartbeat",
-        lambda r: RelayHeartbeat(r.byte()).fields(),
+        _report(lambda r: RelayHeartbeat(r.byte())),
     ),
-    MASTER_STATUS: ("MasterStatus", lambda r: LoopStatus.read(r, master=True).fields()),
-    NETWORK_ERROR: ("NetworkError", lambda r: NetworkFault.read(r).fields()),
+    MASTER_STATUS: ("MasterStatus", _report(lambda r: LoopStatus.read(r, master=True))),
+    NETWORK_ERROR: ("NetworkError", _report(NetworkFault.read)),
     NETWORK_INIT_REQUEST: ("NetworkInitRequest", lambda _: {}),
     0x3F7: ("MasterQuery", lambda _: {}),
 }
@@ -570,7 +574,7 @@ def decode_observation(message: int, data: bytes) -> Tn4Observation:
 def observation_fields(value: Tn4Observation) -> Fields:
     """Project an observation to independent display fields without parsing again."""
     match value:
-        case HumidityObservation() | IdentityBlock():
+        case HumidityObservation() | IdentityBlock() | ReportObservation():
             return value.fields()
         case BlockSlots():
             return _block_fields(value)

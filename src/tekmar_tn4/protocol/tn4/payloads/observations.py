@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, NamedTuple, assert_never
+from typing import TYPE_CHECKING, NamedTuple, Protocol, assert_never
 
 from .layouts import BLOCK_SELECTORS
 from .products import corrected_identification, identify_product
@@ -213,6 +213,22 @@ class OpaquePayload:
     named: bool
 
 
+class ReportValue(Protocol):
+    def fields(self) -> Fields: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ReportObservation:
+    value: ReportValue
+    extension: bytes
+
+    def fields(self) -> Fields:
+        fields = self.value.fields()
+        if self.extension:
+            fields["extension_hex"] = self.extension.hex()
+        return fields
+
+
 @dataclass(frozen=True, slots=True)
 class FieldPayload:
     """Display projection for message families not yet migrated to typed records."""
@@ -223,6 +239,7 @@ class FieldPayload:
 
 type Tn4Observation = (
     HumidityObservation
+    | ReportObservation
     | IdentityBlock
     | BlockSlots
     | AmbiguousBlock
@@ -265,7 +282,7 @@ def assess_observation(value: Tn4Observation) -> DecodeAssessment | None:
                 else "Incomplete identity field, unmapped slot, or trailing bytes"
             )
             return DecodeAssessment(quality, reason)
-        case FieldPayload() | BlockSlots():
+        case FieldPayload() | BlockSlots() | ReportObservation():
             # These families still use their existing field-by-field coverage.
             return None
     assert_never(value)

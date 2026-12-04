@@ -412,6 +412,14 @@ LINE_MESSAGES: dict[int, tuple[str, Callable[[Reader], LineValue]]] = {
 }
 
 
+def as_line_report(value: object) -> LineValue | None:
+    if not isinstance(value, LineValue) or (
+        isinstance(value, GatewayAccess) and value.request
+    ):
+        return None
+    return value
+
+
 def line_report(message: int, payload: bytes) -> LineValue | None:
     """Only complete announcements. The gateway-access request shares its reply ID."""
     entry = LINE_MESSAGES.get(message)
@@ -421,4 +429,4 @@ def line_report(message: int, payload: bytes) -> LineValue | None:
         value = entry[1](Reader(payload))
     except ShortPayloadError:
         return None
-    return None if isinstance(value, GatewayAccess) and value.request else value
+    return as_line_report(value)

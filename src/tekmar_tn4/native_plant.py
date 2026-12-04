@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
-from .protocol.tn4.payloads.codec import Reader
+from .protocol.tn4.payloads.observations import ReportObservation
 from .protocol.tn4.payloads.plant import (
     MIXING_PRESENT,
     MIXING_REPORT,
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .protocol.tn4.message import Tn4Frame
-    from .protocol.tn4.payloads.codec import Fields
+    from .protocol.tn4.payloads.observations import ReportValue
 
 PLANT_REPORTS = frozenset(
     (
@@ -47,26 +47,28 @@ PLANT_REPORTS = frozenset(
 )
 
 
-class WaterValue(Protocol):
-    def fields(self) -> Fields: ...
-
-
 @dataclass(frozen=True, slots=True)
-class WaterSample[T: WaterValue]:
+class WaterSample[T: ReportValue]:
     timestamp_ms: int = field(compare=False)
     value: T
     extension: bytes
 
 
-def read_sample[T: WaterValue](
+def read_sample[T: ReportValue](
     frame: Tn4Frame,
-    decode: Callable[[Reader], T],
+    kind: type[T],
 ) -> WaterSample[T]:
-    reader = Reader(frame.message.payload)
-    return WaterSample(frame.timestamp_ms, decode(reader), reader.remaining)
+    observed = frame.message.observation
+    if not isinstance(observed, ReportObservation) or not isinstance(
+        observed.value,
+        kind,
+    ):
+        msg = f"expected a complete {kind.__name__} report"
+        raise TypeError(msg)
+    return WaterSample(frame.timestamp_ms, observed.value, observed.extension)
 
 
-def _store[T: WaterValue, K: (int, tuple[int, int])](
+def _store[T: ReportValue, K: (int, tuple[int, int])](
     samples: tuple[WaterSample[T], ...],
     new: WaterSample[T],
     key: Callable[[T], K],
@@ -90,10 +92,10 @@ class PlantEquipment:
     def observe(self, frame: Tn4Frame) -> PlantEquipment:
         mid = frame.message_id
         if mid == PLANT_OUTPUT:
-            output = read_sample(frame, PlantOutput.read)
+            output = read_sample(frame, PlantOutput)
             return replace(self, outputs=_store(self.outputs, output, lambda v: v.key))
         if mid == MIXING_PRESENT:
-            setup = read_sample(frame, MixingPresent.read)
+            setup = read_sample(frame, MixingPresent)
             prior = self.mixing_present
             changed = (
                 prior is not None
@@ -105,9 +107,9 @@ class PlantEquipment:
                 mixing_report=None if changed else self.mixing_report,
             )
         if mid == MIXING_REPORT:
-            return replace(self, mixing_report=read_sample(frame, MixingReport.read))
+            return replace(self, mixing_report=read_sample(frame, MixingReport))
         if mid == STAGE_DEMAND:
-            demand = read_sample(frame, StageDemand.read)
+            demand = read_sample(frame, StageDemand)
             return replace(
                 self,
                 stage_demands=_store(
@@ -117,7 +119,7 @@ class PlantEquipment:
                 ),
             )
         if mid == GENERAL_DEMAND:
-            general = read_sample(frame, GeneralDemand.read)
+            general = read_sample(frame, GeneralDemand)
             return replace(
                 self,
                 general_demands=_store(
@@ -127,7 +129,7 @@ class PlantEquipment:
                 ),
             )
         if mid == RELAY_HEARTBEAT:
-            pulse = read_sample(frame, lambda r: RelayHeartbeat(r.byte()))
+            pulse = read_sample(frame, RelayHeartbeat)
             return replace(
                 self,
                 relay_heartbeats=_store(
@@ -139,12 +141,12 @@ class PlantEquipment:
         if mid == BOILER_MAXIMUM:
             return replace(
                 self,
-                boiler_maximum=read_sample(frame, lambda r: BoilerMaximum(r.byte())),
+                boiler_maximum=read_sample(frame, BoilerMaximum),
             )
         if mid == WATER_CYCLE:
             return replace(
                 self,
-                cycle=read_sample(frame, lambda r: WaterCycle(r.byte())),
+                cycle=read_sample(frame, WaterCycle),
             )
         msg = "not a reported plant measurement or capability"
         raise ValueError(msg)

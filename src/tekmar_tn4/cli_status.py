@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from ._observation import ObservationStream
     from .devices.state import NativeAirChannel, NativeClimate
-    from .native_plant import PlantEquipment, WaterSample, WaterValue
+    from .native_plant import PlantEquipment, WaterSample
     from .native_plant_registers import PlantRegisters
     from .native_sensors import SensorObservation
     from .native_status import NativeStatusBatch
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from .native_thermostat_equipment import ThermostatEquipment
     from .native_watch import ClimateChange
     from .native_water import WaterSource
+    from .protocol.tn4.payloads.observations import ReportValue
     from .protocol.tn4.payloads.sensors import ThermostatSensors
     from .raw import BridgeStream
     from .water_topology import WaterSystem
@@ -85,7 +86,7 @@ def _sensor_values(sensors: ThermostatSensors) -> dict[str, object]:
     }
 
 
-def _sample_fields[T: WaterValue](
+def _sample_fields[T: ReportValue](
     sample: WaterSample[T] | None,
 ) -> dict[str, object] | None:
     if sample is None:

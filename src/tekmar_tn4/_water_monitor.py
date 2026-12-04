@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING
 
 from .devices.identity import DeviceIdentity
 from .native_plant import PLANT_REPORTS, PlantEquipment, WaterSample, read_sample
-from .protocol.tn4 import Tn4Address, Tn4Frame, TruncatedPayload
-from .protocol.tn4.payloads.codec import ShortPayloadError
+from .protocol.tn4 import ReportObservation, Tn4Address, Tn4Frame, TruncatedPayload
 from .protocol.tn4.payloads.water import (
     DHW_STATUS,
     MASTER_PRESENT,
@@ -104,14 +103,14 @@ class WaterSource:
             return replace(self, equipment=self.equipment.observe(frame))
         if frame.message_id in (MASTER_STATUS, PLANT_LOOP_STATUS):
             master = frame.message_id == MASTER_STATUS
-            loop = read_sample(frame, lambda r: LoopStatus.read(r, master=master))
+            loop = read_sample(frame, LoopStatus)
             return replace(self, master=loop) if master else replace(self, plant=loop)
         if frame.message_id == DHW_STATUS:
-            return replace(self, dhw=read_sample(frame, DhwStatus.read))
+            return replace(self, dhw=read_sample(frame, DhwStatus))
         if frame.message_id != TANK_STATUS:
             msg = "not a water status report"
             raise ValueError(msg)
-        tank = read_sample(frame, TankStatus.read)
+        tank = read_sample(frame, TankStatus)
         tanks = {s.value.tank_id: s for s in self.tanks}
         tanks[tank.value.tank_id] = tank
         return replace(self, tanks=tuple(tanks[k] for k in sorted(tanks)))
@@ -241,11 +240,11 @@ class WaterMonitor:
                 else replace(top, setup2=slots),
                 pending=source.pending_setup - {block},
             )
-        if frame.message_id in _STATUS:
-            try:
-                return source.with_status(frame)
-            except ShortPayloadError:
-                return None
+        if frame.message_id in _STATUS and isinstance(
+            frame.message.observation,
+            ReportObservation,
+        ):
+            return source.with_status(frame)
         return None
 
     def observe(self, record: CaptureRecord) -> bool:
