@@ -241,6 +241,40 @@ _SETPOINT = Tn4Address(0x31, 7)
 
 @unittest.skipUnless(_IMAGE, "set TEKMAR_TEST_FLASH_IMAGE to run the ARM interop suite")
 class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
+    async def test_forwarded_block_updates_the_direct_cache_row(self) -> None:
+        path = Tn4Path(3, 0x45, 31)
+        identity = "6e7457c9 00003f a79601 b60402"
+        script = (
+            (3, "3f700000", ("7ff457c2 4556",)),
+            (2, "3f700000", ("7ff567c2 4556",)),
+            _block(3, "45 00000040", "1400", "6e7457c4 140002 00"),
+            _block(2, "45 00000040", "1400", "6e7457c4 140002 00"),
+            _block(3, "45 00000040", "0000", identity),
+            _block(2, "45 00000040", "0000", identity),
+            _block(2, "45 00000040", "1400", "6e7457c4 140002 01"),
+            _block(3, "45 00000040", "1400", "6e7457c4 140002 01"),
+        )
+        async with _gateway(script) as manager:
+            for p in (3, 2):
+                await manager.read_status(p, NativeStatusQuery(StatusRequest.MASTER))
+            for block in (0x14, 0):
+                for p in (3, 2):
+                    await manager.read_block(p, Tn4BlockQuery(path.address, block))
+            stats = await manager.block_cache.stats()
+            assert (stats.used, stats.payload_used, stats.alias_groups) == (2, 7, 1)
+            async with manager.watch_block_cache() as updates:
+                initial = await anext(updates)
+                assert isinstance(initial, BlockCacheSnapshot)
+                assert {r.path for r in initial.rows} == {path}
+                query = Tn4BlockQuery(path.address, 0x14)
+                await manager.read_block(2, query)
+                delta = await anext(updates)
+                assert isinstance(delta, CachedBlock)
+                assert delta.path == path and delta.message.decoded["units"] == 1
+                await manager.read_block(3, query)
+                stats = await manager.block_cache.stats()
+                assert stats.generation == delta.generation
+
     async def test_late_cache_subscriber_and_read_discovery(self) -> None:
         script = (
             _block(3, "23 10000000", "0000", "6e723149 00003f 8e9a01 c60402"),

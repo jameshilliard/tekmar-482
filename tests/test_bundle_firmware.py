@@ -38,19 +38,29 @@ class ImageBundleTests(unittest.TestCase):
     def test_inspector_footer_bounds_and_digest(self) -> None:
         code = bytes(range(32))
         header = bytes(512)
-        digest = sha256(code).digest()
-        footer = struct.pack("<8sI32s", b"TN4ISP01", len(code), digest)
+        footer_header = struct.pack("<8sI", b"TN4IMG01", len(code))
+        digest = sha256(header + code + footer_header).digest()
+        footer = struct.pack("<8sI32s", b"TN4IMG01", len(code), digest)
         assert inspection_code(header + code + footer) == code
         for image in (
             header,
             code + footer,
             header + bytes(32) + footer,
+            bytes([1]) + header[1:] + code + footer,
             header + code + footer[:-1],
             header + code + bytes(44),
-            header + code + struct.pack("<8sI32s", b"TN4ISP01", 8196, digest),
+            header + code + struct.pack("<8sI32s", b"TN4IMG01", 8196, digest),
+            header + code + struct.pack("<8sI32s", b"TN4IMG01", 4, digest),
         ):
             with self.subTest(footer=image[-44:]), self.assertRaises(ValueError):
                 inspection_code(image)
+        plain = header + struct.pack("<8sI", b"TN4IMG01", 0)
+        plain += sha256(plain).digest()
+        assert inspection_code(plain, carrier=False) == b""
+        with self.assertRaises(ValueError):
+            inspection_code(plain)
+        with self.assertRaises(ValueError):
+            inspection_code(header + code + footer, carrier=False)
 
     def test_runtime_and_release_target_catalogs_match(self) -> None:
         assert {

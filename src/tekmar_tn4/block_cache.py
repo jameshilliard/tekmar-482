@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from .session import ReportSubscription
 
 NORMAL_BLOCK_CACHE_METHOD = 0x544BF017
-_STATS = Struct("<BHH3QBB")
+_STATS = Struct("<BHH3QBHHBB")
 _CURSOR = Struct("<BH")
 _ROW = Struct("<BHQBBB")
 _AUDIT = Struct("<BQIBBBHBB8s8s")
@@ -51,6 +51,9 @@ class BlockCacheStats:
     missed_reports: int
     read_discoveries: int
     history_capacity: int
+    payload_capacity: int
+    payload_used: int
+    alias_groups: int
     reporting: bool
 
 
@@ -169,11 +172,31 @@ class BlockCache:
         if len(body) != _STATS.size or body[0] != _Kind.STATS:
             msg = "invalid block cache directory"
             raise ProtocolError(msg)
-        _, capacity, used, gen, misses, finds, history, on = _STATS.unpack(body)
-        if not capacity or used > capacity or not history or on not in (0, 1):
+        _, capacity, used, gen, misses, finds, history, pool, size, groups, on = (
+            _STATS.unpack(body)
+        )
+        if (
+            not capacity
+            or used > capacity
+            or not history
+            or not pool
+            or size > pool
+            or on not in (0, 1)
+        ):
             msg = "invalid block cache capacity or reporting state"
             raise ProtocolError(msg)
-        return BlockCacheStats(capacity, used, gen, misses, finds, history, bool(on))
+        return BlockCacheStats(
+            capacity,
+            used,
+            gen,
+            misses,
+            finds,
+            history,
+            pool,
+            size,
+            groups,
+            bool(on),
+        )
 
     async def _record(self, query: bytes) -> bytes:
         reply = await self._request(query)

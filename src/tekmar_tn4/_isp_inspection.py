@@ -25,8 +25,8 @@ _JOB = Struct("<4sI16s4sI16s32s64s")
 
 
 def _load_inspector() -> bytes:
-    # Every release image carries the identical inspector. Never execute bytes
-    # obtained from the gateway or use this choice to select a flash target.
+    # The early-482 image carries the release's common inspector. This choice
+    # never selects a flash target or executes bytes obtained from the gateway.
     resource = files("tekmar_tn4").joinpath(
         "_images",
         f"{FirmwareTarget.EARLY_482.slug}.bin",

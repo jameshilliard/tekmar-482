@@ -6,6 +6,11 @@ from the sdist retains those images without requiring Rust, Git, or a runtime
 firmware download. Installing the Python package does **not** flash a gateway.
 Stop any other serial client before programming.
 
+Each packaged image has a SHA-256 footer covering the application and any
+embedded data. The common read-only ROM inspection helper is stored once in
+the early-482 image and loaded into SRAM when needed on any supported target.
+This does not change which flash image is selected for the connected board.
+
 An editable Git checkout has no flash image. To build the release locally,
 initialize the submodule with `git submodule update --init firmware`, install
 GNU Arm binutils and the firmware's pinned Rust toolchain, and run

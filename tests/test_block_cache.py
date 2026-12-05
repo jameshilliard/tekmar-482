@@ -22,7 +22,8 @@ from tekmar_tn4 import (
 from tekmar_tn4.management import BridgeMethod
 
 DIRECTORY = bytes.fromhex(
-    "00 4001 0100 0800000000000000 0300000000000000 0100000000000000 08 01",
+    "00 0002 0100 0800000000000000 0300000000000000 0100000000000000 "
+    "08 4007 0200 01 01",
 )
 ROW = bytes.fromhex("01 2a00 0800000000000000 02 aa 0c 1400 02 ff01")
 CHANGE = bytes.fromhex(
@@ -51,7 +52,12 @@ class TestBlockCache(IsolatedAsyncioTestCase):
 
     async def test_snapshot_and_changes_are_passive(self) -> None:
         stats = await self.cache.stats()
-        assert (stats.capacity, stats.used, stats.missed_reports) == (320, 1, 3)
+        assert (stats.capacity, stats.used, stats.missed_reports) == (512, 1, 3)
+        assert (stats.payload_capacity, stats.payload_used, stats.alias_groups) == (
+            1856,
+            2,
+            1,
+        )
         assert stats.reporting
         rows = [row async for row in self.cache.rows()]
         assert len(rows) == 1
@@ -82,6 +88,9 @@ class TestBlockCache(IsolatedAsyncioTestCase):
 
     async def test_invalid_stats_and_evidence(self) -> None:
         self.responses[b""] = DIRECTORY[:-1] + b"\x02"
+        with self.assertRaises(ProtocolError):
+            await self.cache.stats()
+        self.responses[b""] = DIRECTORY[:-4] + bytes.fromhex("4107") + DIRECTORY[-2:]
         with self.assertRaises(ProtocolError):
             await self.cache.stats()
         self.responses[b""] = DIRECTORY

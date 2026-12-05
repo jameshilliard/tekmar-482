@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from ._firmware_info import (
     FIRMWARE_INFO,
     FIRMWARE_INFO_OFFSET,
+    INSPECTOR_FOOTER,
     FirmwareInfo,
     FirmwareTarget,
     inspection_code,
@@ -71,9 +72,16 @@ class FirmwareBundle:
             image[FIRMWARE_INFO_OFFSET : FIRMWARE_INFO_OFFSET + FIRMWARE_INFO.size],
         )
         require_target(info.target, target.value)
+        if not _TEXT_START < len(image) <= _MAX_IMAGE:
+            msg = "invalid bundled flash image length"
+            raise ProtocolError(msg)
+        try:
+            code = inspection_code(image, carrier=target is FirmwareTarget.EARLY_482)
+        except ValueError as err:
+            raise ProtocolError(str(err)) from err
+        app_end = len(image) - INSPECTOR_FOOTER.size - len(code)
         if (
             info.revision is None
-            or not _TEXT_START < len(image) <= _MAX_IMAGE
             or sum(struct.unpack_from("<8I", image)) & 0xFFFFFFFF
             or image[0x1FC:0x200] != b"\xff" * 4
             or any(
@@ -82,16 +90,12 @@ class FirmwareBundle:
                 if i != _CHECKSUM_SLOT
             )
             or any(
-                v % 4 or not _TEXT_START <= v < len(image)
+                v % 4 or not _TEXT_START <= v < app_end
                 for v in struct.unpack_from("<8I", image, 32)
             )
         ):
             msg = "invalid bundled flash image or revision"
             raise ProtocolError(msg)
-        try:
-            inspection_code(image)
-        except ValueError as err:
-            raise ProtocolError(str(err)) from err
         return cls(info, image)
 
 

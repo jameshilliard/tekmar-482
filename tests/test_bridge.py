@@ -53,7 +53,11 @@ if TYPE_CHECKING:
 
 # Sector numbers for consecutive 4 KiB pages in the LPC2146 flash window.
 _PAGE_SECTORS = tuple(range(8)) + (8,) * 8
-_INSPECTOR = b"test" + struct.pack("<8sI32s", b"TN4ISP01", 4, sha256(b"test").digest())
+
+
+def _sealed(image: bytearray, code: bytes = b"") -> bytes:
+    content = bytes(image) + code + struct.pack("<8sI", b"TN4IMG01", len(code))
+    return content + sha256(content).digest()
 
 
 @asynccontextmanager
@@ -439,13 +443,13 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         (resources / "_images").mkdir()
         self.target = FirmwareTarget.LATE_482
         self.image_path = resources / "_images/482-late.bin"
-        self.image_path.write_bytes(image + _INSPECTOR)
+        self.image_path.write_bytes(_sealed(image))
         image[0x100:0x134] = build_record("1" * 40, profile=1)
         image[4096:] = b"E" * (len(image) - 4096)
-        (resources / "_images/482-early.bin").write_bytes(image + _INSPECTOR)
+        (resources / "_images/482-early.bin").write_bytes(_sealed(image, b"test"))
         image[0x100:0x134] = build_record("1" * 40, 485, 1)
         image[4096:] = b"G" * (len(image) - 4096)
-        (resources / "_images/485.bin").write_bytes(image + _INSPECTOR)
+        (resources / "_images/485.bin").write_bytes(_sealed(image))
         self.enterContext(patch("tekmar_tn4.firmware.files", return_value=resources))
 
     async def page_data(
@@ -1507,8 +1511,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         image = bytearray(b"".join(bytes([n]) * 4096 for n in range(16)))
         header = self.image_path.read_bytes()
         image[: len(header)] = header
-        image[-len(_INSPECTOR) :] = _INSPECTOR
-        self.image_path.write_bytes(image)
+        self.image_path.write_bytes(_sealed(image[:-44]))
         await self.check_auto_program(None)
         self.image_path.write_bytes(image + b"\x00")
         with self.assertRaisesRegex(ProtocolError, "invalid bundled flash image"):

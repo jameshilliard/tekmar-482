@@ -14,12 +14,12 @@ FIRMWARE_INFO = Struct("<8sHH40s")
 FIRMWARE_MAGIC = b"TEKMARFW"
 _UNVERSIONED = b"unversioned".ljust(40, b"\0")
 INSPECTOR_FOOTER = Struct("<8sI32s")
-INSPECTOR_MAGIC = b"TN4ISP01"
+INSPECTOR_MAGIC = b"TN4IMG01"
 INSPECTOR_CAPACITY = 8192
 
 
-def inspection_code(image: bytes) -> bytes:
-    """Extract the common read-only SRAM inspector from a packaged flash image."""
+def inspection_code(image: bytes, *, carrier: bool = True) -> bytes:
+    """Validate the entire package and extract the inspector from its carrier."""
     if len(image) >= INSPECTOR_FOOTER.size:
         magic, length, digest = INSPECTOR_FOOTER.unpack_from(
             image,
@@ -28,14 +28,14 @@ def inspection_code(image: bytes) -> bytes:
         end = len(image) - INSPECTOR_FOOTER.size
         if (
             magic == INSPECTOR_MAGIC
-            and 0 < length <= INSPECTOR_CAPACITY
+            and bool(length) == carrier
+            and length <= INSPECTOR_CAPACITY
             and length % 4 == 0
             and end - length >= 0x200  # noqa: PLR2004
+            and sha256(image[: -len(digest)]).digest() == digest
         ):
-            code = image[end - length : end]
-            if sha256(code).digest() == digest:
-                return code
-    msg = "invalid or missing bundled ISP inspector"
+            return image[end - length : end]
+    msg = "invalid bundled image checksum or ISP inspector"
     raise ValueError(msg)
 
 
