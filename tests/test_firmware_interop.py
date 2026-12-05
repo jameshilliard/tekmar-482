@@ -1818,8 +1818,9 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 NativeStatusQuery(StatusRequest.OUTDOOR),
             )
             assert outdoor.answered
-            async with asyncio.timeout(5):
-                state = await observed
+            # The endpoint bounds the whole scenario. Bus time advances only
+            # while the emulated CPU is scheduled, not in host wall-clock time.
+            state = await observed
             (plant,) = state.water_systems(ports=(3,))
             source = plant.loops[0].source
             assert source and source.address == path.address
