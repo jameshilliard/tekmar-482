@@ -241,6 +241,33 @@ _SETPOINT = Tn4Address(0x31, 7)
 
 @unittest.skipUnless(_IMAGE, "set TEKMAR_TEST_FLASH_IMAGE to run the ARM interop suite")
 class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
+    async def test_late_master_map_resyncs_already_cached_routes(self) -> None:
+        path = Tn4Path(3, 0x45, 31)
+        master = NativeStatusQuery(StatusRequest.MASTER)
+        identity = "6e7457c9 00003f a79601 b60402"
+        script = (
+            (3, "3f700000", ("7ff457c2 4556",)),
+            (2, "3f700000", ("7ff567c0",)),
+            _block(3, "45 00000040", "0000", identity),
+            _block(2, "45 00000040", "0000", identity),
+            (2, "3f700000", ("7ff567c2 4556",)),
+        )
+        async with _gateway(script) as manager:
+            for port in (3, 2):
+                await manager.read_status(port, master)
+            for port in (3, 2):
+                await manager.read_block(port, Tn4BlockQuery(path.address, 0))
+            async with manager.watch_block_cache() as updates:
+                before = await anext(updates)
+                assert isinstance(before, BlockCacheSnapshot)
+                assert {r.path.port for r in before.rows} == {2, 3}
+                await manager.read_status(2, master)
+                async with asyncio.timeout(10):
+                    after = await anext(updates)
+                assert isinstance(after, BlockCacheSnapshot)
+                assert [r.path for r in after.rows] == [path]
+                assert after.generation > before.generation
+
     async def test_forwarded_block_updates_the_direct_cache_row(self) -> None:
         path = Tn4Path(3, 0x45, 31)
         identity = "6e7457c9 00003f a79601 b60402"
