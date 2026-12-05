@@ -11,6 +11,12 @@ embedded data. The common read-only ROM inspection helper is stored once in
 the early-482 image and loaded into SRAM when needed on any supported target.
 This does not change which flash image is selected for the connected board.
 
+Custom images can occupy up to 96 KiB. Before an upgrade erases anything,
+the installer checks sector 9 (64–96 KiB). It must be erased, or its contents
+must belong to the installed custom image, with a matching physical-flash
+SHA-256 and an erased tail. An unrelated byte prevents an installation that
+needs that sector, including an explicit rewrite.
+
 An editable Git checkout has no flash image. To build the release locally,
 initialize the submodule with `git submodule update --init firmware`, install
 GNU Arm binutils and the firmware's pinned Rust toolchain, and run

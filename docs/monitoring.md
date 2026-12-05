@@ -8,6 +8,12 @@ Add `--rows` to include every cached payload. These are UART reads; they do
 not scan the field bus, change a thermostat or enable tracing. An initial
 observation or an unanswered device query is not a change.
 
+The gateway reads missing model-specific blocks in the background even with
+no host connected. A connecting client need not start a separate field-bus
+survey. Rows can arrive after the initial snapshot; an absent row is unknown,
+not zero. See the firmware's
+[cache reference](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/block-cache.md).
+
 A client connecting to an already running gateway can start from its cache
 and follow changes without polling:
 

@@ -18,6 +18,7 @@ from ._firmware_info import (
     inspection_code,
 )
 from ._isp_backup import backup_flash
+from ._isp_extent import IMAGE_LIMIT, PAGE, erase_through, sector
 from ._isp_identity import (
     identify_rom_target,
     require_target,
@@ -44,9 +45,6 @@ if TYPE_CHECKING:
 
     from ._wire import GatewayEndpoint, Wire
 
-_PAGE = 4096
-_SMALL_SECTORS_END = 0x8000
-_MAX_IMAGE = 0x10000
 _TEXT_START = 0x200
 _VECTOR_INSTRUCTION = 0xE59FF018
 _CHECKSUM_SLOT = 5
@@ -72,7 +70,7 @@ class FirmwareBundle:
             image[FIRMWARE_INFO_OFFSET : FIRMWARE_INFO_OFFSET + FIRMWARE_INFO.size],
         )
         require_target(info.target, target.value)
-        if not _TEXT_START < len(image) <= _MAX_IMAGE:
+        if not _TEXT_START < len(image) <= IMAGE_LIMIT:
             msg = "invalid bundled flash image length"
             raise ProtocolError(msg)
         try:
@@ -99,30 +97,25 @@ class FirmwareBundle:
         return cls(info, image)
 
 
-def _sector(address: int) -> int:
-    return address // _PAGE if address < _SMALL_SECTORS_END else 8
-
-
-async def _program(wire: Wire, image: bytes) -> None:
+async def _program(wire: Wire, image: bytes, last: int) -> None:
     """UM10139 chapter 21. Never retry an ambiguous erase or copy."""
     await require_unprotected(wire)
-    padded = image + bytes([0xFF]) * (-len(image) % _PAGE)
+    padded = image + bytes([0xFF]) * (-len(image) % PAGE)
     # Stage and checksum a page before unlocking flash. Program boot vectors last.
-    offsets = [*range(_PAGE, len(padded), _PAGE), 0]
-    await write_ram(wire, SRAM, padded[offsets[0] : offsets[0] + _PAGE])
+    offsets = [*range(PAGE, len(padded), PAGE), 0]
+    await write_ram(wire, SRAM, padded[offsets[0] : offsets[0] + PAGE])
     await command(wire, "U 23130")
-    last = _sector(len(padded) - 1)
     await command(wire, f"P 0 {last}")
     await command(wire, f"E 0 {last}")
     for index, offset in enumerate(offsets):
         if index:
-            await write_ram(wire, SRAM, padded[offset : offset + _PAGE])
-        sector = _sector(offset)
-        await command(wire, f"P {sector} {sector}")
-        await command(wire, f"C {offset} {SRAM} {_PAGE}")
+            await write_ram(wire, SRAM, padded[offset : offset + PAGE])
+        page_sector = sector(offset)
+        await command(wire, f"P {page_sector} {page_sector}")
+        await command(wire, f"C {offset} {SRAM} {PAGE}")
         # ROM remaps its own vector table over the first 64 bytes.
         skip = 0 if offset else VECTOR_BYTES
-        await command(wire, f"M {offset + skip} {SRAM + skip} {_PAGE - skip}")
+        await command(wire, f"M {offset + skip} {SRAM + skip} {PAGE - skip}")
     await wire.write(b"G 0 A\r\n")
 
 
@@ -193,25 +186,30 @@ async def _provision(
 ) -> tuple[FirmwareBundle, bool]:
     try:
         target, info = await identify_rom_target(wire, confirmed=confirmed)
+        if running_bundle is None:
+            bundle = await asyncio.to_thread(FirmwareBundle.load, target)
+        else:
+            require_target(target.value, running_bundle.info.target)
+            bundle = running_bundle
+        if info == bundle.info and not rewrite:
+            result = await inspect_flash(wire, len(bundle.image))
+            if result.digest == sha256(bundle.image).digest():
+                await command(wire, "U 23130")
+                await wire.write(b"G 0 A\r\n")
+                return bundle, False
+        last = await erase_through(
+            wire,
+            len(bundle.image),
+            custom=info is not None,
+            carrier=target is FirmwareTarget.EARLY_482,
+        )
     except UnknownFirmwareError as err:
         if not save_unknown:
             raise
         path = await backup_flash(wire, backup_dir)
         msg = f"{err}; flash untouched; verified backup: {path}"
         raise UnknownFirmwareError(msg) from err
-    if running_bundle is None:
-        bundle = await asyncio.to_thread(FirmwareBundle.load, target)
-    else:
-        require_target(target.value, running_bundle.info.target)
-        bundle = running_bundle
-    if info == bundle.info and not rewrite:
-        # In recovery mode even a current stamp may accompany a damaged image.
-        result = await inspect_flash(wire, len(bundle.image))
-        if result.digest == sha256(bundle.image).digest():
-            await command(wire, "U 23130")
-            await wire.write(b"G 0 A\r\n")
-            return bundle, False
-    await _program(wire, bundle.image)
+    await _program(wire, bundle.image, last)
     return bundle, True
 
 

@@ -31,6 +31,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
       - name: Verify the shared gateway ABI against the submodule
         run: python3 tools/bundle_firmware.py --check
+      - name: Verify the gateway cache read catalog
+        run: uv run --locked --no-dev python -m tools.cache_catalog --check firmware/src/block_cache/catalog.rs
       - name: Build source distribution including all supported flash images
         run: uv build --sdist
         env:

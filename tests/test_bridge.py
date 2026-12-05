@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     ]
 
 # Sector numbers for consecutive 4 KiB pages in the LPC2146 flash window.
-_PAGE_SECTORS = tuple(range(8)) + (8,) * 8
+_PAGE_SECTORS = tuple(range(8)) + (8,) * 8 + (9,) * 8
 
 
 def _sealed(image: bytearray, code: bytes = b"") -> bytes:
@@ -1508,7 +1508,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_full_flash_window_and_first_oversize_byte(self) -> None:
         # Distinct page contents detect a misplaced copy within the large sector.
-        image = bytearray(b"".join(bytes([n]) * 4096 for n in range(16)))
+        image = bytearray(b"".join(bytes([n]) * 4096 for n in range(24)))
         header = self.image_path.read_bytes()
         image[: len(header)] = header
         self.image_path.write_bytes(_sealed(image[:-44]))
@@ -1581,12 +1581,27 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                     assert isinstance(client, BridgeClient)
         assert started
 
+    async def serve_blank_extension(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        addr = 0x10000 - 44
+        while addr < 0x18000:
+            op, start, length = (await reader.readline()).split()
+            assert op == b"R" and int(start) == addr
+            count = int(length)
+            assert 0 < count <= 0x18000 - addr
+            await self.send_flash(reader, writer, b"\xff" * count)
+            addr += count
+
     async def receive_program(
         self,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         image: bytes,
     ) -> None:
+        await self.serve_blank_extension(reader, writer)
         assert await reader.readline() == b"R 508 4\r\n"
         await self.send_flash(reader, writer, b"\xff" * 4)
         page = 4096

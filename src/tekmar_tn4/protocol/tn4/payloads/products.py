@@ -31,6 +31,20 @@ class NativeProduct:
         """Candidates for reads, not a whitelist or evidence that a field exists."""
         return _BLOCKS.get(self.model, (0,))
 
+    @property
+    def read_blocks(self) -> tuple[int, ...]:
+        """Read plan, including blocks that can legitimately return an empty mask."""
+        blocks = set(self.candidate_blocks).union(_READ_HINTS.get(self.model, ()))
+        return tuple(sorted(blocks, key=lambda b: (b not in AVAILABILITY_FIELDS, b)))
+
+
+_READ_HINTS = {
+    "402": (0x33, 0x35, 0x48, 0x49, 0x4F, 0x62),
+    "532": (0x16, 0x37, 0x52, 0x53, 0x56, 0x57, 0x62, 0xB0),
+    "553": (0x37, 0x52, 0x62, 0x9F, 0xA0, 0xA6, 0xB0),
+    "654": (0x41, 0x50, 0x62),
+}
+
 
 # Read these blocks first when present in a device's candidate set.
 AVAILABILITY_FIELDS = {
@@ -138,7 +152,7 @@ _MODELS: tuple[tuple[str, str, tuple[int, ...], tuple[int, ...]], ...] = (
     ("545", "thermostat", (99202,), (1128,)),
     ("546", "thermostat", (99201,), (1129,)),
     ("552", "thermostat", (105103,), (1213,)),
-    ("553", "thermostat", (105102,), (1222,)),
+    ("553", "thermostat", (105102,), (1222, 1336)),
     ("554", "thermostat", (105101,), ()),
     ("557", "thermostat", (104401,), (1215,)),
     ("654", "snowmelt_control", (105801,), (1226,)),

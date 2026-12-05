@@ -120,7 +120,7 @@ class _Peer:
     def blocks(self) -> frozenset[int]:
         if self.product is None:
             return self.device.reported_blocks
-        return self.device.reported_blocks.union(self.product.candidate_blocks)
+        return self.device.reported_blocks.union(self.product.read_blocks)
 
     def selectors(self, block: int) -> set[int | None]:
         selectors = set(

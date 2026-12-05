@@ -69,7 +69,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             elif block in self.block_fields:
                 fields = self.block_fields[block]
             elif block == 0x50:
-                fields = bytes([3, self.availability[n], 0])
+                fields = bytes([3, self.availability.get(n, 0), 0])
             elif block in BLOCK_SELECTORS:
                 fields = bytes([1, selector])
             else:
@@ -91,7 +91,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             inventory.observe(Tn4Frame(3, 0, msg.to_bytes()))
         async with self.stream.receiving(self.rx.get), asyncio.timeout(2):
             batches = await read_native_devices(self.stream, inventory.devices)
-        assert self.requests[:2] == [(3, 0x24, 0, 0, 66), (3, 0x24, 0x50, 0, 66)]
+        assert self.requests[:3] == [(3, 0x24, b, 0, 66) for b in (0, 0x35, 0x50)]
         assert [(s, m) for _, _, b, s, m in self.requests if b == 0x44] == [
             (0, 66),
             (3, 64),
@@ -131,6 +131,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             (4, 0x21, 0x48, 0, 1),
             (4, 0x21, 0x49, 0, 1),
             (4, 0x21, 0x49, 7, 8),
+            (4, 0x21, 0x62, 0, 10),
         ]
 
     async def test_553_snapshot_queries_verified_monitor_registers(self) -> None:
@@ -146,7 +147,8 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             batches = await read_native_devices(self.stream, [device])
         requested = {b for _, _, b, _, _ in self.requests}
         assert {0x0A, 0x1B, *range(0x99, 0x9F), 0xA1, 0xA2, 0xA8} <= requested
-        assert not {0x1C, 0x9F, 0xA0}.intersection(requested)
+        assert 0x1C not in requested
+        assert {0x9F, 0xA0} <= requested  # Replying blocks need not expose any fields.
         (climate,) = NativeSnapshot(batches, ()).thermostats
         assert climate.adjustments.onboard_humidity_enabled is True
         relay = climate.equipment.relay_status
@@ -176,7 +178,7 @@ class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
             )
         requested = {b for _, _, b, _, _ in self.requests}
         assert {0x0B, 0x0C, 0xA7, *range(0xA9, 0xB0)} <= requested
-        assert not {0xA6, 0xB0}.intersection(requested)
+        assert {0xA6, 0xB0} <= requested
         ((reported_path, policy),) = NativeSnapshot(batches, ()).operating_policies
         assert reported_path == path
         assert policy.warm_shutdown and policy.warm_shutdown.raw(TargetSlot.SLEEP) == 57
