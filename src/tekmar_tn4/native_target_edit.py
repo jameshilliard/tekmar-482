@@ -52,7 +52,10 @@ class ThermostatTargetChange:
         return self.target.encode_value(self.value, model)
 
 
-def _setup_block(product: NativeProduct, target: ThermostatTarget) -> int | None:
+def target_setup_block(product: NativeProduct, target: ThermostatTarget) -> int | None:
+    """Return the separate setup block, if needed; this does not authorize an edit."""
+    if product.family != "thermostat" or target not in product.candidate_blocks:
+        return None
     if target is ThermostatTarget.FAN:
         return FAN_SETUP
     if target in (ThermostatTarget.HUMIDIFY, ThermostatTarget.DEHUMIDIFY):
@@ -75,7 +78,7 @@ def target_edit_available(
     """Whether the reported setup confirms this thermostat adjustment."""
     if product.family != "thermostat" or target not in product.candidate_blocks:
         return False
-    b = _setup_block(product, target)
+    b = target_setup_block(product, target)
     if b is None:
         return True
     if b not in blocks:
@@ -110,9 +113,9 @@ async def edit_thermostat_target(
         msg = "target adjustment requires an identified thermostat"
         raise ValueError(msg)
     raw = change.wire_value(product.model)
-    setup = _setup_block(product, change.target)
+    setup = target_setup_block(product, change.target)
     blocks = {}
-    if setup is not None and change.target in product.candidate_blocks:
+    if setup is not None:
         blocks[setup] = (
             (await editor.read(Tn4BlockQuery(address, setup))).require_report().decoded
         )

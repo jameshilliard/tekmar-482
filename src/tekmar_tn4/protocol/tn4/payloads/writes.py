@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from .layouts import (
@@ -11,6 +12,7 @@ from .layouts import (
     MULTI_WEEK,
     RELAY_RUNTIME_BLOCKS,
     TERMINAL_RUNTIME_BLOCKS,
+    SnowmeltBlock,
 )
 from .scenes import SCENE_RESPONSE_FIELDS, SceneResponse
 from .schedules import (
@@ -38,6 +40,7 @@ class WritableBlock(IntEnum):
     UNOCCUPIED_EVENT = 0x11
     OCCUPIED_EVENT = 0x12
     SLEEP_EVENT = 0x13
+    PREFERENCES = 0x14
     HEAT_STAGE1_RUNTIME = 0x1C
     HEAT_STAGE2_RUNTIME = 0x1D
     COOL_STAGE1_RUNTIME = 0x1E
@@ -68,7 +71,10 @@ class WritableBlock(IntEnum):
     TANK_RUNTIME = 0x5A
     MELT_SETPOINT = 0x71
     IDLE_SETPOINT = 0x72
+    MELT_RUN_TIME = SnowmeltBlock.MELT_RUN_TIME
+    ADDITIONAL_MELT_TIME = SnowmeltBlock.ADDITIONAL_MELT_TIME
     STORM_SETPOINT = 0x78
+    STORM_TIME = SnowmeltBlock.STORM_TIME
     HEAT_PUMP_RUNTIME = 0x98
     W1_HEAT_RUNTIME = 0x99
     W1_COOL_RUNTIME = 0x9A
@@ -86,6 +92,26 @@ class WritableBlock(IntEnum):
     @property
     def fields(self) -> tuple[NativeField, ...]:
         return tuple(slot.field for slot in _LAYOUTS[self].slots)
+
+    def reported_values(
+        self,
+        support: int,
+        body: bytes,
+        profile: ScheduleProfile,
+    ) -> dict[NativeField, int]:
+        """Read supported raw fields from a whole update baseline, in logical order."""
+        data = _update_image(self, support, body)
+        slots = _LAYOUTS[self].slots
+        result = {}
+        for logical in slots:
+            slot = (
+                slots[profile.wire_day(self, logical.offset)]
+                if self in SINGLE_WEEK
+                else logical
+            )
+            if support & slot.support == slot.support:
+                result[logical.field] = slot.get(data, slot.offset)
+        return result
 
 
 class NativeField(Enum):
@@ -142,6 +168,10 @@ class NativeField(Enum):
     WAKE_OCCUPIED = auto()
     UNOCCUPIED_SLEEP = auto()
     SLAB_TARGET = auto()
+    ADDITIONAL_MELT_TIME_MINUTES = auto()
+    MELT_RUN_TIME_MINUTES = auto()
+    STORM_TIME_MINUTES = auto()
+    TEMPERATURE_UNITS = auto()
 
     @property
     def label(self) -> str:
@@ -159,6 +189,10 @@ class _Slot:
     @property
     def support(self) -> int:
         return ((1 << self.width) - 1) << self.offset
+
+    def get(self, data: bytes, offset: int) -> int:
+        word = int.from_bytes(data[offset : offset + self.width], "little")
+        return (word >> self.shift) & self.mask
 
     def put(self, data: bytearray, value: int) -> None:
         area = slice(self.offset, self.offset + self.width)
@@ -203,6 +237,14 @@ _SCHEDULE = (
     F.NUM_DAILY_EVENTS,
     F.OPTIMUM_START_OPERATION,
 )
+# Confirmed stored durations on 654 J1226, not all snowmelt controllers.
+SNOW_TIMER_MINUTES: Mapping[int, range] = MappingProxyType(
+    {
+        SnowmeltBlock.MELT_RUN_TIME: range(30, 1441),
+        SnowmeltBlock.ADDITIONAL_MELT_TIME: range(361),
+        SnowmeltBlock.STORM_TIME: range(30, 1441),
+    },
+)
 _LAYOUTS = {
     0x03: _layout(F.MODE_SETTING, F.HEATING_CPH, F.AIR_GROUP_ID),
     **dict.fromkeys((0x05, 0x06, 0x09, 0xA4, 0xA5), _layout(*_SETBACKS)),
@@ -217,8 +259,9 @@ _LAYOUTS = {
         F.TEMPORARY_SCENE_8,
         F.SCENES_ENABLED,
     ),
-    0x0F: _Layout(6, _slots(_SCHEDULE)),  # Writer emits zero for the sixth byte.
+    SETUP_BLOCK: _Layout(6, _slots(_SCHEDULE)),  # The sixth byte is copy-only.
     **dict.fromkeys(range(0x10, 0x14), _layout(*_DAYS)),
+    WritableBlock.PREFERENCES: _Layout(6, _slots((F.TEMPERATURE_UNITS,), offset=1)),
     **dict.fromkeys(
         (*RELAY_RUNTIME_BLOCKS, 0x4C, *TERMINAL_RUNTIME_BLOCKS),
         _layout(F.HOURS, width=2),
@@ -264,7 +307,55 @@ _LAYOUTS = {
     ),
     **dict.fromkeys((0x43, 0x44, 0x5A, 0x98), _layout(F.HOURS, width=2, offset=1)),
     **dict.fromkeys((0x71, 0x72, 0x78), _layout(F.SLAB_TARGET, width=2)),
+    SnowmeltBlock.MELT_RUN_TIME: _layout(F.MELT_RUN_TIME_MINUTES, width=2),
+    SnowmeltBlock.ADDITIONAL_MELT_TIME: _layout(
+        F.ADDITIONAL_MELT_TIME_MINUTES,
+        width=2,
+    ),
+    SnowmeltBlock.STORM_TIME: _layout(F.STORM_TIME_MINUTES, width=2),
 }
+
+_RTC_SUPPORT = 0x20
+
+
+def _check_scalar(block: int, value: int) -> None:
+    if (limits := SNOW_TIMER_MINUTES.get(block)) is not None and (
+        isinstance(value, bool) or value not in limits
+    ):
+        msg = f"expected integer minutes in {limits.start}..{limits.stop - 1}"
+        raise ValueError(msg)
+    if block == WritableBlock.PREFERENCES and (
+        isinstance(value, bool) or value not in (0, 1)
+    ):
+        msg = "display temperature units must be 0 (Fahrenheit) or 1 (Celsius)"
+        raise ValueError(msg)
+
+
+def _update_image(block: WritableBlock, support: int, body: bytes) -> bytes:
+    """Only documented positional baselines can be copied into a maskless update."""
+    width = _LAYOUTS[block].size
+    if block == SETUP_BLOCK and not support & _RTC_SUPPORT:
+        if len(body) == 5:
+            body += b"\x00"  # Legacy five-slot report; SW 11 writes a sixth zero.
+        elif len(body) == width and body[5] != 0:
+            msg = "unsupported nonzero RTC byte in schedule setup"
+            raise ValueError(msg)
+    if block == 0x2E and len(body) == 6 and not support & 0xC0:
+        width = 6  # Some floor controls have no fourth word.
+    if len(body) != width or support >> width:
+        msg = "a native update requires the complete positional block"
+        raise ValueError(msg)
+    if block in SNOW_TIMER_MINUTES:
+        if support != 0x03:
+            msg = "expected two supported bytes of snowmelt timer data"
+            raise ValueError(msg)
+        _check_scalar(block, int.from_bytes(body, "little"))
+    elif block is WritableBlock.PREFERENCES:
+        if not support & 2:
+            msg = "display temperature units not supported"
+            raise ValueError(msg)
+        _check_scalar(block, body[1])
+    return body
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +386,7 @@ class BlockPatch:
             if not isinstance(value, int) or not 0 <= value <= slot.mask:
                 msg = f"{field.label} does not fit its wire field"
                 raise ValueError(msg)
+            _check_scalar(block, value)
             if field in _DAYS and value > 144:
                 msg = (
                     "a schedule day must be a ten-minute slot 0..143 or disabled (144)"
@@ -354,17 +446,7 @@ class BlockPatch:
 
     def apply(self, support: int, body: bytes) -> bytes:
         """Produce positional update data without changing or synthesizing siblings."""
-        width = _LAYOUTS[self.block].size
-        if self.block == SETUP_BLOCK and len(body) == 5 and support < 0x20:
-            body += b"\x00"  # SW 11 0F writer always emits zero for the sixth byte.
-        if self.block == 0x2E and len(body) == 6 and not support & 0xC0:
-            width = 6  # Some floor controls have no fourth word.
-        if len(body) != width or support >> width:
-            msg = "a native update requires the complete positional block"
-            raise ValueError(msg)
-        if self.block == 0x0F and body[5] != 0:
-            msg = "the schedule writer cannot preserve the nonzero RTC byte"
-            raise ValueError(msg)
+        body = _update_image(self.block, support, body)
         data = bytearray(body)
         for slot, value in self.edits:
             if support & slot.support != slot.support:
@@ -394,7 +476,6 @@ class BlockPatch:
                 if positional
                 else (support & ((1 << slot.offset) - 1)).bit_count()
             )
-            value = int.from_bytes(body[offset : offset + slot.width], "little")
-            if (value >> slot.shift) & slot.mask != expected:
+            if slot.get(body, offset) != expected:
                 return False
         return True

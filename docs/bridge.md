@@ -411,6 +411,11 @@ port. Missing or conflicting identity fields raise
 identity fields; it does not distinguish two units with identical product
 and revision numbers.
 
+For Normal-mode controls built from a displayed report, see
+[guarded configuration edits](configuration-edits.md). It covers reading
+typed wire fields without I/O, comparing the operator's exact report,
+and choosing a model-aware writer rather than editing arbitrary decoded fields.
+
 The CLI previews the complete proposed frame by default. Block, thermostat,
 scene-response and schedule edits use Normal mode without changing trace,
 reporting or link-ACK settings. Add `--confirm` to apply an edit. The

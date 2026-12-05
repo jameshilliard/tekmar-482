@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from .constants import TN4_PORTS
 from .devices.identity import DeviceIdentity, check_identity
 from .protocol.tn4.message import Tn4BlockQuery, Tn4Message
 from .protocol.tn4.payloads.climate import (
@@ -15,8 +16,14 @@ from .protocol.tn4.payloads.climate import (
     ThermostatMode,
 )
 from .protocol.tn4.payloads.codec import require_type
+from .protocol.tn4.payloads.layouts import MenuAccess
 from .protocol.tn4.payloads.schedules import SETUP_BLOCK, SINGLE_WEEK, ScheduleProfile
-from .protocol.tn4.payloads.writes import BlockPatch, NativeField
+from .protocol.tn4.payloads.writes import (
+    SNOW_TIMER_MINUTES,
+    BlockPatch,
+    NativeField,
+    WritableBlock,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -24,6 +31,87 @@ if TYPE_CHECKING:
     from .protocol.tn4.message import Tn4Address, Tn4Frame, Tn4Targets
     from .protocol.tn4.payloads.observations import IdentityBlock
     from .raw import NativeBlockBatch, TxResult
+
+
+# A shared family, model-only lookup or matching J alone is not sufficient.
+SNOWMELT_654_J1226 = (105801, 1226)
+_WRITER_IDENTITIES = {
+    **dict.fromkeys(SNOW_TIMER_MINUTES, frozenset({SNOWMELT_654_J1226})),
+    WritableBlock.PREFERENCES: frozenset(
+        {
+            (103301, 1191),
+            (103301, 1206),
+            (104103, 1191),
+            (104103, 1206),  # 402
+            (102304, 1182),  # 530
+            (107201, 1234),  # 532
+            (99202, 1128),  # 545
+            (105102, 1222),
+            (105102, 1336),  # 553
+            SNOWMELT_654_J1226,
+        },
+    ),
+}
+
+
+def _writer_identified(block: int, identity: DeviceIdentity | None) -> bool:
+    pairs = _WRITER_IDENTITIES.get(block)
+    return pairs is None or (
+        identity is not None
+        and identity.j_number is not None
+        and (identity.product_number, identity.j_number) in pairs
+    )
+
+
+def _units_access(identity: DeviceIdentity, report: Tn4Frame) -> bool:
+    slots = report.message.block_slots
+    if slots is None or identity.product is None:
+        return False
+    access = slots.value(0, 1)
+    if access is None:
+        return True  # An unsupported access byte is padding, not a lock state.
+    if identity.product.model == "532":
+        return access in MenuAccess  # Software units at either lock position.
+    return access in (MenuAccess.USER, MenuAccess.INSTALLER) or (
+        identity.product.model == "545" and access == MenuAccess.ADVANCED
+    )
+
+
+def settings_for_report(
+    block: int,
+    report: Tn4Frame,
+    identity: DeviceIdentity | None,
+) -> dict[NativeField, int]:
+    """Read supported writer fields in wire units; never authorizes a UI operation.
+
+    Supply identity from the same physical route. A missing identity, unusable
+    peer report or layout that cannot preserve siblings gives no settings.
+    Model, application, ownership and target limits still apply to semantic edits.
+    """
+    slots = report.message.block_slots
+    if (
+        identity is None
+        or identity.product is None
+        or block not in WritableBlock
+        or report.port not in TN4_PORTS
+        or not report.node & 31
+        or not report.usable_for_state
+        or slots is None
+        or slots.header.block_id != block
+        or not slots.header.identifiable
+        or not _writer_identified(block, identity)
+        or (block == WritableBlock.PREFERENCES and not _units_access(identity, report))
+    ):
+        return {}
+    profile = ScheduleProfile(identity.product, identity.z_number)
+    try:
+        return WritableBlock(block).reported_values(
+            slots.header.support_mask,
+            report.message.payload[3:],
+            profile,
+        )
+    except ValueError:
+        return {}  # Incomplete positional image or unresolved calendar order.
 
 
 class NativeWriteStatus(StrEnum):
@@ -132,21 +220,31 @@ class NativeBlockEditor:
         expected_report: Tn4Frame | None = None,
     ) -> NativeWriteResult:
         is_schedule = query.block_id in SINGLE_WEEK or query.block_id == SETUP_BLOCK
+        identity = None
         if is_schedule:
             if profile is None:
                 fields = await self.identification(query.target)
                 profile = ScheduleProfile.from_identification(fields)
             patch = patch.for_schedule(profile)
+        elif patch.block in _WRITER_IDENTITIES:
+            identity = DeviceIdentity.from_report(
+                await self.identification(query.target),
+            )
+            if not _writer_identified(patch.block, identity):
+                msg = f"{patch.block.name} requires a confirmed product and J number"
+                raise ValueError(msg)
         elif before is None and self.expected_identity is not None:
             # Typed edits identified the target before reading its settings.
             await self.identification(query.target)
         if before is None:
             before = (await self.read(query)).require_report()
-        if expected_report is not None and (
-            expected_report.port != before.port
-            or expected_report.message_id != before.message_id
-            or expected_report.message.source != before.message.source
-            or expected_report.message.payload != before.message.payload
+        if patch.block is WritableBlock.PREFERENCES and (
+            identity is None or not _units_access(identity, before)
+        ):
+            msg = "reported menu access does not allow display temperature units"
+            raise ValueError(msg)
+        if expected_report is not None and not before.same_block_report(
+            expected_report,
         ):
             msg = (
                 "fresh block does not match the selected report; review the new values"

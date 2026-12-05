@@ -10,7 +10,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
 from tekmar_tn4.constants import TN4_PORTS
-from tekmar_tn4.units import celsius_to_degh, degh_to_celsius
+from tekmar_tn4.units import celsius_to_degh, degh_to_celsius, fahrenheit_to_degh
 
 from .payloads import (
     BLOCK_SELECTORS,
@@ -512,6 +512,16 @@ class Tn4Frame:
         """Exclude timing faults, local echoes and unknown flags regardless of ACK."""
         return self.rx_flags is None or not (int(self.rx_flags) & ~int(RxFlag.ACK))
 
+    def same_block_report(self, other: Tn4Frame) -> bool:
+        """Compare usable peer report bytes and physical port, not capture metadata."""
+        return (
+            self.usable_for_state
+            and other.usable_for_state
+            and self.message.block_slots is not None
+            and self.port == other.port
+            and self.body == other.body
+        )
+
     @property
     def message_id(self) -> int:
         return self.message.message_id
@@ -700,6 +710,20 @@ class SnowmeltSetpoint:
         return (-6.5 if self.supports_off else 0.0), 35.0
 
     @property
+    def bounds_fahrenheit(self) -> tuple[float, float]:
+        """Published Fahrenheit menu endpoints, not a conversion of the Celsius menu."""
+        return (20.0 if self.supports_off else 32.0), 95.0
+
+    def _in_range(self, raw: int) -> bool:
+        low, high = self.bounds_fahrenheit
+        return fahrenheit_to_degh(low) <= raw <= fahrenheit_to_degh(high)
+
+    @property
+    def has_temperature(self) -> bool:
+        """Whether the stored word is an in-range temperature, as opposed to Off."""
+        return self._in_range(self.raw)
+
+    @property
     def celsius(self) -> float | None:
         if not self.raw or self.raw in H_UNAVAILABLE:
             return None
@@ -716,8 +740,8 @@ class SnowmeltSetpoint:
             msg = "expected a slab temperature in Celsius"
             raise TypeError(msg)
         raw = celsius_to_degh(value)
-        if not raw or raw in H_UNAVAILABLE:
-            msg = "temperature encodes a reserved wire value"
+        if not self._in_range(raw):
+            msg = "slab temperature is outside the documented target range"
             raise ValueError(msg)
         return raw
 

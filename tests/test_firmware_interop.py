@@ -62,6 +62,7 @@ from tekmar_tn4 import (
     SnowmeltKey,
     SnowmeltOperatingState,
     SnowmeltOperation,
+    SnowmeltTimerSetting,
     StageCommand,
     StageSelection,
     StatusRequest,
@@ -1575,6 +1576,70 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
             assert result.status is NativeWriteStatus.CONFIRMED
             assert result.readback is not None
             assert result.readback.require_report().decoded["idle_setpoint_raw"] == 0
+
+    async def test_qualified_settings_guard_and_preserve_complete_images(self) -> None:
+        def read(block: str, reply: str) -> Exchange:
+            return _block(2, "14 04000000", block, reply)
+
+        who = DeviceIdentity(105801, 1226, 2, None)
+        identity = read("0000", "6e7140c9 00003f 499d01 ca0402")
+        app = "6e7140c5 d00003 0302"
+        timer = "6e7140c5 750003 0101"
+        units = "6e7140c9 140002 f000cafeabad"
+        binding = "6e7140c9 0f0021 00aabbccddef"
+        minutes = read("7500", timer)
+        prefs = read("1400", units)
+        schedule = read("0f00", binding)
+        script = (
+            identity,
+            read("d000", app),
+            minutes,  # The operator's initial view.
+            read("d000", app),
+            identity,
+            minutes,
+            identity,
+            minutes,  # Firmware verifies model and block independently.
+            (2, "6df00006 1403 7500 6801", ()),
+            read("7500", "6e7140c5 750003 6801"),
+            identity,
+            prefs,
+            identity,
+            prefs,
+            (2, "6df0000a 1403 1400 f001cafeabad", ()),
+            read("1400", "6e7140c4 140002 01"),
+            identity,
+            schedule,
+            schedule,
+            (2, "6df0000a 1403 0f00 01aabbccddef", ()),
+            read("0f00", "6e7140c9 0f0021 01aabbccddef"),
+        )
+        async with _gateway(script) as manager:
+            identified = await manager.read_block(2, Tn4BlockQuery(_SNOW, 0))
+            assert DeviceIdentity.from_report(identified.message.identity_block) == who
+            application = await manager.read_block(2, Tn4BlockQuery(_SNOW, 0xD0))
+            report = await manager.read_block(2, Tn4BlockQuery(_SNOW, 0x75))
+            setting = SnowmeltTimerSetting.from_reports(
+                SnowmeltBlock.ADDITIONAL_MELT_TIME,
+                report,
+                who,
+                {(0xD0, None): application},
+            )
+            assert setting is not None
+            result = await manager.write_snowmelt_timer(setting, 360, preview=False)
+            assert result.status is NativeWriteStatus.CONFIRMED
+            for b, field, expected in (
+                (0x14, NativeField.TEMPERATURE_UNITS, units),
+                (0x0F, NativeField.HEATING_SCHEDULE_ID, binding),
+            ):
+                result = await manager.write_block(
+                    2,
+                    Tn4BlockQuery(_SNOW, b),
+                    {field: 1},
+                    expected_report=Tn4Frame(2, 1, bytes.fromhex(expected)),
+                    expected_identity=who,
+                    preview=False,
+                )
+                assert result.status is NativeWriteStatus.CONFIRMED
 
     async def test_indexed_plant_io_and_setpoint_use_independent_ports(self) -> None:
         old = _block(1, "31 40000000", "2c00", "6e7311cb 2c00ff 0008 8c07 0000 6009")

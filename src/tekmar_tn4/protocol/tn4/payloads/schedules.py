@@ -197,12 +197,15 @@ class ScheduleProfile:
     product: NativeProduct | None
     z_number: int | None
 
+    def __post_init__(self) -> None:
+        if self.z_number is not None and self.z_number not in range(26):
+            object.__setattr__(self, "z_number", None)
+
     @classmethod
     def from_identification(cls, report: IdentityBlock | None) -> ScheduleProfile:
         if report is None:
             return cls(None, None)
-        z = report.z_number
-        return cls(report.product, z if z is not None and z in range(26) else None)
+        return cls(report.product, report.z_number)
 
     def wire_day(self, block: int, day: int) -> int:
         """Calendar weekday to physical slot; the same mapping is used for readback."""

@@ -406,11 +406,7 @@ async def edit_schedule_setup(
         msg = "identify the device before changing schedule setup"
         raise ValueError(msg)
     config, setup = await read_schedule_configuration(editor.read, target, profile)
-    if expected_config is not None and (
-        config.profile != expected_config.profile
-        or config.setup.port != expected_config.setup.port
-        or config.setup.message.payload != expected_config.setup.message.payload
-    ):
+    if expected_config is not None and not config.matches_baseline(expected_config):
         return ScheduleSetupResult(NativeWriteStatus.BASELINE_CHANGED, config)
     current = config.binding
     if current is None:

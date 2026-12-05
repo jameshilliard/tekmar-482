@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 FIRMWARE = Path(__file__).resolve().parents[1] / "firmware"
-_SCHEDULE_SETUP_WIDTH = 6
 
 
 def vector(block: WritableBlock, old: bytes, new: bytes) -> str:
@@ -52,22 +51,19 @@ def catalog_vectors() -> Iterator[str]:
         for field in block.fields:
             count = 0
             for length in range(1, 9):
-                old = bytearray([1] * length)
-                if (
-                    block == WritableBlock.SCHEDULE_SETUP
-                    and length == _SCHEDULE_SETUP_WIDTH
-                ):
-                    old[-1] = 0
-                for value in (0, 1, 2):
+                old = bytes([1] * length)
+                if block is WritableBlock.PREFERENCES:
+                    old = bytes([3]) + old[1:]  # Installer; leave siblings intact.
+                for value in (0, 1, 2, 30):
                     try:
                         new = BlockPatch.from_fields(block, {field: value}).apply(
                             (1 << length) - 1,
-                            bytes(old),
+                            old,
                         )
                     except ValueError:
                         continue
                     if new[:length] != old:
-                        yield vector(block, bytes(old), new)
+                        yield vector(block, old, new)
                         count += 1
                         break
             if not count:

@@ -170,6 +170,7 @@ async def edit_setpoint_target(
     change: SetpointTargetChange,
     *,
     preview: bool,
+    expected_report: Tn4Frame | None = None,
 ) -> NativeWriteResult:
     raw = change.wire_value()
     device = DeviceIdentity.from_report(await editor.identification(target))
@@ -204,7 +205,13 @@ async def edit_setpoint_target(
         query = Tn4BlockQuery(target, app.target_block + 1)
         before = (await editor.read(query)).require_report()
     patch = BlockPatch.from_fields(query.block_id, {change.slot.value: raw})
-    return await editor.write(query, patch, before=before, preview=preview)
+    return await editor.write(
+        query,
+        patch,
+        before=before,
+        preview=preview,
+        expected_report=expected_report,
+    )
 
 
 @dataclass(frozen=True, slots=True)

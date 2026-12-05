@@ -121,6 +121,17 @@ class ScheduleConfiguration:
             or frame.message.payload[3] == self.setup.message.payload[3]
         )
 
+    def matches_baseline(self, expected: ScheduleConfiguration) -> bool:
+        """Match the reviewed owner, channel, revision, format and whole setup row."""
+        return (
+            self.target == expected.target
+            and self.profile == expected.profile
+            and self.binding_raw == expected.binding_raw
+            and self.cycle_raw == expected.cycle_raw
+            and self.events_raw == expected.events_raw
+            and self.setup.same_block_report(expected.setup)
+        )
+
 
 async def read_schedule_configuration(
     read: _Read,
@@ -481,10 +492,15 @@ async def edit_schedule_time(
     change: ScheduleChange,
     *,
     preview: bool,
+    expected_config: ScheduleConfiguration | None = None,
+    expected_report: Tn4Frame | None = None,
 ) -> NativeWriteResult:
     fields = await editor.identification(target.address)
     profile = ScheduleProfile.from_identification(fields)
     config, setup = await read_schedule_configuration(editor.read, target, profile)
+    if expected_config is not None and not config.matches_baseline(expected_config):
+        msg = "fresh schedule setup does not match the selected configuration"
+        raise ValueError(msg)
     count, cycle = config.daily_events, config.cycle
     if config.binding is None or not config.binding.owns_table:
         msg = "this device is not an identified owner of the requested schedule"
@@ -515,6 +531,7 @@ async def edit_schedule_time(
         profile=config.profile,
         before=before,
         preview=preview,
+        expected_report=expected_report,
     )
     if (
         result.status is NativeWriteStatus.CONFIRMED

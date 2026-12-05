@@ -277,6 +277,7 @@ async def edit_snowmelt_setpoint(
     *,
     expected_application: SnowmeltApplication | None,
     preview: bool,
+    expected_report: Tn4Frame | None = None,
 ) -> NativeWriteResult:
     """Check the peer and application before editing a stored slab target."""
     require_type(block, Block)
@@ -295,4 +296,10 @@ async def edit_snowmelt_setpoint(
     before = (await editor.read(query)).require_report()
     raw = SnowmeltSetpoint.from_frame(before).encode_celsius(celsius)
     patch = BlockPatch.from_fields(block, {NativeField.SLAB_TARGET: raw})
-    return await editor.write(query, patch, before=before, preview=preview)
+    return await editor.write(
+        query,
+        patch,
+        before=before,
+        preview=preview,
+        expected_report=expected_report,
+    )

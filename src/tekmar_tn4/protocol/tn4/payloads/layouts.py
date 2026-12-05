@@ -21,6 +21,14 @@ TERMINAL_RUNTIME_BLOCKS = range(0x99, 0xA3)
 ONBOARD_HUMIDITY_SETUP = 0xA8
 
 
+class MenuAccess(IntEnum):
+    SECURE = 0
+    LIMITED = 1
+    USER = 2
+    INSTALLER = 3
+    ADVANCED = 4
+
+
 class LinkCounterBlock(IntEnum):
     BUS_ERRORS = 0x48
     BUS_EVENTS = 0x49

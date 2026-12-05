@@ -182,6 +182,7 @@ from .native_snow_control import (
     SnowmeltGroupStatus,
     SnowmeltOperation,
 )
+from .native_snow_settings import SnowmeltTimerSetting, snowmelt_scene_participation
 from .native_snowmelt import (
     NativeSnowmelt,
     SnowmeltChannel,
@@ -190,7 +191,11 @@ from .native_snowmelt import (
     SnowmeltSample,
 )
 from .native_status import NativeStatusBatch, read_snowmelt_status
-from .native_target_edit import ThermostatTargetChange
+from .native_target_edit import (
+    ThermostatTargetChange,
+    target_edit_available,
+    target_setup_block,
+)
 from .native_targets import (
     OutputSample,
     RoomLimitTable,
@@ -211,7 +216,7 @@ from .native_watch import (
     watch_native,
 )
 from .native_water import WaterMonitor, WaterRead, WaterSource, read_water
-from .native_write import NativeWriteResult, NativeWriteStatus
+from .native_write import NativeWriteResult, NativeWriteStatus, settings_for_report
 from .normal_trace import (
     NormalNativeSession,
     NormalPeerCapture,
@@ -754,6 +759,7 @@ __all__ = [
     "SnowmeltRuntime",
     "SnowmeltSample",
     "SnowmeltSetpoint",
+    "SnowmeltTimerSetting",
     "StageBits",
     "StageCommand",
     "StageCounts",
@@ -885,6 +891,10 @@ __all__ = [
     "service_id",
     "service_name",
     "setback_from_value",
+    "settings_for_report",
+    "snowmelt_scene_participation",
+    "target_edit_available",
+    "target_setup_block",
     "watch_climate",
     "watch_native",
     "write_scene_response",

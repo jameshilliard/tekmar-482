@@ -210,17 +210,21 @@ class NativeTests(unittest.TestCase):
             )
             disabled = SnowmeltSetpoint(2, peer, block, 0)
             assert disabled.celsius is None
+            assert not disabled.has_temperature and target.has_temperature
             if block is SnowmeltBlock.MELT_SETPOINT:
                 assert not disabled.is_off
+                assert target.bounds_fahrenheit == (32.0, 95.0)
                 with self.assertRaises(ValueError):
                     target.update_celsius(None, source=host)
             else:
                 assert disabled.is_off
+                assert target.bounds_fahrenheit == (20.0, 95.0)
+                assert target.encode_celsius((20 - 32) / 1.8) == 1050
                 assert target.update_celsius(None, source=host).payload[-2:] == b"\0\0"
             for raw in (0x4000, 0x8000, 0xC000, 0xFFFF):
                 unreadable = SnowmeltSetpoint(2, peer, block, raw)
                 assert unreadable.celsius is None and not unreadable.is_off
-            for celsius in (-65, (0x4000 - 1170) / 18):
+            for celsius in (-65, -7, 36, (0x4000 - 1170) / 18):
                 with self.assertRaises(ValueError):
                     target.update_celsius(celsius, source=host)
         for mid, data in (

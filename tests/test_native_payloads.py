@@ -1683,13 +1683,23 @@ class PayloadTests(unittest.TestCase):
                 NativeStatusQuery(StatusRequest.SNOWMELT, payload)
 
     def test_writer_registry_and_independent_full_widths(self) -> None:
-        # SW 11 BlockTypesIn.write lengths plus the model's TankUsage reset.
+        # SW 11 writers plus the tank reset, display units and 654 stored timers.
         groups = {
-            2: (*range(0x1C, 0x22), 0x4C, 0x71, 0x72, 0x78, *range(0x99, 0xA3)),
+            2: (
+                *range(0x1C, 0x22),
+                0x4C,
+                0x71,
+                0x72,
+                0x74,
+                0x75,
+                0x78,
+                0x79,
+                *range(0x99, 0xA3),
+            ),
             3: (3, 0x43, 0x44, 0x5A, 0x98),
             4: (*range(0x29, 0x32, 2),),
             5: (5, 6, 9, 0xA4, 0xA5),
-            6: (7, 0x0F, 0x25),
+            6: (7, 0x0F, 0x14, 0x25),
             7: tuple(range(0x10, 0x14)),
             8: (0x0E, 0x24, 0x26, 0x27, *range(0x28, 0x32, 2), *range(0x38, 0x3C)),
         }
@@ -1702,12 +1712,15 @@ class PayloadTests(unittest.TestCase):
                 for field in block.fields:
                     with self.subTest(block=block, field=field):
                         value = 0 if block == 0x5A else 1
+                        original = bytes(width)
+                        if block in (0x74, 0x79):
+                            value, original = 1440, bytes.fromhex("1e00")
                         patch = BlockPatch.from_fields(block, {field: value})
                         support = (1 << width) - 1
-                        body = patch.apply(support, bytes(width))
+                        body = patch.apply(support, original)
                         self.assertEqual(len(body), width)
                         assert patch.matches(support, body) is True
-                        self.assertEqual(body != bytes(width), bool(value))
+                        self.assertEqual(body != original, bool(value))
 
     def test_update_keeps_unsupported_bytes_selector_and_sibling_bits(self) -> None:
         cases = (
@@ -1722,6 +1735,12 @@ class PayloadTests(unittest.TestCase):
             (0x44, {F.HOURS: 0}, 7, "81efbe", "810000"),
             (0x2E, {F.AWAY: 0x1234}, 0x33, "2301cafe2401", "2301cafe3412"),
             (0x0F, {F.COOLING_SCHEDULE_ID: 2}, 0x13, "0100ffabcd00", "0102ffabcd00"),
+            (0x0F, {F.COOLING_SCHEDULE_ID: 2}, 0x33, "0100ffabcda5", "0102ffabcda5"),
+            (0x75, {F.ADDITIONAL_MELT_TIME_MINUTES: 360}, 3, "0e01", "6801"),
+            (0x75, {F.ADDITIONAL_MELT_TIME_MINUTES: 0}, 3, "6801", "0000"),
+            (0x74, {F.MELT_RUN_TIME_MINUTES: 1440}, 3, "1e00", "a005"),
+            (0x79, {F.STORM_TIME_MINUTES: 30}, 3, "a005", "1e00"),
+            (0x14, {F.TEMPERATURE_UNITS: 1}, 2, "e700cafeabad", "e701cafeabad"),
         )
         for block, edits, mask, before, expected in cases:
             with self.subTest(block=block):
@@ -1746,6 +1765,12 @@ class PayloadTests(unittest.TestCase):
             (0x38, {F.SCHEDULE_CYCLING_RATE: 4}),
             (0x71, {F.SLAB_TARGET: 0}),
             (0x72, {F.SLAB_TARGET: 0xFFFF}),
+            (0x75, {F.ADDITIONAL_MELT_TIME_MINUTES: 361}),
+            (0x75, {F.ADDITIONAL_MELT_TIME_MINUTES: -1}),
+            (0x75, {F.ADDITIONAL_MELT_TIME_MINUTES: True}),
+            (0x74, {F.MELT_RUN_TIME_MINUTES: 29}),
+            (0x79, {F.STORM_TIME_MINUTES: 1441}),
+            (0x14, {F.TEMPERATURE_UNITS: 2}),
             (0x0F, {F.MASTER_FLAG: 0}),
             (5, {}),
         ):
@@ -1754,7 +1779,12 @@ class PayloadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             BlockPatch.from_fields(5, {"wake": 0})  # type: ignore[dict-item]
         for block, edits, support, body in (
-            (0x0F, {F.HEATING_SCHEDULE_ID: 2}, 63, bytes.fromhex("010203040501")),
+            (0x0F, {F.HEATING_SCHEDULE_ID: 2}, 0x1F, bytes.fromhex("010203040501")),
+            (0x0F, {F.HEATING_SCHEDULE_ID: 2}, 0x3D, bytes(5)),
+            (0x75, {F.ADDITIONAL_MELT_TIME_MINUTES: 0}, 3, bytes.fromhex("6901")),
+            (0x74, {F.MELT_RUN_TIME_MINUTES: 30}, 3, bytes(2)),
+            (0x79, {F.STORM_TIME_MINUTES: 30}, 3, bytes.fromhex("a105")),
+            (0x14, {F.TEMPERATURE_UNITS: 1}, 2, bytes.fromhex("000200000000")),
             (0x44, {F.HOURS: 0}, 3, bytes(3)),
             (0x2E, {F.MAXIMUM: 0}, 0x3F, bytes(6)),
             (5, {F.AWAY: 10}, 0x11, bytes(2)),

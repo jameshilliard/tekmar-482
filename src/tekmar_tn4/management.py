@@ -41,6 +41,7 @@ from .native_schedule import edit_schedule_time
 from .native_schedule_setup import edit_schedule_setup
 from .native_setpoint import edit_setpoint_target
 from .native_snow_control import apply_snowmelt_group, edit_snowmelt_setpoint
+from .native_snow_settings import edit_snowmelt_scene_participation, edit_snowmelt_timer
 from .native_status import StatusCollector, snowmelt_status_query
 from .native_target_edit import edit_thermostat_target
 from .native_write import NativeBlockEditor
@@ -86,6 +87,7 @@ if TYPE_CHECKING:
     from .native_schedule_setup import ScheduleSetupChange, ScheduleSetupResult
     from .native_setpoint import SetpointTargetChange
     from .native_snow_control import SnowmeltGroupResult, SnowmeltOperation
+    from .native_snow_settings import SnowmeltTimerSetting
     from .native_status import NativeStatusBatch
     from .native_target_edit import ThermostatTargetChange
     from .native_write import BlockDelivery, NativeWriteResult
@@ -843,6 +845,7 @@ class BridgeManagement(_Management):
         changes: Mapping[NativeField, int],
         *,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -856,7 +859,12 @@ class BridgeManagement(_Management):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await editor.write(query, patch, preview=preview)
+            return await editor.write(
+                query,
+                patch,
+                preview=preview,
+                expected_report=expected_report,
+            )
 
     async def write_thermostat_mode(
         self,
@@ -914,6 +922,7 @@ class BridgeManagement(_Management):
         *,
         expected_identity: DeviceIdentity | None = None,
         expected_application: SnowmeltApplication | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -929,6 +938,50 @@ class BridgeManagement(_Management):
                 block,
                 celsius,
                 expected_application=expected_application,
+                expected_report=expected_report,
+                preview=preview,
+            )
+
+    async def write_snowmelt_timer(
+        self,
+        setting: SnowmeltTimerSetting,
+        minutes: int,
+        *,
+        timeout: float = DEFAULT_BLOCK_TIMEOUT,
+        preview: bool = True,
+    ) -> NativeWriteResult:
+        """Recheck the reviewed route and dependencies before editing a stored timer."""
+        async with self._block_editor(
+            setting.report.port,
+            timeout,
+            expected_identity=setting.identity,
+        ) as editor:
+            return await edit_snowmelt_timer(editor, setting, minutes, preview=preview)
+
+    async def write_snowmelt_scene_participation(
+        self,
+        port: int,
+        target: Tn4Address,
+        *,
+        enabled: bool,
+        expected_identity: DeviceIdentity,
+        expected_report: Tn4Frame,
+        expected_application_report: Tn4Frame,
+        timeout: float = DEFAULT_BLOCK_TIMEOUT,
+        preview: bool = True,
+    ) -> NativeWriteResult:
+        """Edit the reviewed 654 None/Away preference; never transmit a scene."""
+        async with self._block_editor(
+            port,
+            timeout,
+            expected_identity=expected_identity,
+        ) as editor:
+            return await edit_snowmelt_scene_participation(
+                editor,
+                target,
+                enabled=enabled,
+                expected_report=expected_report,
+                expected_application_report=expected_application_report,
                 preview=preview,
             )
 
@@ -939,6 +992,7 @@ class BridgeManagement(_Management):
         change: SetpointTargetChange,
         *,
         expected_identity: DeviceIdentity | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -948,7 +1002,13 @@ class BridgeManagement(_Management):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await edit_setpoint_target(editor, target, change, preview=preview)
+            return await edit_setpoint_target(
+                editor,
+                target,
+                change,
+                preview=preview,
+                expected_report=expected_report,
+            )
 
     async def write_schedule_time(
         self,
@@ -957,6 +1017,8 @@ class BridgeManagement(_Management):
         change: ScheduleChange,
         *,
         expected_identity: DeviceIdentity | None = None,
+        expected_config: ScheduleConfiguration | None = None,
+        expected_report: Tn4Frame | None = None,
         timeout: float = DEFAULT_BLOCK_TIMEOUT,
         preview: bool = True,
     ) -> NativeWriteResult:
@@ -965,7 +1027,14 @@ class BridgeManagement(_Management):
             timeout,
             expected_identity=expected_identity,
         ) as editor:
-            return await edit_schedule_time(editor, target, change, preview=preview)
+            return await edit_schedule_time(
+                editor,
+                target,
+                change,
+                preview=preview,
+                expected_config=expected_config,
+                expected_report=expected_report,
+            )
 
     async def configure_schedule(
         self,
