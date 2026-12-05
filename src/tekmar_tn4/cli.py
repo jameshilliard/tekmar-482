@@ -173,6 +173,7 @@ _SHARED_NORMAL_COMMANDS = (
     | frozenset(LINE_COMMANDS)
     | {
         "block-cache",
+        "presence",
         "read-status",
         "read-water",
         "discover",
@@ -479,6 +480,11 @@ def _add_gateway_commands(
         "--rows",
         action="store_true",
         help="also enumerate cached block payloads",
+    )
+    subparsers.add_parser(
+        "presence",
+        parents=[common],
+        help="show last heard, confirmed routes and cache pressure without a bus scan",
     )
 
 
@@ -982,6 +988,21 @@ def _normal_client(link: _CommandLink) -> AbstractAsyncContextManager[TekmarTn4C
     )
 
 
+async def _show_presence(link: _CommandLink, emit: Callable[[object], None]) -> None:
+    async with _normal_client(link) as client:
+        seen = await BridgeManagement(client).presence.snapshot()
+    emit({"stats": asdict(seen.stats)})
+    for device in seen.devices:
+        emit(
+            {
+                "path": asdict(device.path),
+                "ports": sorted(device.ports),
+                "last_heard_seconds": device.last_heard_seconds,
+                "age_seconds": device.age_at(seen.stats.uptime_seconds),
+            },
+        )
+
+
 async def _native(
     args: argparse.Namespace,
     stdout: TextIO,
@@ -1000,11 +1021,14 @@ async def _native(
         return 0
     async with _command_link(args, client) as bridge:
         if args.command in GATEWAY_COMMANDS:
-            response = await run_gateway_command(args, _controls(bridge))
-            if response is not None:
+            if (
+                response := await run_gateway_command(args, _controls(bridge))
+            ) is not None:
                 emit(response)
         elif args.command == "errors":
             await run_errors(_exclusive(bridge), args, emit)
+        elif args.command == "presence":
+            await _show_presence(bridge, emit)
         elif args.command == "block-cache":
             async with _normal_client(bridge) as normal:
                 cache = BridgeManagement(normal).block_cache

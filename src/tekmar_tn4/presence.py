@@ -1,0 +1,177 @@
+"""Normal-mode peer presence. Reads never transmit on the field bus."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import IntEnum
+from struct import Struct
+from typing import TYPE_CHECKING
+
+from .constants import TN4_PORTS
+from .devices.state import Tn4Path
+from .exceptions import ProtocolError
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Awaitable, Callable
+
+    from .session import ReportSubscription
+
+NORMAL_PRESENCE_METHOD = 0x544BF018
+_STATS = Struct("<BBBQIQQQB")
+_ROW = Struct("<BBBBI")
+_EVENT = Struct("<BQI")
+_SECONDS_MASK = 0xFFFFFFFF
+_MAX_NODE = 0x1F
+_PORT_MASK = sum(1 << port for port in TN4_PORTS)
+
+
+class PresenceChange(IntEnum):
+    NEW = 1
+    RETURNED = 2
+    RESYNC = 3
+
+
+@dataclass(frozen=True, slots=True)
+class PresenceStats:
+    capacity: int
+    used: int
+    generation: int
+    uptime_seconds: int
+    untracked_rx: int
+    cache_evictions: int
+    evicted_rows: int
+    reporting: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DevicePresence:
+    path: Tn4Path
+    ports: frozenset[int]
+    last_heard_seconds: int
+
+    def age_at(self, uptime_seconds: int) -> int:
+        """Seconds since actual peer RX, relative to this gateway boot."""
+        return (uptime_seconds - self.last_heard_seconds) & _SECONDS_MASK
+
+
+@dataclass(frozen=True, slots=True)
+class PresenceSnapshot:
+    stats: PresenceStats
+    devices: tuple[DevicePresence, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PresenceEvent:
+    change: PresenceChange
+    generation: int
+    uptime_seconds: int
+    device: DevicePresence
+
+
+def _device(body: bytes) -> DevicePresence:
+    if len(body) != _ROW.size:
+        msg = "invalid presence row size"
+        raise ProtocolError(msg)
+    port, subnet, node, mask, heard = _ROW.unpack(body)
+    if (
+        port not in TN4_PORTS
+        or not 1 <= node <= _MAX_NODE
+        or mask & ~_PORT_MASK
+        or not mask & (1 << port)
+    ):
+        msg = "invalid presence route"
+        raise ProtocolError(msg)
+    return DevicePresence(
+        Tn4Path(port, subnet, node),
+        frozenset(p for p in TN4_PORTS if mask & (1 << p)),
+        heard,
+    )
+
+
+class DeviceDirectory:
+    def __init__(
+        self,
+        request: Callable[[bytes], Awaitable[bytes]],
+        update: Callable[[bytes], Awaitable[bytes]],
+    ) -> None:
+        self._request = request
+        self._update = update
+
+    async def stats(self) -> PresenceStats:
+        body = await self._request(b"")
+        if len(body) != _STATS.size:
+            msg = "invalid presence directory size"
+            raise ProtocolError(msg)
+        tag, cap, used, gen, now, miss, evictions, rows, on = _STATS.unpack(body)
+        if tag or not cap or used > cap or on not in (0, 1):
+            msg = "invalid presence directory"
+            raise ProtocolError(msg)
+        return PresenceStats(cap, used, gen, now, miss, evictions, rows, bool(on))
+
+    async def snapshot(self) -> PresenceSnapshot:
+        """Read one consistent membership generation, without enabling reports."""
+        while True:
+            start = await self.stats()
+            rows = []
+            for index in range(start.used):
+                cursor = bytes((1, index))
+                body = await self._request(cursor)
+                if not body.startswith(cursor):
+                    msg = "presence row did not echo its cursor"
+                    raise ProtocolError(msg)
+                if body == cursor:
+                    break
+                rows.append(_device(body[len(cursor) :]))
+            end = await self.stats()
+            if start.generation != end.generation:
+                continue
+            if len(rows) != end.used or len({r.path for r in rows}) != end.used:
+                msg = "inconsistent presence directory"
+                raise ProtocolError(msg)
+            return PresenceSnapshot(end, tuple(rows))
+
+    @staticmethod
+    def decode_event(body: bytes) -> PresenceEvent | None:
+        if len(body) < _EVENT.size:
+            msg = "short presence report"
+            raise ProtocolError(msg)
+        kind, gen, now = _EVENT.unpack_from(body)
+        try:
+            change = PresenceChange(kind)
+        except ValueError as err:
+            msg = "unknown presence change"
+            raise ProtocolError(msg) from err
+        if change is PresenceChange.RESYNC:
+            if len(body) != _EVENT.size:
+                msg = "invalid presence reset"
+                raise ProtocolError(msg)
+            return None
+        return PresenceEvent(change, gen, now, _device(body[_EVENT.size :]))
+
+    async def follow(
+        self,
+        reports: ReportSubscription,
+    ) -> AsyncGenerator[PresenceSnapshot | PresenceEvent]:
+        """Follow discoveries and returns; repeated traffic is not a delta."""
+        if await self._update(b"\x01") != b"\x01":
+            msg = "presence subscription was not acknowledged"
+            raise ProtocolError(msg)
+        while True:
+            snapshot = await self.snapshot()
+            if not snapshot.stats.reporting:
+                msg = "shared presence reporting was disabled"
+                raise ProtocolError(msg)
+            yield snapshot
+            gen = snapshot.stats.generation
+            async for packet in reports:
+                event = self.decode_event(packet.extra)
+                if event is None:
+                    break
+                if event.generation <= gen:
+                    continue
+                if event.generation != gen + 1:
+                    break
+                yield event
+                gen = event.generation
+            else:
+                return

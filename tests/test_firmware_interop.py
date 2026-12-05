@@ -261,6 +261,10 @@ class FirmwareInteropTests(unittest.IsolatedAsyncioTestCase):
                 for p in (3, 2):
                     await manager.read_block(p, Tn4BlockQuery(path.address, block))
             stats = await manager.block_cache.stats()
+            directory = await manager.presence.snapshot()
+            routes = [d for d in directory.devices if d.path == path]
+            assert len(routes) == 1 and routes[0].ports == {2, 3}
+            assert not any(d.path == Tn4Path(2, 0x45, 31) for d in directory.devices)
             assert (stats.used, stats.payload_used, stats.alias_groups) == (2, 7, 1)
             async with manager.watch_block_cache() as updates:
                 initial = await anext(updates)

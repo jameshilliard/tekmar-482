@@ -49,6 +49,7 @@ from .normal_trace import (
     NormalTrace,
     NormalTraceState,
 )
+from .presence import NORMAL_PRESENCE_METHOD, DeviceDirectory
 from .protocol.tn4.message import Tn4Address, Tn4Targets
 from .protocol.tn4.payloads.codec import require_type
 from .protocol.tn4.payloads.line import (
@@ -87,6 +88,7 @@ if TYPE_CHECKING:
     from .native_status import NativeStatusBatch
     from .native_target_edit import ThermostatTargetChange
     from .native_write import BlockDelivery, NativeWriteResult
+    from .presence import PresenceEvent, PresenceSnapshot
     from .protocol.packet import Packet
     from .protocol.tn4.message import Tn4BlockQuery, Tn4Frame, Tn4Message
     from .protocol.tn4.payloads.climate import ThermostatMode
@@ -191,6 +193,7 @@ class BridgeFeature(IntFlag):
     NORMAL_STAGE_COMMAND = 32768
     NORMAL_SERVICE_FRAME = 65536
     NORMAL_BLOCK_CACHE = 1 << 17
+    NORMAL_PRESENCE = 1 << 18
 
 
 class BridgeMethod(IntEnum):
@@ -217,6 +220,7 @@ class BridgeMethod(IntEnum):
     NORMAL_STAGE_COMMAND = 0x544BF015
     NORMAL_SERVICE_FRAME = 0x544BF016
     NORMAL_BLOCK_CACHE = NORMAL_BLOCK_CACHE_METHOD
+    NORMAL_PRESENCE = NORMAL_PRESENCE_METHOD
 
 
 _PORT_OPERATIONS = frozenset(
@@ -542,17 +546,42 @@ class BridgeManagement(_Management):
         self.error_reporting = ErrorReporting(client)
         self.traffic = TrafficCounters(self._traffic_request)
         self.block_cache = BlockCache(
-            partial(self._cache_exchange, TrpcService.REQUEST),
-            partial(self._cache_exchange, TrpcService.UPDATE),
+            partial(
+                self._directory_exchange,
+                BridgeMethod.NORMAL_BLOCK_CACHE,
+                TrpcService.REQUEST,
+            ),
+            partial(
+                self._directory_exchange,
+                BridgeMethod.NORMAL_BLOCK_CACHE,
+                TrpcService.UPDATE,
+            ),
+        )
+        self.presence = DeviceDirectory(
+            partial(
+                self._directory_exchange,
+                BridgeMethod.NORMAL_PRESENCE,
+                TrpcService.REQUEST,
+            ),
+            partial(
+                self._directory_exchange,
+                BridgeMethod.NORMAL_PRESENCE,
+                TrpcService.UPDATE,
+            ),
         )
 
-    async def _cache_exchange(self, service: TrpcService, body: bytes) -> bytes:
+    async def _directory_exchange(
+        self,
+        method: BridgeMethod,
+        service: TrpcService,
+        body: bytes,
+    ) -> bytes:
         reply = await self._exchange(
-            _ExtensionCommand(service, BridgeMethod.NORMAL_BLOCK_CACHE, payload=body),
+            _ExtensionCommand(service, method, payload=body),
             prefix=body or b"\0",
         )
-        if reply.method_id != BridgeMethod.NORMAL_BLOCK_CACHE:
-            msg = "gateway does not implement the Normal block cache"
+        if reply.method_id != method:
+            msg = f"gateway does not implement {method.name}"
             raise ProtocolError(msg)
         return reply.extra
 
@@ -570,6 +599,19 @@ class BridgeManagement(_Management):
 
         async with self._session.reports(predicate=relevant) as reports:
             yield self.block_cache.follow(reports)
+
+    @asynccontextmanager
+    async def watch_presence(
+        self,
+    ) -> AsyncIterator[AsyncIterator[PresenceSnapshot | PresenceEvent]]:
+        """Subscribe before walking the MCU directory; leave shared reports enabled."""
+        async with self._session.reports(
+            predicate=lambda p: (
+                p.service is TrpcService.REPORT
+                and p.method_id == BridgeMethod.NORMAL_PRESENCE
+            ),
+        ) as reports:
+            yield self.presence.follow(reports)
 
     async def _traffic_request(self, body: bytes) -> bytes:
         reply = await self._exchange(

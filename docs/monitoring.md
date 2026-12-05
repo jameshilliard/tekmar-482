@@ -1,5 +1,17 @@
 # Monitor device and gateway state
 
+## Device presence
+
+`tekmar-tn4 presence --tcp HOST:PORT` reads the custom gateway's Normal-mode
+directory: last confirmed peer RX, alternate receive ports, and capacity
+counters. No field-bus traffic or trace subscription is required.
+Use `await BridgeManagement(client).presence.snapshot()` for an on-demand
+reading, or `async with BridgeManagement(client).watch_presence() as updates`
+for an initial snapshot and discoveries/returns. A later snapshot replaces
+the whole directory. Last-heard times are seconds since **this** gateway boot.
+Ordinary RX advances them without sending a UART event; request a snapshot
+when an exact last-heard time is needed. Silence is not evidence of removal.
+
 ## Read the MCU's retained blocks
 
 On custom firmware in Normal mode, `tekmar-tn4 block-cache --tcp HOST:PORT`
