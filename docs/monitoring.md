@@ -27,7 +27,7 @@ not zero. See the firmware's
 [cache reference](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/block-cache.md).
 
 A client connecting to an already running gateway can start from its cache
-and follow changes without polling:
+and follow changes without polling the field bus:
 
 ```python
 from tekmar_tn4 import BlockCacheSnapshot, BridgeManagement
@@ -40,8 +40,12 @@ async with BridgeManagement(client).watch_block_cache() as updates:
             blocks[update.path, update.slots.header.key] = update
 ```
 
-The iterator merges changes concurrent with the initial walk. A lost delta or
-retired slot triggers a replacement snapshot. Closing the iterator does not
+Both directory watchers check the MCU generation after 60 seconds without a
+report so even a lost **last** delta is repaired. A matching generation
+requires no row walk. A gap, retired slot, UART read timeout or subscriber
+overflow triggers a replacement snapshot; a disabled subscription is restored.
+These are gateway-local operations, not field-bus polls or retries of device
+writes. A closed transport still requires reconnecting. Closing the iterator does not
 disable reporting for other attached clients. The snapshot is last reported
 state, not proof a device is online or that a write was applied. See the
 [firmware reference](https://github.com/jameshilliard/tekmar-tn4-firmware/blob/master/docs/block-cache.md)

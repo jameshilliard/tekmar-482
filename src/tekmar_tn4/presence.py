@@ -7,6 +7,7 @@ from enum import IntEnum
 from struct import Struct
 from typing import TYPE_CHECKING
 
+from ._directory_watch import checkpoints
 from .constants import TN4_PORTS
 from .devices.state import Tn4Path
 from .exceptions import ProtocolError
@@ -148,23 +149,37 @@ class DeviceDirectory:
             return None
         return PresenceEvent(change, gen, now, _device(body[_EVENT.size :]))
 
+    async def _enable(self) -> None:
+        if await self._update(b"\x01") != b"\x01":
+            msg = "presence subscription was not acknowledged"
+            raise ProtocolError(msg)
+
     async def follow(
         self,
         reports: ReportSubscription,
     ) -> AsyncGenerator[PresenceSnapshot | PresenceEvent]:
         """Follow discoveries and returns; repeated traffic is not a delta."""
-        if await self._update(b"\x01") != b"\x01":
-            msg = "presence subscription was not acknowledged"
-            raise ProtocolError(msg)
+        await self._enable()
         while True:
             snapshot = await self.snapshot()
             if not snapshot.stats.reporting:
-                msg = "shared presence reporting was disabled"
-                raise ProtocolError(msg)
+                await self._enable()
+                continue
             yield snapshot
             gen = snapshot.stats.generation
-            async for packet in reports:
-                event = self.decode_event(packet.extra)
+            async for packet in checkpoints(reports):
+                if packet is None:
+                    stats = await self.stats()
+                    if not stats.reporting:
+                        await self._enable()
+                        break
+                    if stats.generation != gen:
+                        break
+                    continue
+                try:
+                    event = self.decode_event(packet.extra)
+                except ProtocolError:
+                    break
                 if event is None:
                     break
                 if event.generation <= gen:

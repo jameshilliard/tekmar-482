@@ -21,6 +21,7 @@ from ._bridge_diagnostics import (
     WIRE_VERSION,
     ErrorSource,
 )
+from ._directory_watch import watch_directory
 from ._firmware_info import FirmwareInfo, FirmwareTarget
 from ._normal_block import (
     BlockCollector,
@@ -590,28 +591,24 @@ class BridgeManagement(_Management):
         self,
     ) -> AsyncIterator[AsyncIterator[BlockCacheSnapshot | CachedBlock]]:
         """Follow a snapshot and ordered changes without polling tN4."""
-
-        def relevant(packet: TrpcPacket) -> bool:
-            return (
-                packet.service is TrpcService.REPORT
-                and packet.method_id == BridgeMethod.NORMAL_BLOCK_CACHE
-            )
-
-        async with self._session.reports(predicate=relevant) as reports:
-            yield self.block_cache.follow(reports)
+        async with watch_directory(
+            self._session,
+            BridgeMethod.NORMAL_BLOCK_CACHE,
+            self.block_cache.follow,
+        ) as stream:
+            yield stream
 
     @asynccontextmanager
     async def watch_presence(
         self,
     ) -> AsyncIterator[AsyncIterator[PresenceSnapshot | PresenceEvent]]:
         """Subscribe before walking the MCU directory; leave shared reports enabled."""
-        async with self._session.reports(
-            predicate=lambda p: (
-                p.service is TrpcService.REPORT
-                and p.method_id == BridgeMethod.NORMAL_PRESENCE
-            ),
-        ) as reports:
-            yield self.presence.follow(reports)
+        async with watch_directory(
+            self._session,
+            BridgeMethod.NORMAL_PRESENCE,
+            self.presence.follow,
+        ) as stream:
+            yield stream
 
     async def _traffic_request(self, body: bytes) -> bytes:
         reply = await self._exchange(

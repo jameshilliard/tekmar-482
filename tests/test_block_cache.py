@@ -5,21 +5,26 @@ from __future__ import annotations
 import asyncio
 from contextlib import aclosing
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
 
 from tekmar_tn4 import (
     BlockCache,
     BlockCacheSnapshot,
+    BridgeManagement,
     CachedBlock,
     CacheNotice,
+    NullTransport,
     ProtocolError,
     ReportSubscription,
     SlotChange,
+    TekmarTn4Client,
     Tn4Path,
     TrpcCommand,
     TrpcPacket,
     TrpcService,
 )
 from tekmar_tn4.management import BridgeMethod
+from tekmar_tn4.session import DEFAULT_REPORT_BACKLOG
 
 DIRECTORY = bytes.fromhex(
     "00 0002 0100 0800000000000000 0300000000000000 0100000000000000 "
@@ -138,3 +143,61 @@ class TestBlockCache(IsolatedAsyncioTestCase):
             replacement = await anext(updates)
             assert isinstance(replacement, BlockCacheSnapshot) and not replacement.rows
             assert self.updates == [b"\x01"]
+
+    async def test_missing_final_delta_is_repaired_without_further_reports(
+        self,
+    ) -> None:
+        queue: asyncio.Queue[
+            tuple[TrpcPacket, TrpcCommand | None] | BaseException | None
+        ] = asyncio.Queue()
+        reports = ReportSubscription(queue, lambda: None)
+        with patch("tekmar_tn4._directory_watch._IDLE_CHECK_SECONDS", 0.002):
+            async with (
+                aclosing(self.cache.follow(reports)) as stream,
+                asyncio.timeout(2),
+            ):
+                before = await anext(stream)
+                assert isinstance(before, BlockCacheSnapshot) and before.generation == 8
+                self.responses[b""] = (
+                    DIRECTORY[:3]
+                    + bytes(2)
+                    + (9).to_bytes(8, "little")
+                    + DIRECTORY[13:]
+                )
+                self.responses[bytes.fromhex("010000")] = bytes.fromhex("010000")
+                after = await anext(stream)
+                assert isinstance(after, BlockCacheSnapshot) and after.generation == 9
+                assert not after.rows and self.updates == [b"\x01"]
+
+    async def test_watch_replaces_a_snapshot_after_timeout_and_subscriber_overflow(
+        self,
+    ) -> None:
+        failed = False
+
+        async def request(query: bytes) -> bytes:
+            nonlocal failed
+            if not failed:
+                failed = True
+                raise TimeoutError
+            return await self.request(query)
+
+        transport = NullTransport()
+        report = TrpcPacket(
+            TrpcService.REPORT,
+            BridgeMethod.NORMAL_BLOCK_CACHE,
+            extra=ROW,
+        )
+        async with TekmarTn4Client(transport) as client, asyncio.timeout(5):
+            manager = BridgeManagement(client)
+            manager.block_cache = BlockCache(request, self.update)
+            with patch("tekmar_tn4._directory_watch._RETRY_SECONDS", 0):
+                async with (
+                    manager.watch_block_cache() as stream,
+                    client.session.reports() as fence,
+                ):
+                    assert isinstance(await anext(stream), BlockCacheSnapshot)
+                    for _ in range(DEFAULT_REPORT_BACKLOG + 1):
+                        transport.queue_packet(report.to_packet())
+                        await anext(fence)
+                    assert isinstance(await anext(stream), BlockCacheSnapshot)
+                    assert self.updates == [b"\x01"] * 3

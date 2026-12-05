@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import aclosing
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
 
 from tekmar_tn4 import (
     DeviceDirectory,
@@ -85,3 +86,28 @@ class PresenceTests(IsolatedAsyncioTestCase):
             snap = await anext(stream)
             assert isinstance(snap, PresenceSnapshot) and snap.stats.generation == 8
         assert self.updates == [b"\x01"]
+
+    async def test_idle_subscriber_recovers_a_silent_reset_with_reporting_disabled(
+        self,
+    ) -> None:
+        queue: asyncio.Queue[
+            tuple[TrpcPacket, TrpcCommand | None] | BaseException | None
+        ] = asyncio.Queue()
+        reports = ReportSubscription(queue, lambda: None)
+
+        async def enable(body: bytes) -> bytes:
+            self.replies[b""] = self.replies[b""][:-1] + b"\x01"
+            return await self.update(body)
+
+        directory = DeviceDirectory(self.request, enable)
+        with patch("tekmar_tn4._directory_watch._IDLE_CHECK_SECONDS", 0.002):
+            async with (
+                aclosing(directory.follow(reports)) as stream,
+                asyncio.timeout(2),
+            ):
+                assert isinstance(await anext(stream), PresenceSnapshot)
+                self.replies[b""] = bytes.fromhex("00 9b 00") + bytes(37)
+                after = await anext(stream)
+                assert isinstance(after, PresenceSnapshot)
+                assert after.stats.generation == 0 and not after.devices
+                assert self.updates == [b"\x01", b"\x01"]

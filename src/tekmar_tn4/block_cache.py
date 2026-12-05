@@ -7,6 +7,7 @@ from enum import Enum, IntEnum
 from struct import Struct
 from typing import TYPE_CHECKING
 
+from ._directory_watch import checkpoints
 from .constants import TN4_PORTS
 from .devices.state import Tn4Path
 from .exceptions import ProtocolError
@@ -249,8 +250,10 @@ class BlockCache:
         rows = {row.slot: row async for row in self.rows()}
         end = await self.stats()
         if not end.reporting:
-            msg = "shared block cache reporting was disabled during synchronization"
-            raise ProtocolError(msg)
+            await self.set_reporting(enabled=True)
+            return None
+        if end.generation < start.generation:
+            return None  # The gateway restarted during enumeration.
         gen = start.generation
         for packet in reports.drain():
             delta = self.decode_delta(packet.extra)
@@ -278,8 +281,19 @@ class BlockCache:
                 continue
             yield snapshot
             gen = snapshot.generation
-            async for packet in reports:
-                delta = self.decode_delta(packet.extra)
+            async for packet in checkpoints(reports):
+                if packet is None:
+                    stats = await self.stats()
+                    if not stats.reporting:
+                        await self.set_reporting(enabled=True)
+                        break
+                    if stats.generation != gen:
+                        break
+                    continue
+                try:
+                    delta = self.decode_delta(packet.extra)
+                except ProtocolError:
+                    break
                 if isinstance(delta, CacheNotice) or delta.generation != gen + 1:
                     break
                 gen = delta.generation
